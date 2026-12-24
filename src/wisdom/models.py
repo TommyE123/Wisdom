@@ -1,0 +1,174 @@
+"""JSON contracts shared between stages.
+
+`ReviewResult` is written by the review job and read by the publish job. The publish job treats it as
+untrusted, so everything here is validated on load.
+"""
+
+from __future__ import annotations
+
+from enum import StrEnum
+
+from pydantic import BaseModel, ConfigDict, Field
+
+SCHEMA = "wisdom.result/v1"
+
+
+class Model(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class Severity(StrEnum):
+    critical = "critical"
+    high = "high"
+    medium = "medium"
+    low = "low"
+
+    @property
+    def rank(self) -> int:
+        """0 is the most severe."""
+        return list(Severity).index(self)
+
+
+class Status(StrEnum):
+    confirmed = "confirmed"
+    needs_human = "needs_human"
+    rejected = "rejected"
+    duplicate = "duplicate"
+    unverified = "unverified"  # adjudication did not reach it
+
+
+class Verdict(StrEnum):
+    approve = "APPROVE"
+    comment = "COMMENT"
+    request_changes = "REQUEST_CHANGES"
+
+
+class Usage(Model):
+    calls: int = 0
+    failed_calls: int = 0
+    refused_calls: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: float = 0.0
+    # True when a response carried no usage or never arrived, so the reservation was charged instead.
+    cost_estimated: bool = False
+
+
+class RawFinding(Model):
+    """One comment as a reviewer produced it, normalised to Wisdom's vocabulary."""
+
+    reviewer: str
+    path: str
+    start_line: int = 0  # 0: the engine could not locate it
+    end_line: int = 0
+    severity: Severity = Severity.medium
+    category: str = "other"
+    message: str
+    existing_code: str = ""
+    suggestion: str = ""
+
+
+class Candidate(Model):
+    """One or more raw findings that mechanically describe the same thing."""
+
+    id: str
+    path: str
+    start_line: int
+    end_line: int
+    severity: Severity
+    category: str
+    reports: list[RawFinding]
+
+    @property
+    def reviewers(self) -> list[str]:
+        return sorted({r.reviewer for r in self.reports})
+
+
+class Anchor(Model):
+    path: str
+    start_line: int
+    end_line: int
+    code: str
+    in_diff: bool  # GitHub accepts an inline comment on this range
+
+
+class Finding(Model):
+    """A candidate after adjudication."""
+
+    id: str
+    status: Status
+    reviewers: list[str]
+    path: str
+    severity: Severity
+    category: str
+    title: str
+    problem: str = ""
+    impact: str = ""
+    reason: str = ""  # why the adjudicator decided this, or why Wisdom downgraded it
+    fix: str = ""
+    replacement: str | None = None  # exact replacement for the anchored lines
+    anchor: Anchor | None = None
+    duplicate_of: str | None = None
+    fingerprint: str = ""
+
+
+class ReviewerState(StrEnum):
+    complete = "complete"
+    partial = "partial"
+    failed = "failed"
+
+
+class ReviewerRun(Model):
+    name: str
+    provider: str
+    model: str
+    state: ReviewerState
+    error: str = ""
+    attempts: int = 1
+    duration_s: float = 0.0
+    files_selected: int = 0
+    files_completed: int = 0
+    usage: Usage = Field(default_factory=Usage)
+    findings: list[RawFinding] = Field(default_factory=list)
+
+
+class Adjudication(Model):
+    provider: str
+    model: str
+    verified: bool = False  # every candidate received a decision
+    swept: bool = False  # the whole diff was searched for missed bugs
+    composed: bool = False
+    error: str = ""
+    duration_s: float = 0.0
+    usage: Usage = Field(default_factory=Usage)
+
+
+class PullRequest(Model):
+    repo: str
+    number: int
+    title: str = ""
+    body: str = ""
+    base_sha: str
+    head_sha: str
+
+
+class ReviewResult(Model):
+    schema_version: str = SCHEMA
+    wisdom_version: str
+    engine_version: str
+    config_sha256: str
+    started_at: str
+    duration_s: float
+    pr: PullRequest
+    merge_base: str
+    files_reviewed: list[str]
+    files_excluded: list[str]
+    verdict: Verdict
+    complete: bool
+    incomplete_reasons: list[str] = Field(default_factory=list)
+    summary: str
+    reviewers: list[ReviewerRun]
+    adjudication: Adjudication
+    findings: list[Finding]
+    total: Usage
+    budget_usd: float

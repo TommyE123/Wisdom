@@ -1,0 +1,237 @@
+"""Read-only git access at fixed commits.
+
+Nothing here touches the working tree: file contents come from git objects, so pull request files are
+never written to disk, symlinks are never followed and no repository hook or filter runs.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+from dataclasses import dataclass, field
+from functools import cached_property, lru_cache
+from pathlib import Path
+
+GIT_TIMEOUT_S = 60
+_HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+_SHA = re.compile(r"^[0-9a-f]{40}([0-9a-f]{24})?$")
+
+
+class RepoError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Hunk:
+    start: int  # first line on the new side
+    length: int
+    text: str
+
+
+@dataclass(frozen=True)
+class FileDiff:
+    path: str
+    old_path: str
+    status: str  # A, M, D, R, C, T
+    hunks: list[Hunk] = field(default_factory=list)
+    added: frozenset[int] = frozenset()
+    # New-side line number at which each removed line used to sit, with its text.
+    removed: tuple[tuple[int, str], ...] = ()
+
+    @property
+    def header(self) -> str:
+        renamed = f" (renamed from {self.old_path})" if self.old_path != self.path else ""
+        kind = {"A": "added", "D": "deleted"}.get(self.status, "modified")
+        return f"=== {self.path} [{kind}]{renamed}"
+
+    @property
+    def text(self) -> str:
+        body = "\n".join(h.text for h in self.hunks) or "(no textual changes)"
+        return f"{self.header}\n{body}"
+
+    def commentable(self, start: int, end: int) -> bool:
+        """GitHub accepts comments only where the whole range lies inside a single hunk."""
+        return any(h.start <= start and end < h.start + h.length for h in self.hunks)
+
+    def touches(self, start: int, end: int) -> bool:
+        return any(start <= n <= end for n in self.added) or any(
+            start <= n <= end + 1 for n, _ in self.removed
+        )
+
+
+@dataclass(frozen=True)
+class Location:
+    start: int
+    end: int
+    whole_lines: bool
+
+
+def _squash(line: str) -> str:
+    return " ".join(line.split())
+
+
+def quote_lines(quote: str) -> list[str]:
+    lines = [_squash(line) for line in quote.split("\n")]
+    while lines and not lines[0]:
+        lines.pop(0)
+    while lines and not lines[-1]:
+        lines.pop()
+    # A lone brace or `else:` identifies nothing.
+    return lines if len(re.sub(r"\W", "", "".join(lines))) >= 3 else []
+
+
+def find_lines(haystack: list[str], needle: list[str]) -> list[int]:
+    """0-based start indexes of `needle` in `haystack`; both already whitespace-squashed."""
+    if not needle:
+        return []
+    size = len(needle)
+    return [
+        i
+        for i in range(len(haystack) - size + 1)
+        if haystack[i] == needle[0] and haystack[i : i + size] == needle
+    ]
+
+
+class Repo:
+    def __init__(self, path: Path, base: str, head: str) -> None:
+        for sha in (base, head):
+            if not _SHA.match(sha):
+                raise RepoError("base and head must be full commit SHAs")
+        self.path = path.resolve()
+        self.base = base
+        self.head = head
+        for sha in (base, head):
+            if self._run("cat-file", "-e", f"{sha}^{{commit}}", check=False).returncode:
+                raise RepoError(f"commit {sha} is not available locally; fetch it first")
+        self.merge_base = self._git("merge-base", base, head).strip()
+
+    def _run(self, *args: str, check: bool = True) -> subprocess.CompletedProcess[bytes]:
+        env = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "LANG", "TMPDIR")}
+        env |= {"GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"}
+        cmd = ["git", "-c", f"safe.directory={self.path}", "-c", "core.quotePath=false"]
+        cmd += ["--literal-pathspecs", "--no-pager", "-C", str(self.path), *args]
+        try:
+            done = subprocess.run(cmd, capture_output=True, env=env, timeout=GIT_TIMEOUT_S, check=False)
+        except subprocess.TimeoutExpired as exc:
+            raise RepoError(f"git {args[0]} timed out") from exc
+        if check and done.returncode:
+            raise RepoError(f"git {args[0]} failed: {done.stderr.decode(errors='replace').strip()[:300]}")
+        return done
+
+    def _git(self, *args: str) -> str:
+        return self._run(*args).stdout.decode("utf-8", errors="replace")
+
+    @cached_property
+    def files(self) -> dict[str, FileDiff]:
+        """Changed files keyed by head path (old path for deletions), as GitHub diffs them."""
+        fields = self._git("diff", "--name-status", "-z", "-M", self.merge_base, self.head).split("\0")
+        out: dict[str, FileDiff] = {}
+        i = 0
+        while i < len(fields) and fields[i]:
+            status = fields[i][0]
+            old = fields[i + 1]
+            new = fields[i + 2] if status in "RC" else old
+            i += 3 if status in "RC" else 2
+            out[new] = self._file_diff(status, old, new)
+        return out
+
+    def _file_diff(self, status: str, old: str, new: str) -> FileDiff:
+        paths = [old] if old == new else [old, new]
+        patch = self._git(
+            "diff", "--no-color", "--no-ext-diff", "--no-textconv", "-M", "-U3",
+            self.merge_base, self.head, "--", *paths,
+        )  # fmt: skip
+        hunks: list[Hunk] = []
+        added: set[int] = set()
+        removed: list[tuple[int, str]] = []
+        lines = patch.split("\n")
+        i = 0
+        while i < len(lines):
+            match = _HUNK.match(lines[i])
+            if not match:
+                i += 1
+                continue
+            old_left = int(match[2] or 1)
+            start, new_left = int(match[3]), int(match[4] or 1)
+            length, line_no, body = new_left, start, [lines[i]]
+            if length == 0:  # pure deletion: git reports the line before it
+                line_no = start + 1
+            i += 1
+            while i < len(lines) and (old_left > 0 or new_left > 0 or lines[i].startswith("\\")):
+                line = lines[i]
+                body.append(line)
+                if line.startswith("+"):
+                    added.add(line_no)
+                    line_no, new_left = line_no + 1, new_left - 1
+                elif line.startswith("-"):
+                    removed.append((line_no, line[1:]))
+                    old_left -= 1
+                elif not line.startswith("\\"):
+                    line_no, new_left, old_left = line_no + 1, new_left - 1, old_left - 1
+                i += 1
+            hunks.append(Hunk(start, length, "\n".join(body)))
+        return FileDiff(new, old, status, hunks, frozenset(added), tuple(removed))
+
+    @lru_cache(maxsize=512)  # noqa: B019 - one Repo per process
+    def read(self, path: str, ref: str = "head") -> str | None:
+        """File content at head or at the merge base; None if missing or binary."""
+        sha = self.head if ref == "head" else self.merge_base
+        done = self._run("cat-file", "blob", f"{sha}:{path}", check=False)
+        if done.returncode or b"\0" in done.stdout[:8000]:
+            return None
+        return done.stdout.decode("utf-8", errors="replace")
+
+    def list_files(self, prefix: str = "") -> list[str]:
+        names = self._git("ls-tree", "-r", "-z", "--name-only", self.head).split("\0")
+        return [n for n in names if n and n.startswith(prefix)]
+
+    def search(self, pattern: str, *, regex: bool = False, prefix: str = "", limit: int = 100) -> list[str]:
+        args = ["grep", "-n", "-I", "--no-color", "-E" if regex else "-F", "-e", pattern, self.head]
+        if prefix:
+            args += ["--", prefix]
+        done = self._run(*args, check=False)
+        if done.returncode > 1:
+            raise RepoError("invalid search pattern")
+        lines = done.stdout.decode("utf-8", errors="replace").split("\n")
+        return [line.removeprefix(f"{self.head}:")[:300] for line in lines if line][:limit]
+
+    def locate(self, path: str, quote: str, near: int = 0) -> Location | None:
+        """Find quoted code in the head version of a file, ignoring whitespace differences."""
+        content = self.read(path)
+        needle = quote_lines(quote)
+        if content is None or not needle:
+            return None
+        lines = [_squash(line) for line in content.split("\n")]
+        starts = find_lines(lines, needle)
+        whole = bool(starts)
+        if not starts and len(needle) == 1 and len(needle[0]) >= 12:
+            starts = [i for i, line in enumerate(lines) if needle[0] in line]
+        if not starts:
+            return None
+        best = min(starts, key=lambda i: abs(i + 1 - near)) if near else starts[0]
+        return Location(best + 1, best + len(needle), whole)
+
+    def quotes_change(self, path: str, quote: str) -> bool:
+        """Whether the quoted code overlaps lines this change added, or is code it removed."""
+        needle = quote_lines(quote)
+        diff = self.files.get(path)
+        if diff is None or not needle:
+            return False
+        content = [_squash(line) for line in (self.read(path) or "").split("\n")]
+        starts = find_lines(content, needle)
+        if not starts and len(needle) == 1 and len(needle[0]) >= 12:
+            starts = [i for i, line in enumerate(content) if needle[0] in line]
+        if any(not diff.added.isdisjoint(range(i + 1, i + len(needle) + 1)) for i in starts):
+            return True
+        return self.removed_contains(path, quote)
+
+    def removed_contains(self, path: str, quote: str) -> bool:
+        """Whether the quoted code is code this change deleted from `path`."""
+        needle = quote_lines(quote)
+        diff = self.files.get(path)
+        return bool(diff and find_lines([_squash(text) for _, text in diff.removed], needle))
+
+    def lines(self, path: str, start: int, end: int) -> str:
+        content = self.read(path) or ""
+        return "\n".join(content.split("\n")[start - 1 : end])

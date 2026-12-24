@@ -1,0 +1,218 @@
+"""Command line."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+from pydantic import ValidationError
+
+from . import __version__
+from .config import DEFAULT_PATH, Config, ConfigError, load_config
+from .engine import Engine, EngineError
+from .gateway import Gateway
+from .github import BOT, GitHub, GitHubError, publish, resolve
+from .history import collect, load, missed_by_all, statistics, table
+from .models import PullRequest, ReviewResult
+from .pipeline import review, reviewable_files
+from .repo import Repo, RepoError
+from .report import render
+
+log = logging.getLogger("wisdom")
+
+
+def _token() -> str:
+    token = os.environ.get("GITHUB_TOKEN", "")
+    if not token:
+        raise ConfigError("GITHUB_TOKEN is not set")
+    return token
+
+
+def _github(args: argparse.Namespace) -> GitHub:
+    return GitHub(args.github_repo, _token(), os.environ.get("GITHUB_API_URL", "https://api.github.com"))
+
+
+def _config(args: argparse.Namespace) -> Config:
+    if args.config:
+        return load_config(args.config, required=True)
+    return load_config(args.repo / DEFAULT_PATH)
+
+
+def _commit(repo: Path, ref: str) -> str:
+    command = ["git", "-C", str(repo), "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}"]
+    done = subprocess.run(command, capture_output=True, text=True, check=False)
+    if done.returncode:
+        raise RepoError(f"unknown commit '{ref}'")
+    return done.stdout.strip()
+
+
+def _pull_request(args: argparse.Namespace) -> PullRequest:
+    if args.pr_file:
+        return PullRequest.model_validate_json(args.pr_file.read_bytes())
+    if not args.base:
+        raise ConfigError("give --base (and optionally --head), or --pr-file")
+    return PullRequest(
+        repo="local", number=0, base_sha=_commit(args.repo, args.base), head_sha=_commit(args.repo, args.head)
+    )
+
+
+def cmd_resolve(args: argparse.Namespace) -> int:
+    pr, reason = resolve(_github(args), args.pr, args.event, args.actor)
+    if pr:
+        args.out.write_text(pr.model_dump_json(indent=2), encoding="utf-8")
+        log.info("reviewing #%d at %s against %s", pr.number, pr.head_sha, pr.base_sha)
+    else:
+        log.info("not reviewing: %s", reason)
+    outputs = {"proceed": str(bool(pr)).lower()}
+    if pr:
+        outputs |= {"base": pr.base_sha, "head": pr.head_sha}
+    if path := os.environ.get("GITHUB_OUTPUT"):
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.writelines(f"{k}={v}\n" for k, v in outputs.items())
+    return 0
+
+
+def cmd_check(args: argparse.Namespace) -> int:
+    """Validate the setup and show what would be reviewed, without calling a model."""
+    config = _config(args)
+    engine = Engine.load(args.engine)
+    pr = _pull_request(args)
+    repo = Repo(args.repo, pr.base_sha, pr.head_sha)
+    reviewed, excluded = reviewable_files(engine, repo, config)
+    keys = sorted({config.provider(r.provider).api_key_env for r in (*config.panel, config.adjudicator)})
+    print(f"wisdom: OpenCodeReview {engine.version}, commits {pr.base_sha[:12]}..{pr.head_sha[:12]}")
+    for ref in config.panel:
+        print(f"wisdom: reviewer {ref.name}: {ref.model} via {ref.provider}")
+    print(f"wisdom: adjudicator: {config.adjudicator.model} via {config.adjudicator.provider}")
+    print(f"wisdom: spending cap ${config.limits.max_usd:.2f}")
+    for key in keys:
+        print(f"wisdom: {key} is {'set' if os.environ.get(key) else 'NOT set'}")
+    print(f"wisdom: {len(reviewed)} file(s) to review, {len(excluded)} excluded")
+    for path in reviewed:
+        print(f"wisdom:   {json.dumps(path)}")
+    return 0
+
+
+def cmd_review(args: argparse.Namespace) -> int:
+    config = _config(args)
+    engine = Engine.load(args.engine)
+    pr = _pull_request(args)
+    repo = Repo(args.repo, pr.base_sha, pr.head_sha)
+    with Gateway(config) as gateway:
+        # Keys now live only in the gateway: nothing started later can inherit them.
+        for name in gateway.keys:
+            os.environ.pop(name, None)
+        result = review(repo, config, engine, gateway, pr)
+        text = gateway.redact(result.model_dump_json(indent=2))
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(text, encoding="utf-8")
+    markdown = render(result, result.verdict, show_reviewers=config.publish.show_reviewers)
+    if path := os.environ.get("GITHUB_STEP_SUMMARY"):
+        Path(path).write_text(gateway.redact(markdown), encoding="utf-8")
+    else:
+        print(gateway.redact(markdown))
+    log.info("%s, $%.4f, written to %s", result.verdict, result.total.cost_usd, args.out)
+    if not result.complete and result.files_reviewed:
+        log.warning("incomplete: %s", "; ".join(result.incomplete_reasons))
+        return 0 if args.allow_incomplete else 3
+    return 0
+
+
+def cmd_publish(args: argparse.Namespace) -> int:
+    result = ReviewResult.model_validate_json(args.result.read_bytes())
+    expected = (args.github_repo.lower(), args.pr, args.head)
+    if (result.pr.repo.lower(), result.pr.number, result.pr.head_sha) != expected:
+        raise ConfigError("the result belongs to a different pull request or commit")
+    github = _github(args)
+    policy = github.config_at(args.base, args.config_path).publish
+    url = publish(github, result, policy, args.login)
+    if url:
+        log.info("published %s", url)
+    return 0
+
+
+def cmd_collect(args: argparse.Namespace) -> int:
+    log.info("%d new result(s)", collect(_github(args), args.dir, args.login))
+    return 0
+
+
+def cmd_stats(args: argparse.Namespace) -> int:
+    results, feedback = load(args.dir)
+    stats = statistics(results, feedback)
+    if args.json:
+        print(json.dumps([s.model_dump() for s in stats], indent=2))
+    else:
+        print(table(stats, missed_by_all(results)))
+    return 0
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="wisdom", description="Many minds. One considered verdict.")
+    parser.add_argument("--version", action="version", version=__version__)
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    local = argparse.ArgumentParser(add_help=False)
+    local.add_argument("--repo", type=Path, default=Path("."), help="git repository to review")
+    local.add_argument("--base", help="commit or branch to compare against")
+    local.add_argument("--head", default="HEAD")
+    local.add_argument("--pr-file", type=Path, help="output of `wisdom resolve`, instead of --base/--head")
+    local.add_argument("--config", type=Path, help=f"default: {DEFAULT_PATH} in the working tree")
+    engine = os.environ.get("WISDOM_ENGINE_DIR", "engine")
+    local.add_argument("--engine", type=Path, default=Path(engine), help="directory with the pinned engine")
+
+    remote = argparse.ArgumentParser(add_help=False)
+    remote.add_argument("--github-repo", required=True, metavar="OWNER/NAME")
+
+    p = commands.add_parser("review", parents=[local], help="run the panel and the adjudicator")
+    p.add_argument("--out", type=Path, default=Path("wisdom-out/result.json"))
+    p.add_argument("--allow-incomplete", action="store_true", help="exit 0 even if the review is incomplete")
+    p.set_defaults(run=cmd_review)
+
+    p = commands.add_parser("check", parents=[local], help="validate the setup without calling a model")
+    p.set_defaults(run=cmd_check)
+
+    p = commands.add_parser("resolve", parents=[remote], help="find the commits of a pull request")
+    p.add_argument("--pr", type=int, required=True)
+    p.add_argument("--event", default="workflow_dispatch")
+    p.add_argument("--actor", default="")
+    p.add_argument("--out", type=Path, default=Path("pr.json"))
+    p.set_defaults(run=cmd_resolve)
+
+    p = commands.add_parser("publish", parents=[remote], help="publish a result as one GitHub review")
+    p.add_argument("--result", type=Path, required=True)
+    p.add_argument("--pr", type=int, required=True)
+    p.add_argument("--head", required=True, help="the commit that was reviewed")
+    p.add_argument("--base", required=True, help="the commit to read the configuration from")
+    p.add_argument("--config-path", default=DEFAULT_PATH)
+    p.add_argument("--login", default=BOT, help="account the token posts as")
+    p.set_defaults(run=cmd_publish)
+
+    p = commands.add_parser("collect", parents=[remote], help="download results and reactions")
+    p.add_argument("--dir", type=Path, default=Path("history"))
+    p.add_argument("--login", default=BOT)
+    p.set_defaults(run=cmd_collect)
+
+    p = commands.add_parser("stats", help="compare reviewers across collected results")
+    p.add_argument("--dir", type=Path, default=Path("history"))
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(run=cmd_stats)
+    return parser
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="wisdom: %(message)s", stream=sys.stderr)
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    args = _parser().parse_args()
+    try:
+        sys.exit(args.run(args))
+    except (ConfigError, EngineError, RepoError, GitHubError, ValidationError, OSError) as exc:
+        text = (
+            f"invalid data ({exc.error_count()} problems)" if isinstance(exc, ValidationError) else str(exc)
+        )
+        print(f"wisdom: error: {text}", file=sys.stderr)
+        sys.exit(2)

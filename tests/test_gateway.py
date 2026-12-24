@@ -1,0 +1,167 @@
+import json
+import threading
+import time
+
+import httpx
+import pytest
+
+from wisdom.config import Config, ConfigError, parse_config
+from wisdom.gateway import Budget, Gateway, parse_price
+
+from .conftest import CONFIG, KEY
+
+ENV = {"FAKE_API_KEY": KEY}
+PROMPT = {"messages": [{"role": "user", "content": "hi"}], "max_tokens": 100, "model": "attacker/choice"}
+
+
+def reply(cost=None, tokens=(1000, 100)):
+    usage = {"prompt_tokens": tokens[0], "completion_tokens": tokens[1]}
+    return httpx.Response(
+        200, json={"choices": [], "usage": usage | ({"cost": cost} if cost is not None else {})}
+    )
+
+
+def gateway(handler, extra="", env=ENV):
+    config = parse_config(CONFIG.format(port=1) + extra)
+    return Gateway(config, env, httpx.Client(transport=httpx.MockTransport(handler)))
+
+
+def test_key_custody_and_model_pinning():
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return reply(cost=0.01)
+
+    with gateway(handler) as g:
+        lane = g.reviewers["Alpha"]
+        url = f"{g.url}/chat/completions"
+        ok = httpx.post(url, json=PROMPT, headers={"Authorization": f"Bearer {lane.token}"}, trust_env=False)
+        bad = httpx.post(url, json=PROMPT, headers={"Authorization": f"Bearer {KEY}"}, trust_env=False)
+        other = httpx.post(f"{g.url}/models", json=PROMPT, trust_env=False)
+    assert (ok.status_code, bad.status_code, other.status_code) == (200, 401, 404)
+    assert len(seen) == 1
+    assert seen[0].headers["authorization"] == f"Bearer {KEY}"
+    assert json.loads(seen[0].content)["model"] == "lab/alpha"
+    assert KEY not in ok.text and lane.token != KEY
+    assert g.redact(f"x {KEY} y") == "x [redacted] y"
+
+
+def test_provider_cost_wins_over_price_table():
+    with gateway(lambda r: reply(cost=0.5)) as g:
+        g.adjudicator.call(PROMPT)
+        assert g.adjudicator.usage.cost_usd == 0.5
+        assert not g.adjudicator.usage.cost_estimated
+
+
+def test_price_table_when_no_cost_is_reported():
+    with gateway(lambda r: reply()) as g:
+        g.adjudicator.call(PROMPT)
+        assert g.adjudicator.usage.cost_usd == pytest.approx(1000 * 4e-6 + 100 * 20e-6)
+        assert (g.adjudicator.usage.input_tokens, g.adjudicator.usage.output_tokens) == (1000, 100)
+
+
+def test_missing_usage_and_timeouts_are_charged_errors_are_not():
+    def timeout(request):
+        raise httpx.ReadTimeout("slow")
+
+    for handler, charged in [
+        (lambda r: httpx.Response(200, json={"choices": []}), True),
+        (timeout, True),
+        (lambda r: httpx.Response(500, json={}), False),
+    ]:
+        with gateway(handler) as g:
+            g.adjudicator.call(PROMPT)
+            usage = g.adjudicator.usage
+            assert (usage.cost_usd > 0, usage.cost_estimated) == (charged, charged)
+            assert g.total.reserved == 0
+
+
+def test_call_is_refused_before_it_can_cross_the_cap():
+    calls = []
+
+    def handler(request):
+        calls.append(1)
+        return reply(cost=0.0)
+
+    with gateway(handler) as g:
+        response = g.reviewers["Alpha"].call(PROMPT | {"max_tokens": 10_000_000})
+        assert response.status == 402
+        assert g.reviewers["Alpha"].over_budget
+        assert not calls
+
+
+def test_concurrent_calls_cannot_overshoot_together():
+    def handler(request):
+        time.sleep(0.01)
+        return reply(cost=0.02)
+
+    with gateway(handler) as g:
+        g.panel_budget.limit = 0.1
+        # Each call may cost up to about 0.02, so at most five fit, however many arrive at once.
+        payload = PROMPT | {"max_tokens": 9_950}
+        lanes = list(g.reviewers.values())
+        threads = [threading.Thread(target=lanes[i % 3].call, args=(payload,)) for i in range(30)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=10)
+        assert not any(t.is_alive() for t in threads)
+        assert 0 < g.panel_budget.spent <= 0.1 + 1e-9
+
+
+def test_panel_cannot_spend_the_adjudication_reserve():
+    with gateway(lambda r: reply(cost=0.0)) as g:
+        assert g.total.limit == 5.0
+        assert g.panel_budget.limit == pytest.approx(3.0)
+        shares = [lane._budgets[0].limit for lane in g.reviewers.values()]
+        assert shares == [pytest.approx(1.0)] * 3
+
+
+def test_call_limit_and_closed_lane():
+    with gateway(lambda r: reply(cost=0.0)) as g:
+        lane = g.reviewers["Beta"]
+        lane._max_calls = 1
+        assert [lane.call(PROMPT).status for _ in range(2)] == [200, 402]
+        g.reviewers["Gamma"].close()
+        assert g.reviewers["Gamma"].call(PROMPT).status == 403
+
+
+def test_rate_limits_pass_through():
+    with gateway(lambda r: httpx.Response(429, headers={"retry-after": "7"}, json={})) as g:
+        response = g.adjudicator.call(PROMPT)
+        assert (response.status, response.retry_after) == (429, "7")
+
+
+def test_missing_key_is_named():
+    with pytest.raises(ConfigError, match="FAKE_API_KEY is not set"):
+        gateway(lambda r: reply(), env={})
+
+
+def test_openrouter_catalogue():
+    entry = {"prompt": "0.000002", "completion": "0.00001"}
+    config = Config()
+    known = {r.model for r in config.panel} | {config.adjudicator.model}
+
+    def client(models):
+        body = {"data": [{"id": m, "pricing": entry} for m in models]}
+        return httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, json=body)))
+
+    env = {"OPENROUTER_API_KEY": "k"}
+    with Gateway(config, env, client(known)) as g:
+        assert g.prices["openrouter", "x-ai/grok-4.7"].output == 0.00001
+    with pytest.raises(ConfigError, match=r"grok-4\.7"):
+        Gateway(config, env, client(known - {"x-ai/grok-4.7"}))
+
+
+def test_long_prompt_surcharge_and_unusable_prices():
+    tier = {"min_prompt_tokens": 200, "prompt": "2", "completion": "4"}
+    price = parse_price("m", {"prompt": "1", "completion": "2", "overrides": [tier]})
+    assert (price.cost(100, 1), price.cost(200, 1)) == (102, 404)
+    for bad in (None, {}, {"prompt": "-1", "completion": "-1"}):
+        with pytest.raises(ConfigError):
+            parse_price("m", bad)
+
+
+def test_budget_starts_empty():
+    assert (Budget(1).spent, Budget(1).reserved) == (0, 0)
