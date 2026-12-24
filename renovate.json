@@ -1,0 +1,56 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Dependency-update policy for Wisdom. Renovate raises the PRs; the owner reviews and merges every one.",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
+  "timezone": "Europe/London",
+  "internalChecksFilter": "strict",
+  "platformAutomerge": false,
+  "rebaseWhen": "behind-base-branch",
+  "semanticCommits": "enabled",
+  "semanticCommitType": "chore",
+  "prConcurrentLimit": 15,
+  "prHourlyLimit": 5,
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["* 0-3 * * 6"],
+    "automerge": false
+  },
+  "packageRules": [
+    {
+      "description": "Never automerge, and wait seven days so a bad or withdrawn release is noticed first.",
+      "matchPackageNames": ["*"],
+      "automerge": false,
+      "minimumReleaseAge": "7 days"
+    },
+    {
+      "description": "OpenCodeReview is the review engine. Keep it on one exact version and give every upgrade, of any size, its own PR, because even a patch can change its flags, output format or prompts. Merge only once the integration tests pass against the proposed version. Keep this after the general rule.",
+      "matchPackageNames": ["@alibaba-group/**"],
+      "groupName": "OpenCodeReview engine",
+      "rangeStrategy": "pin",
+      "separateMinorPatch": true,
+      "automerge": false,
+      "minimumReleaseAge": "7 days",
+      "addLabels": ["engine"]
+    },
+    {
+      "description": "Label Renovate patch updates.",
+      "matchUpdateTypes": ["patch"],
+      "addLabels": ["renovate:patch"]
+    },
+    {
+      "description": "Label Renovate minor updates.",
+      "matchUpdateTypes": ["minor"],
+      "addLabels": ["renovate:minor"]
+    },
+    {
+      "description": "Label Renovate major updates.",
+      "matchUpdateTypes": ["major"],
+      "addLabels": ["renovate:major"]
+    },
+    {
+      "description": "Label Renovate digest updates.",
+      "matchUpdateTypes": ["digest", "pin", "pinDigest"],
+      "addLabels": ["renovate:digest"]
+    }
+  ]
+}

@@ -1,0 +1,84 @@
+# Configuration file for MegaLinter
+# See all available variables at https://megalinter.io/latest/configuration/ and in linters documentation
+
+DISABLE:
+  - ANSIBLE
+  - COPYPASTE
+  - KUBERNETES
+  - SPELL
+  - SQL
+
+DISABLE_LINTERS:
+  - MARKDOWN_RUMDL
+  - PYTHON_BLACK
+  - PYTHON_FLAKE8
+  - PYTHON_ISORT
+  - PYTHON_MYPY
+  - PYTHON_PYLINT
+  - REPOSITORY_GRYPE
+  - REPOSITORY_OSV_SCANNER
+  - REPOSITORY_SYFT
+
+# Report-only linters (run and report, but never fail the build). Currently none.
+DISABLE_ERRORS_LINTERS: []
+
+# ---------------------------------------------------------------------------
+# Global MegaLinter configuration
+# ---------------------------------------------------------------------------
+
+FLAVOR_SUGGESTIONS: false
+LINTER_RULES_PATH: .linter-rules
+FORMATTERS_DISABLE_ERRORS: false
+GITHUB_STATUS_REPORTER: true
+SHOW_ELAPSED_TIME: true
+VALIDATE_ALL_CODEBASE: true
+
+# ---------------------------------------------------------------------------
+# Python
+# ---------------------------------------------------------------------------
+
+PYTHON_DEFAULT_STYLE: ruff
+
+# Pyright needs the third-party packages to resolve their types. The guard is for branches that
+# don't have the Python package yet.
+PYTHON_PYRIGHT_PRE_COMMANDS:
+  - command: "[ ! -f pyproject.toml ] || pip install --no-cache-dir --group dev ."
+    cwd: workspace
+    continue_if_failed: false
+
+# ---------------------------------------------------------------------------
+# Markdown
+# ---------------------------------------------------------------------------
+
+MARKDOWN_MARKDOWNLINT_CONFIG_FILE: ".markdownlint.jsonc"
+
+# ---------------------------------------------------------------------------
+# YAML
+# ---------------------------------------------------------------------------
+
+YAML_YAMLLINT_ARGUMENTS: "--strict"
+
+# ---------------------------------------------------------------------------
+# Security
+# ---------------------------------------------------------------------------
+
+ACTION_ZIZMOR_UNSECURED_ENV_VARIABLES:
+  - GITHUB_TOKEN
+
+ACTION_ZIZMOR_ARGUMENTS:
+  - "--persona"
+  - "auditor"
+  - "--min-severity"
+  - "informational"
+  - "--min-confidence"
+  - "low"
+  - "--format"
+  - "plain"
+  - "--no-progress"
+
+REPOSITORY_SEMGREP_RULESETS:
+  - p/command-injection
+  - p/github-actions
+  - p/insecure-transport
+  - p/owasp-top-ten
+  - p/python

@@ -1,0 +1,19 @@
+{
+  "include": ["src", "tests", ".claude/hooks"],
+  "exclude": ["**/__pycache__", ".venv", "venv"],
+  "pythonVersion": "3.12",
+  "typeCheckingMode": "standard",
+  "reportUnusedImport": "none",
+  "reportUnusedVariable": "none",
+  "reportDuplicateImport": "none",
+  "reportMissingTypeStubs": "none",
+  "reportPrivateUsage": "none",
+  "reportUnnecessaryCast": "none",
+  "reportUnnecessaryTypeIgnoreComment": "warning",
+  "reportMissingTypeArgument": "error",
+  "reportDeprecated": "error",
+  "reportUnnecessaryIsInstance": "error",
+  "reportUnnecessaryComparison": "error",
+  "reportImplicitOverride": "error",
+  "extraPaths": ["src"]
+}
