@@ -1,0 +1,20 @@
+ls:
+  .py: snake_case
+  .json: lowercase
+  .jsonc: lowercase
+  .yml: kebab-case
+  .yaml: kebab-case
+
+  src:
+    .dir: snake_case
+
+  docs:
+    .dir: kebab-case
+    .md: kebab-case
+
+ignore:
+  - .git
+  - .venv
+  - node_modules
+  - engine/node_modules
+  - megalinter-reports

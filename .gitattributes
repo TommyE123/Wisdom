@@ -1,0 +1,5 @@
+# Auto detect text files and normalize line endings to LF in the repository.
+* text=auto eol=lf
+
+# Generated lockfiles.
+uv.lock linguist-generated=true
