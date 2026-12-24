@@ -1,0 +1,165 @@
+"""The whole flow with the real, pinned OpenCodeReview binary. Only the models are simulated.
+
+This is also the check for an OpenCodeReview upgrade: it breaks if flags, output or tool names change.
+"""
+
+import json
+import os
+from pathlib import Path
+
+import pytest
+
+from tests.conftest import CONFIG, KEY
+from tests.test_github import FakeGitHub
+from wisdom.config import Publish, parse_config
+from wisdom.engine import Engine
+from wisdom.gateway import Gateway
+from wisdom.github import publish
+from wisdom.models import ReviewerState, Status, Verdict
+from wisdom.pipeline import review, reviewable_files
+
+from .fake_models import DIVISION, GUARD, PATH, FakeModels, comment, tool
+
+ENGINE = Path(__file__).parents[2] / "engine"
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(
+        not (ENGINE / "node_modules").exists() and not os.environ.get("CI"),
+        reason="run: npm ci --ignore-scripts --prefix engine",
+    ),
+]
+
+
+def judge(body):
+    """Confirms the division, rejects the invention, finds the removed guard everybody missed."""
+    system, user = body["messages"][0]["content"], body["messages"][1]["content"]
+    if "Write a short summary" in system:
+        return tool("submit", {"summary": "Adds an average helper and drops a range check."})
+    if "Look for important defects they missed" in system:
+        code = '    return discount(price, float(form["percent"]))'
+        missed = {
+            "path": "shop/cart.py",
+            "code": code,
+            "severity": "critical",
+            "message": "Unchecked percent lets customers get paid",
+        }
+        return tool("submit", {"findings": [missed]})
+    decisions = []
+    for block in user.split("--- ")[1:]:
+        identifier = block.split(maxsplit=1)[0]
+        if "customers get paid" in block:
+            decision = {
+                "status": "confirmed",
+                "severity": "critical",
+                "title": "A percent over 100 makes the price negative",
+                "problem": "The range check was removed and the form value is used directly.",
+                "impact": "Customers can check out for less than nothing.",
+                "reason": "cart.py passes the raw form value.",
+                "path": "shop/cart.py",
+                "code": '    return discount(price, float(form["percent"]))',
+                "change_path": PATH,
+                "change_code": GUARD,
+            }
+        elif "empty" in block:
+            decision = {
+                "status": "confirmed",
+                "severity": "high",
+                "title": "average() crashes on an empty list",
+                "problem": "len(items) is 0 for an empty list.",
+                "impact": "The page fails.",
+                "reason": "There is no guard.",
+                "path": PATH,
+                "code": DIVISION,
+                "replacement": "    return total(items) / len(items) if items else 0",
+            }
+        else:
+            decision = {"status": "rejected", "reason": "Not in the source."}
+        decisions.append(decision | {"id": identifier})
+    return tool("submit", {"decisions": decisions})
+
+
+@pytest.fixture(scope="module")
+def engine():
+    return Engine.load(ENGINE)
+
+
+def run(repo, pr, engine, reviewers):
+    with FakeModels(reviewers, judge) as models:
+        config = parse_config(CONFIG.format(port=models.port))
+        with Gateway(config, {"FAKE_API_KEY": KEY}) as gateway:
+            return review(repo, config, engine, gateway, pr), models
+
+
+def test_full_flow(repo, pr, engine):
+    result, models = run(
+        repo,
+        pr,
+        engine,
+        {
+            "lab/alpha": [comment("Division by zero when items is empty")],
+            "lab/beta": [comment("Division by zero if items is empty")],
+            "lab/gamma": [comment("The total is multiplied twice", severity="critical")],
+        },
+    )
+    assert [r.state for r in result.reviewers] == [ReviewerState.complete] * 3
+    assert result.engine_version == engine.version
+    assert result.complete, result.incomplete_reasons
+
+    found = {f.title: f for f in result.findings if f.status is Status.confirmed}
+    division = found["average() crashes on an empty list"]
+    assert division.reviewers == ["Alpha", "Beta"]
+    assert division.anchor
+    assert (division.anchor.start_line, division.anchor.in_diff) == (10, True)
+    missed = found["A percent over 100 makes the price negative"]
+    assert missed.reviewers == ["adjudicator"]
+    assert [f.status for f in result.findings if f.reviewers == ["Gamma"]] == [Status.rejected]
+    assert result.verdict is Verdict.request_changes
+
+    # The head commit's own rule file tried to exclude this file from review.
+    assert PATH in result.files_reviewed
+    # Reviewers worked independently, and only the gateway used the real key.
+    for name in ("alpha", "beta", "gamma"):
+        asked = models.asked(f"lab/{name}")
+        assert asked
+        assert "Alpha" not in json.dumps(asked)
+        assert {r["auth"] for r in asked} == {f"Bearer {KEY}"}
+    assert KEY not in result.model_dump_json()
+    # Costs add up to one entry per model call.
+    assert result.total.calls == len(models.requests)
+    assert result.total.cost_usd == pytest.approx(0.001 * len(models.requests))
+    assert result.total.input_tokens == 100 * len(models.requests)
+
+    fake = FakeGitHub(head=repo.head)
+    publish(fake.github, result, Publish())
+    [(_, _, posted)] = fake.writes
+    assert (posted["event"], posted["commit_id"]) == ("REQUEST_CHANGES", repo.head)
+    assert [c["line"] for c in posted["comments"]] == [10]
+    assert "```suggestion" in posted["comments"][0]["body"]
+    assert "negative" in posted["body"]
+
+
+def test_one_reviewer_down_does_not_sink_the_review(repo, pr, engine):
+    down = {
+        "lab/alpha": [comment("Division by zero when items is empty")],
+        "lab/beta": [],
+        "lab/gamma": 500,
+    }
+    result, _ = run(repo, pr, engine, down)
+    states = {r.name: r.state for r in result.reviewers}
+    assert states["Gamma"] is ReviewerState.failed
+    assert states["Alpha"] is ReviewerState.complete
+    assert result.complete
+    assert any(f.reviewers == ["Alpha"] and f.status is Status.confirmed for f in result.findings)
+
+
+def test_too_few_reviewers_is_never_a_clean_result(repo, pr, engine):
+    result, _ = run(repo, pr, engine, {"lab/alpha": [], "lab/beta": 500, "lab/gamma": 500})
+    assert not result.complete
+    assert "only 1 of 3 reviewers finished" in result.incomplete_reasons[0]
+    assert result.verdict is not Verdict.approve
+
+
+def test_head_rules_do_not_apply(repo, config, engine):
+    reviewed, _ = reviewable_files(engine, repo, config)
+    assert PATH in reviewed

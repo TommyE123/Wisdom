@@ -1,0 +1,108 @@
+# Architecture
+
+> Many minds. One considered verdict.
+
+## Flow
+
+```text
+ PR event / manual run
+        |
+ [review job: read-only token, provider key]
+        |
+  resolve PR -> base SHA, head SHA (pinned once, used everywhere)
+  check out BASE commit; fetch HEAD objects only (PR files never hit the disk)
+        |
+   +----+----+----+----+----+        one OpenCodeReview process per reviewer,
+   | OpenAI  Gemini  DeepSeek ...    separate OCR_HOME, clean environment,
+   +----+----+----+----+----+        no knowledge of each other
+        |            \
+        |             +--> metering gateway (localhost, in the Wisdom process)
+        |                  holds the key, pins the model, meters cost, enforces caps
+        v
+  normalise -> deduplicate mechanically (attribution kept)
+        v
+  adjudicate: verify each candidate against source, blind to who raised it
+        v
+  sweep: look for what everyone missed -> verified by a fresh session, same rules
+        v
+  compose: merge remaining duplicates, write the summary
+        v
+  verdict (plain code, not a model) -> result.json (artifact)
+        |
+ [publish job: pull-requests: write, NO provider key, NO PR source]
+        v
+  one GitHub review
+```
+
+## Modules
+
+| Module          | Responsibility                                                  |
+|-----------------|-----------------------------------------------------------------|
+| `config.py`     | Typed TOML configuration and defaults                           |
+| `models.py`     | JSON contracts shared by every stage, including `result.json`   |
+| `repo.py`       | Read-only git access at fixed SHAs, diff and changed-line index |
+| `gateway.py`    | Provider access: key custody, metering, budget, call limits     |
+| `engine.py`     | OpenCodeReview: version check, isolated run, output parsing     |
+| `panel.py`      | Parallel, failure-tolerant execution of the reviewers           |
+| `findings.py`   | Normalisation and mechanical deduplication                      |
+| `adjudicate.py` | Verification, sweep and composition                             |
+| `pipeline.py`   | Ties the stages together and computes the verdict               |
+| `report.py`     | Renders the review; neutralises untrusted text                  |
+| `github.py`     | GitHub API access and publishing                                |
+| `history.py`    | Performance statistics from recorded results                    |
+
+## Decisions and why
+
+**OpenCodeReview is the review engine.** Wisdom never asks a model to "review this diff" itself,
+apart from the adjudicator's sweep. OCR selects files, groups them, runs its agent loop and locates
+comments. OCR's own concurrency parallelises files within one model; Wisdom's panel is separate OCR
+processes.
+
+**The base commit is checked out, never the head.** OCR 1.15.1 loads `.opencodereview/rule.json`
+from the working tree. With the PR head checked out, a PR can add an `exclude` rule and hide its own
+files from review; this was reproduced. In range mode OCR reads file contents from the `--to` commit
+through git, so reviewing the head does not need it on disk. Wisdom's own configuration is read from
+base for the same reason.
+
+**A metering gateway sits between OCR and the provider.** OCR reports tokens but not money, and its
+budget is counted in tokens. The gateway gives each OCR process a throwaway token, so the real key
+never enters its environment or configuration. It pins the model, records the provider-reported cost
+and refuses calls that could cross a cap. Before each call it reserves a worst-case estimate;
+concurrent calls wait for reservations to settle instead of overshooting together.
+
+**Part of the budget is reserved for adjudication**, because unverified findings are worthless to
+Wisdom.
+
+**Adjudication is blind.** The adjudicator is not told which reviewers, or how many, raised a
+candidate, so it cannot fall back to voting. Attribution is re-attached afterwards.
+
+**A model's word is not enough for `confirmed`.** The adjudicator must quote the offending code.
+Plain code checks that the quote exists at the head SHA and that the finding is tied to a line the
+PR changed. Anything failing that is downgraded to `needs_human`.
+
+**The verdict is computed by plain code.** `REQUEST_CHANGES` when a confirmed finding reaches the
+configured severity; `APPROVE` only if nothing was found *and* the review was complete; otherwise
+`COMMENT`. An incomplete review never approves.
+
+**Two jobs.** The job that talks to models cannot write to GitHub. The job that writes to GitHub has
+no provider key and no PR source, and treats `result.json` as untrusted input.
+
+**No server, no database.** Every run's `result.json` is a workflow artifact; `wisdom collect` and
+`wisdom stats` aggregate them.
+
+## Assumptions
+
+- GitHub.com. `job.workflow_sha`, used to check out Wisdom at the version the caller pinned, is not
+  available on GitHub Enterprise Server.
+- Providers speak the OpenAI chat-completions protocol. All six panel vendors do, directly or via
+  OpenRouter.
+- The default models are starting points, not measured winners.
+
+## GitHub App (later, optional)
+
+An App could own a check run with up to three buttons (for example "Re-run Wisdom") shown after the
+check completes, and give reviews their own identity. Only GitHub Apps can create check runs with
+actions, and a click arrives as a `check_run.requested_action` webhook, so **something must be
+hosted to receive it**. GitHub offers no way to add an arbitrary button beside Checks. v1 therefore
+uses what needs no server: the Actions "Re-run" button, a manual "Run workflow" button and a
+`/wisdom review` comment.

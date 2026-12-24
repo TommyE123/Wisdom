@@ -1,0 +1,8 @@
+{
+  "name": "wisdom-engine",
+  "private": true,
+  "description": "Pins the OpenCodeReview engine. This file is the single source of truth for its version.",
+  "dependencies": {
+    "@alibaba-group/open-code-review": "1.15.1"
+  }
+}

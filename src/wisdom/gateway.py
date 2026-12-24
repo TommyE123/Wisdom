@@ -1,0 +1,340 @@
+"""Provider access: key custody, metering and spending limits.
+
+OpenCodeReview talks to a localhost server with a throwaway token. The real key stays in this process.
+The adjudicator uses the same `Lane.call`, so every model call Wisdom makes is metered in one place.
+"""
+
+from __future__ import annotations
+
+import hmac
+import json
+import math
+import os
+import secrets
+import threading
+from collections.abc import Callable
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any, NamedTuple, Self, override
+
+import httpx
+
+from .config import Config, ConfigError, ModelRef
+from .models import Usage
+
+MAX_BODY = 32 * 1024 * 1024
+DEFAULT_MAX_OUTPUT = 16384
+CATALOGUE_ATTEMPTS = 3
+
+
+class Price(NamedTuple):
+    """USD per token, with an optional surcharge for long prompts."""
+
+    input: float
+    output: float
+    long_from: int = 0
+    long_input: float = 0.0
+    long_output: float = 0.0
+
+    def cost(self, input_tokens: int, output_tokens: int) -> float:
+        if self.long_from and input_tokens >= self.long_from:
+            return input_tokens * self.long_input + output_tokens * self.long_output
+        return input_tokens * self.input + output_tokens * self.output
+
+
+class Response(NamedTuple):
+    """A provider's reply, or the gateway's refusal."""
+
+    status: int
+    body: bytes
+    retry_after: str = ""
+
+
+def _error(status: int, message: str) -> Response:
+    return Response(
+        status, json.dumps({"error": {"message": message, "type": "wisdom_gateway"}}).encode()
+    )
+
+
+class Budget:
+    """A spending cap shared by several lanes, enforced by reserving before each call."""
+
+    def __init__(self, limit: float) -> None:
+        self.limit = limit
+        self.spent = 0.0
+        self.reserved = 0.0
+
+
+class Lane:
+    """The metered route for one participant: one model, one token, its own caps."""
+
+    def __init__(
+        self, gateway: Gateway, name: str, ref: ModelRef, budgets: list[Budget], max_calls: int
+    ) -> None:
+        self.name = name
+        self.ref = ref
+        self.token = secrets.token_urlsafe(32)
+        self.usage = Usage()
+        self._gateway = gateway
+        self._budgets = budgets
+        self._max_calls = max_calls
+        self._closed = False
+        provider = gateway.config.provider(ref.provider)
+        self._url = f"{provider.base_url}/chat/completions"
+        self._key = gateway.keys[provider.api_key_env]
+        self._extra = {**provider.extra_body, **ref.extra_body}
+        self._price = gateway.prices[(ref.provider, ref.model)]
+
+    @property
+    def over_budget(self) -> bool:
+        return self.usage.refused_calls > 0
+
+    def close(self) -> None:
+        """Refuse further calls, e.g. from an engine process that outlived its deadline."""
+        with self._gateway.settled:
+            self._closed = True
+            self._gateway.settled.notify_all()
+
+    def call(self, payload: dict[str, Any], timeout: float | None = None) -> Response:
+        if payload.get("stream"):
+            return _error(400, "streaming is not supported")
+        payload = {**payload, **self._extra, "model": self.ref.model}
+        cap_key = "max_completion_tokens" if "max_completion_tokens" in payload else "max_tokens"
+        max_output = payload.setdefault(cap_key, DEFAULT_MAX_OUTPUT)
+        if not isinstance(max_output, int) or max_output < 1:
+            return _error(400, f"invalid {cap_key}")
+        content = json.dumps(payload).encode()
+        # Source code averages well over three bytes per token, so this errs towards overestimating.
+        estimate = self._price.cost(math.ceil(len(content) / 3), max_output)
+        refusal = self._reserve(estimate)
+        if refusal:
+            return refusal
+        try:
+            reply = self._gateway.client.post(
+                self._url,
+                content=content,
+                headers={
+                    "Authorization": f"Bearer {self._key}",
+                    "Content-Type": "application/json",
+                },
+                timeout=timeout or self._gateway.config.limits.request_timeout_seconds,
+            )
+        except httpx.ConnectError:
+            self._settle(estimate, None, charge=False)
+            return _error(502, "could not connect to the provider")
+        except httpx.HTTPError as exc:
+            # The provider may have done, and billed, the work: charge the reservation.
+            self._settle(estimate, None, charge=True)
+            return _error(504, f"provider request failed: {type(exc).__name__}")
+        except BaseException:
+            self._settle(estimate, None, charge=True)
+            raise
+        if not reply.is_success:
+            self._settle(estimate, None, charge=False)
+            return Response(reply.status_code, reply.content, reply.headers.get("retry-after", ""))
+        self._settle(estimate, reply.content, charge=True)
+        return Response(reply.status_code, reply.content)
+
+    def _reserve(self, estimate: float) -> Response | None:
+        with self._gateway.settled:
+            while True:
+                if self._closed:
+                    return _error(403, "this reviewer's run has ended")
+                if self.usage.calls >= self._max_calls:
+                    self.usage.refused_calls += 1
+                    return _error(402, "call limit reached")
+                if any(b.spent + estimate > b.limit for b in self._budgets):
+                    self.usage.refused_calls += 1
+                    return _error(402, "spending limit reached")
+                if all(b.spent + b.reserved + estimate <= b.limit for b in self._budgets):
+                    break
+                # It fits once calls in flight settle for less than they reserved.
+                self._gateway.settled.wait()
+            self.usage.calls += 1
+            for budget in self._budgets:
+                budget.reserved += estimate
+            return None
+
+    def _settle(self, estimate: float, body: bytes | None, *, charge: bool) -> None:
+        parsed = self._parse(body) if body is not None else None
+        with self._gateway.settled:
+            if parsed:
+                input_tokens, output_tokens, cost = parsed
+                self.usage.input_tokens += input_tokens
+                self.usage.output_tokens += output_tokens
+            else:
+                cost = estimate if charge else 0.0
+                self.usage.cost_estimated |= charge
+            if body is None:
+                self.usage.failed_calls += 1
+            self.usage.cost_usd += cost
+            for budget in self._budgets:
+                budget.reserved = max(0.0, budget.reserved - estimate)
+                budget.spent += cost
+            self._gateway.settled.notify_all()
+
+    def _parse(self, body: bytes) -> tuple[int, int, float] | None:
+        """Tokens and cost. A cost reported by the provider wins over the price table."""
+        try:
+            usage = json.loads(body)["usage"]
+            tokens = int(usage["prompt_tokens"]), int(usage["completion_tokens"])
+        except (ValueError, KeyError, TypeError):
+            return None
+        reported = usage.get("cost")
+        valid = isinstance(reported, int | float) and math.isfinite(reported) and reported >= 0
+        return *tokens, float(reported) if valid else self._price.cost(*tokens)
+
+
+class Gateway:
+    """Holds the keys and serves metered lanes to the engine and the adjudicator."""
+
+    def __init__(
+        self, config: Config, env: dict[str, str] | None = None, client: httpx.Client | None = None
+    ) -> None:
+        env = dict(os.environ) if env is None else env
+        self.config = config
+        self.settled = threading.Condition()
+        self.client = client or httpx.Client(limits=httpx.Limits(max_connections=200))
+        refs = [*config.panel, config.adjudicator]
+        self.keys: dict[str, str] = {}
+        for ref in refs:
+            name = config.provider(ref.provider).api_key_env
+            value = env.get(name, "").strip()
+            if not value:
+                raise ConfigError(f"{name} is not set (needed by provider '{ref.provider}')")
+            self.keys[name] = value
+        self.prices = self._load_prices(refs)
+
+        limits = config.limits
+        self.total = Budget(limits.max_usd)
+        self.panel_budget = Budget(limits.max_usd * (1 - limits.adjudication_share))
+        share = self.panel_budget.limit / len(config.panel)
+        self.reviewers = {
+            r.name: Lane(
+                self, r.name, r, [Budget(r.max_usd or share), self.panel_budget, self.total],
+                limits.max_calls_per_reviewer,
+            )
+            for r in config.panel
+        }  # fmt: skip
+        adjudicator = config.adjudicator
+        budgets = [self.total] + ([Budget(adjudicator.max_usd)] if adjudicator.max_usd else [])
+        self.adjudicator = Lane(self, "adjudicator", adjudicator, budgets, max_calls=1000)
+        self._by_token = {lane.token: lane for lane in self.reviewers.values()}
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), _handler(self._route))
+        self._server.daemon_threads = True
+
+    @property
+    def url(self) -> str:
+        return f"http://127.0.0.1:{self._server.server_address[1]}"
+
+    def __enter__(self) -> Self:
+        threading.Thread(target=self._server.serve_forever, daemon=True).start()
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        for lane in self.reviewers.values():
+            lane.close()
+        self._server.shutdown()
+        self._server.server_close()
+        self.client.close()
+
+    def redact(self, text: str) -> str:
+        for key in self.keys.values():
+            text = text.replace(key, "[redacted]")
+        return text
+
+    def _route(self, token: str, payload: dict[str, Any]) -> Response:
+        for known, lane in self._by_token.items():
+            if hmac.compare_digest(known.encode(), token.encode()):
+                return lane.call(payload)
+        return _error(401, "unknown token")
+
+    def _load_prices(self, refs: list[ModelRef]) -> dict[tuple[str, str], Price]:
+        prices: dict[tuple[str, str], Price] = {}
+        catalogues: dict[str, dict[str, Any]] = {}
+        for ref in refs:
+            if ref.input_price is not None and ref.output_price is not None:
+                prices[ref.provider, ref.model] = Price(
+                    ref.input_price / 1e6, ref.output_price / 1e6
+                )
+                continue
+            if ref.provider not in catalogues:
+                url = f"{self.config.provider(ref.provider).base_url}/models"
+                catalogues[ref.provider] = self._fetch_catalogue(url)
+            entry = catalogues[ref.provider].get(ref.model)
+            if entry is None:
+                raise ConfigError(
+                    f"model '{ref.model}' is not offered by provider '{ref.provider}'"
+                )
+            prices[ref.provider, ref.model] = parse_price(ref.model, entry)
+        return prices
+
+    def _fetch_catalogue(self, url: str) -> dict[str, Any]:
+        for attempt in range(CATALOGUE_ATTEMPTS):
+            try:
+                reply = self.client.get(url, timeout=30)
+                reply.raise_for_status()
+                return {m["id"]: m.get("pricing") for m in reply.json()["data"]}
+            except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+                if attempt == CATALOGUE_ATTEMPTS - 1:
+                    raise ConfigError(f"could not load model prices: {type(exc).__name__}") from exc
+        raise AssertionError("unreachable")
+
+
+def parse_price(model: str, entry: Any) -> Price:
+    """Read one entry of an OpenRouter-style price catalogue."""
+    try:
+        price = Price(float(entry["prompt"]), float(entry["completion"]))
+        for tier in entry.get("overrides") or []:
+            price = price._replace(
+                long_from=int(tier["min_prompt_tokens"]),
+                long_input=float(tier["prompt"]),
+                long_output=float(tier["completion"]),
+            )
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+        raise ConfigError(
+            f"model '{model}' has no usable price; set input_price and output_price"
+        ) from exc
+    if min(price.input, price.output) < 0:
+        raise ConfigError(f"model '{model}' has variable pricing; set input_price and output_price")
+    return price
+
+
+def _handler(route: Callable[[str, dict[str, Any]], Response]) -> type[BaseHTTPRequestHandler]:
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def do_POST(self) -> None:
+            length = int(self.headers.get("Content-Length") or 0)
+            if self.path != "/chat/completions":
+                self._send(_error(404, "unsupported path"))
+            elif not 0 < length <= MAX_BODY:
+                self._send(_error(413, "invalid request size"))
+            else:
+                try:
+                    payload = json.loads(self.rfile.read(length))
+                except ValueError:
+                    payload = None
+                if not isinstance(payload, dict):
+                    self._send(_error(400, "invalid JSON"))
+                    return
+                token = self.headers.get("Authorization", "").removeprefix("Bearer ")
+                self._send(route(token, payload))
+
+        def _send(self, response: Response) -> None:
+            try:
+                self.send_response(response.status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(response.body)))
+                if response.retry_after:
+                    self.send_header("Retry-After", response.retry_after)
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.write(response.body)
+            except OSError:
+                pass  # the engine gave up waiting
+
+        @override
+        def log_message(self, format: str, *args: Any) -> None:
+            """Requests contain source code: never log them."""
+
+    return Handler

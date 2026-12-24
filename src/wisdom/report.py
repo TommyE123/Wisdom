@@ -1,0 +1,257 @@
+"""Renders one review from a result.
+
+Titles, descriptions and paths come from models that read untrusted code, so they are neutralised first:
+no mentions, no raw HTML, no images or disguised links, no hidden comments.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from typing import Any
+
+from .models import Finding, ReviewerState, ReviewResult, Severity, Status, Verdict
+
+BODY_LIMIT = 60_000
+ZW = "\u200b"
+REVIEW_MARK = "<!-- wisdom:review:"
+_FINDING_MARK = re.compile(r"<!-- wisdom:finding:([0-9a-f]{16}) -->")
+
+HEADLINE = {
+    Verdict.approve: "Approve",
+    Verdict.comment: "Comment",
+    Verdict.request_changes: "Request changes",
+}
+
+
+def clean(text: str, limit: int = 4000) -> str:
+    """Make untrusted prose safe to post. Works by inserting zero-width spaces, so it reads the same."""
+    text = "".join(c for c in text if c in "\n\t" or c.isprintable()).strip()
+    if len(text) > limit:
+        text = text[: limit - 1] + "…"
+    text = re.sub(r"<(?=[A-Za-z/!?])", "<" + ZW, text)
+    text = re.sub(r"@(?=\w)", "@" + ZW, text)
+    text = re.sub(r"#(?=\d)", "#" + ZW, text)
+    return re.sub(r"\](?=[(\[:])", "]" + ZW, text)
+
+
+def line(text: str, limit: int = 160) -> str:
+    """Clean untrusted text and keep it on one line."""
+    return clean(" ".join(text.split()), limit)
+
+
+def code_span(text: str) -> str:
+    """Inline code that cannot break out of its backticks."""
+    return f"`{' '.join(text.replace('`', '').split()) or '?'}`"
+
+
+def fence(code: str, info: str = "") -> str:
+    """A code block that its content cannot close."""
+    longest = max((len(m) for m in re.findall(r"`+", code)), default=0)
+    ticks = "`" * max(3, longest + 1)
+    return f"{ticks}{info}\n{code}\n{ticks}"
+
+
+def finding_mark(finding: Finding) -> str:
+    """Hidden marker that recognises this finding on later runs."""
+    return f"<!-- wisdom:finding:{finding.fingerprint} -->"
+
+
+def marked_fingerprint(body: str) -> str | None:
+    """The fingerprint in a comment Wisdom posted earlier, if any."""
+    match = _FINDING_MARK.search(body)
+    return match[1] if match else None
+
+
+def run_id(result: ReviewResult) -> str:
+    """Identifies a result, so publishing it twice is harmless."""
+    return hashlib.sha256(f"{result.pr.head_sha}{result.started_at}".encode()).hexdigest()[:16]
+
+
+def _where(finding: Finding) -> str:
+    if not finding.anchor:
+        return code_span(finding.path)
+    a = finding.anchor
+    span = str(a.start_line) if a.start_line == a.end_line else f"{a.start_line}-{a.end_line}"
+    return code_span(f"{a.path}:{span}")
+
+
+def _found_by(finding: Finding, show: bool) -> str:
+    return f"\n\n<sub>Found by {line(', '.join(finding.reviewers))}</sub>" if show else ""
+
+
+def _detail(finding: Finding, show_reviewers: bool, *, suggest: bool) -> str:
+    parts = [clean(finding.problem)]
+    if finding.impact:
+        parts.append(f"**Impact:** {clean(finding.impact)}")
+    if finding.status is Status.needs_human:
+        parts.append(f"**To settle:** {clean(finding.reason)}")
+    if finding.fix:
+        parts.append(f"**Fix:** {clean(finding.fix)}")
+    if (
+        finding.replacement is not None
+        and finding.anchor
+        and finding.replacement != finding.anchor.code
+    ):
+        parts.append(fence(finding.replacement.rstrip("\n"), "suggestion" if suggest else ""))
+    return "\n\n".join(p for p in parts if p) + _found_by(finding, show_reviewers)
+
+
+def is_inline(finding: Finding) -> bool:
+    """Whether the finding can be a comment on the diff."""
+    return (
+        finding.status is Status.confirmed and finding.anchor is not None and finding.anchor.in_diff
+    )
+
+
+def inline_comment(finding: Finding, show_reviewers: bool) -> dict[str, Any]:
+    """GitHub's payload for one comment on the diff."""
+    if finding.anchor is None:
+        raise ValueError("finding has no anchor")
+    a = finding.anchor
+    title = f"**{finding.severity.value.capitalize()}: {line(finding.title)}**"
+    comment: dict[str, Any] = {
+        "path": a.path,
+        "line": a.end_line,
+        "side": "RIGHT",
+        "body": f"{title}\n\n{_detail(finding, show_reviewers, suggest=True)}\n\n{finding_mark(finding)}",
+    }
+    if a.start_line != a.end_line:
+        comment |= {"start_line": a.start_line, "start_side": "RIGHT"}
+    return comment
+
+
+def _reviewer_table(result: ReviewResult) -> str:
+    rows = [
+        "| Reviewer | Model | Result | Raised | Confirmed | Cost | Time |",
+        "|---|---|---|--:|--:|--:|--:|",
+    ]
+    for run in result.reviewers:
+        confirmed = sum(
+            f.status is Status.confirmed and run.name in f.reviewers for f in result.findings
+        )
+        state = run.state.value + (
+            f": {line(run.error, 120)}" if run.state is not ReviewerState.complete else ""
+        )
+        rows.append(
+            f"| {line(run.name)} | {code_span(run.model)} | {state.replace('|', '/')} | {len(run.findings)} "
+            f"| {confirmed} | ${run.usage.cost_usd:.3f} | {run.duration_s:.0f}s |"
+        )
+    a = result.adjudication
+    missed = sum(
+        f.status is Status.confirmed and "adjudicator" in f.reviewers for f in result.findings
+    )
+    rows.append(
+        f"| Adjudicator | {code_span(a.model)} | {'complete' if not a.error else line(a.error, 120)} | "
+        f"| {missed} missed by all | ${a.usage.cost_usd:.3f} | {a.duration_s:.0f}s |"
+    )
+    return "\n".join(rows)
+
+
+def _details(summary: str, body: str) -> str:
+    return f"<details>\n<summary>{summary}</summary>\n\n{body}\n\n</details>"
+
+
+def _counts(result: ReviewResult) -> str:
+    labels = {
+        Status.confirmed: "confirmed",
+        Status.needs_human: "for human judgement",
+        Status.rejected: "rejected",
+        Status.unverified: "unverified",
+    }
+    totals = {s: sum(f.status is s for f in result.findings) for s in labels}
+    return " · ".join(
+        f"{totals[s]} {label}" for s, label in labels.items() if totals[s] or s is Status.confirmed
+    )
+
+
+def _confirmed(
+    result: ReviewResult, inline: set[str], already_open: dict[str, str], show_reviewers: bool
+) -> list[str]:
+    """Confirmed findings by severity. Those in `inline` have their detail on the diff."""
+    parts = []
+    for severity in Severity:
+        group = [
+            f for f in result.findings if f.status is Status.confirmed and f.severity is severity
+        ]
+        if group:
+            parts.append(f"### {severity.value.capitalize()}")
+        for f in group:
+            head = f"**{line(f.title)}** ({_where(f)})"
+            if f.id in inline:
+                parts.append(f"- {head}")
+            elif f.fingerprint in already_open:
+                link = f"[see the earlier comment]({already_open[f.fingerprint]})"
+                # The code is the same but the defect may not be, so say what this one is.
+                parts.append(f"- {head}: {line(f.problem, 300)} Raised before, {link}.")
+            else:
+                parts.append(f"{head}\n\n{_detail(f, show_reviewers, suggest=False)}")
+    return parts
+
+
+def _unsettled(result: ReviewResult, show_reviewers: bool) -> list[str]:
+    parts = []
+    human = [f for f in result.findings if f.status is Status.needs_human]
+    if human:
+        parts.append("### Needs human judgement")
+        parts += [
+            f"**{line(f.title)}** ({_where(f)}, {f.severity.value})\n\n"
+            f"{_detail(f, show_reviewers, suggest=False)}"
+            for f in human
+        ]
+    unverified = sum(f.status is Status.unverified for f in result.findings)
+    if unverified:
+        parts.append(
+            f"{unverified} finding(s) were raised but never verified, so they are not shown here. "
+            "They are in the run's `result.json` artifact."
+        )
+    return parts
+
+
+def _footer(result: ReviewResult, show_reviewers: bool) -> str:
+    parts = []
+    if show_reviewers and result.reviewers:
+        parts.append(_details("Reviewers and cost", _reviewer_table(result)))
+    if result.files_excluded:
+        listed = "\n".join(f"- {code_span(p)}" for p in result.files_excluded[:100])
+        parts.append(_details(f"{len(result.files_excluded)} changed file(s) not reviewed", listed))
+    approx = "about " if result.total.cost_estimated else ""
+    parts.append(
+        f"<sub>Commit {result.pr.head_sha[:12]} · {approx}${result.total.cost_usd:.2f} of "
+        f"${result.budget_usd:.2f} · {result.total.input_tokens:,} tokens in, "
+        f"{result.total.output_tokens:,} out · {result.duration_s / 60:.1f} min · "
+        f"Wisdom {line(result.wisdom_version)}, "
+        f"OpenCodeReview {line(result.engine_version)}</sub>"
+    )
+    parts.append(f"{REVIEW_MARK}{run_id(result)} -->")
+    return "\n\n".join(parts)
+
+
+def render(
+    result: ReviewResult,
+    verdict: Verdict,
+    *,
+    show_reviewers: bool = True,
+    inline: set[str] | None = None,
+    already_open: dict[str, str] | None = None,
+    notes: list[str] | None = None,
+) -> str:
+    """The review body."""
+    parts = [f"## Wisdom: {HEADLINE[verdict]}", _counts(result)]
+    if not result.complete:
+        reasons = "; ".join(line(r, 300) for r in result.incomplete_reasons)
+        parts.append(
+            f"> **This review is incomplete:** {reasons}. Do not read it as a clean result."
+        )
+    parts += [f"> {line(n, 400)}" for n in notes or []]
+    if result.summary:
+        parts.append(clean(result.summary, 2000))
+    parts += _confirmed(result, inline or set(), already_open or {}, show_reviewers)
+    parts += _unsettled(result, show_reviewers)
+    tail = _footer(result, show_reviewers)
+    body = "\n\n".join(parts)
+    room = BODY_LIMIT - len(tail)
+    if len(body) > room:
+        note = "*Shortened; the full result is in the run's artifact.*"
+        body = f"{body[:room].rsplit(chr(10) * 2, 1)[0]}\n\n{note}"
+    return f"{body}\n\n{tail}"

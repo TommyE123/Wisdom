@@ -1,0 +1,247 @@
+"""GitHub access: resolving pull requests and publishing one review."""
+
+from __future__ import annotations
+
+import logging
+import re
+import time
+from collections.abc import Iterator
+from http import HTTPStatus
+from typing import Any
+
+import httpx
+
+from .config import DEFAULT_PATH, Config, Publish, parse_config
+from .models import PullRequest, ReviewResult, Verdict
+from .pipeline import decide
+from .report import (
+    REVIEW_MARK,
+    inline_comment,
+    is_inline,
+    marked_fingerprint,
+    render,
+    run_id,
+)
+
+log = logging.getLogger("wisdom")
+PAGE = 100
+BOT = "github-actions[bot]"
+_REPO = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$")
+
+
+class GitHubError(Exception):
+    """A GitHub request failed."""
+
+    def __init__(self, message: str, status: int = 0) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+class GitHub:
+    """A small REST client for one repository."""
+
+    def __init__(
+        self,
+        repo: str,
+        token: str,
+        api: str = "https://api.github.com",
+        client: httpx.Client | None = None,
+    ) -> None:
+        if not _REPO.match(repo):
+            raise GitHubError(f"invalid repository '{repo}'")
+        self.repo = repo
+        self.client = client or httpx.Client()
+        self.client.base_url = httpx.URL(api)
+        self.client.timeout = httpx.Timeout(30)
+        self.client.headers.update(
+            {
+                "Authorization": f"Bearer {token}",
+                "Accept": "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28",
+            }
+        )
+
+    def request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
+        """Reads are retried. Writes are not, because a lost reply does not mean a lost write."""
+        url = f"/repos/{self.repo}/{path}"
+        error = GitHubError("no request was made")
+        for attempt in range(3 if method == "GET" else 1):
+            if attempt:
+                time.sleep(2**attempt)
+            try:
+                reply = self.client.request(method, url, **kwargs)
+            except httpx.HTTPError as exc:
+                error = GitHubError(f"{method} {path}: {type(exc).__name__}")
+                continue
+            if reply.is_success or reply.is_redirect:
+                return reply
+            try:
+                message = str(reply.json().get("message", ""))[:200]
+            except (ValueError, AttributeError):
+                message = ""
+            error = GitHubError(
+                f"{method} {path}: HTTP {reply.status_code} {message}".strip(), reply.status_code
+            )
+            if not reply.is_server_error and reply.status_code != HTTPStatus.TOO_MANY_REQUESTS:
+                break
+        raise error
+
+    def pages(self, path: str, key: str | None = None) -> Iterator[dict[str, Any]]:
+        for page in range(1, 101):
+            data = self.request("GET", path, params={"per_page": PAGE, "page": page}).json()
+            items = data[key] if key else data
+            yield from items
+            if len(items) < PAGE:
+                return
+
+    def pull(self, number: int) -> dict[str, Any]:
+        data: dict[str, Any] = self.request("GET", f"pulls/{number}").json()
+        return data
+
+    def can_write(self, user: str) -> bool:
+        if not re.fullmatch(r"[A-Za-z0-9-]+(\[bot\])?", user):
+            return False
+        try:
+            data = self.request("GET", f"collaborators/{user}/permission").json()
+        except GitHubError:
+            return False
+        return data.get("permission") in ("admin", "write")
+
+    def config_at(self, sha: str, path: str = DEFAULT_PATH) -> Config:
+        try:
+            reply = self.request(
+                "GET",
+                f"contents/{path}",
+                params={"ref": sha},
+                headers={"Accept": "application/vnd.github.raw+json"},
+            )
+        except GitHubError as exc:
+            if exc.status == HTTPStatus.NOT_FOUND:
+                return Config()
+            raise
+        return parse_config(reply.text)
+
+
+def resolve(github: GitHub, number: int, event: str, actor: str) -> tuple[PullRequest | None, str]:
+    """The commits to review, or the reason not to."""
+    if event not in ("pull_request", "workflow_dispatch", "issue_comment"):
+        return None, f"Wisdom does not run on '{event}' events"
+    data = github.pull(number)
+    if data["state"] != "open":
+        return None, "the pull request is not open"
+    head_repo = (data["head"].get("repo") or {}).get("full_name")
+    if event == "pull_request" and head_repo != data["base"]["repo"]["full_name"]:
+        return None, "pull requests from forks are reviewed only when a maintainer asks"
+    if event == "issue_comment" and not github.can_write(actor):
+        return None, "only people with write access can request a review"
+    return (
+        PullRequest(
+            repo=github.repo,
+            number=number,
+            title=data.get("title") or "",
+            body=data.get("body") or "",
+            base_sha=data["base"]["sha"],
+            head_sha=data["head"]["sha"],
+        ),
+        "",
+    )
+
+
+def _own_reviews(github: GitHub, number: int, login: str) -> list[dict[str, Any]]:
+    """Reviews Wisdom posted. Markers count only from our account: anyone can type one."""
+    return [
+        r
+        for r in github.pages(f"pulls/{number}/reviews")
+        if (r.get("user") or {}).get("login") == login and REVIEW_MARK in (r.get("body") or "")
+    ]
+
+
+def _open_comments(github: GitHub, number: int, login: str) -> dict[str, str]:
+    """Fingerprint to URL of our comments that still sit on the current diff."""
+    return {
+        mark: str(c["html_url"])
+        for c in github.pages(f"pulls/{number}/comments")
+        if (c.get("user") or {}).get("login") == login
+        and c.get("line") is not None  # null once GitHub considers the comment outdated
+        and (mark := marked_fingerprint(c.get("body") or ""))
+    }
+
+
+def publish(github: GitHub, result: ReviewResult, policy: Publish, login: str = BOT) -> str:
+    """Publish one review and return its URL. Safe to run again for the same result."""
+    number = result.pr.number
+    if not result.files_reviewed:
+        log.info("nothing was reviewed; not publishing")
+        return ""
+    identifier = f"{REVIEW_MARK}{run_id(result)} -->"
+    own = _own_reviews(github, number, login)
+    for previous in own:
+        if identifier in previous["body"]:
+            log.info("this result is already published")
+            return str(previous["html_url"])
+
+    # Recomputed here, so an edited verdict in the artifact cannot turn findings into an approval.
+    verdict = decide(result.findings, result.complete, policy)
+    event, notes = verdict, []
+    current = github.pull(number)
+    stale = current["head"]["sha"] != result.pr.head_sha
+    if stale:
+        notes.append(f"The branch has moved on; this review covers {result.pr.head_sha[:12]}.")
+    allowed = {Verdict.approve: policy.approve, Verdict.request_changes: policy.request_changes}
+    if stale or not allowed.get(verdict, True):
+        event = Verdict.comment
+
+    open_comments = _open_comments(github, number, login)
+    seen = set(open_comments)
+    comments, inline = [], set()
+    for finding in result.findings:
+        if is_inline(finding) and finding.fingerprint not in seen:
+            seen.add(finding.fingerprint)
+            inline.add(finding.id)
+            comments.append(inline_comment(finding, policy.show_reviewers))
+
+    def post(event: Verdict, inline: set[str], comments: list[dict[str, Any]]) -> dict[str, Any]:
+        body = render(
+            result, verdict, show_reviewers=policy.show_reviewers, inline=inline,
+            already_open=open_comments, notes=notes,
+        )  # fmt: skip
+        payload = {
+            "commit_id": result.pr.head_sha,
+            "event": event.value,
+            "body": body,
+            "comments": comments,
+        }
+        data: dict[str, Any] = github.request(
+            "POST", f"pulls/{number}/reviews", json=payload
+        ).json()
+        return data
+
+    try:
+        review = post(event, inline, comments)
+    except GitHubError as exc:
+        # 422 is a rejected line position, or an approval the repository's settings do not allow. A 422
+        # means nothing was created, so posting again cannot duplicate the review.
+        if exc.status != HTTPStatus.UNPROCESSABLE_ENTITY:
+            raise
+        log.warning("GitHub rejected the review (%s); posting it without inline comments", exc)
+        if event is Verdict.approve:
+            event = Verdict.comment
+        inline, comments = set(), []
+        review = post(event, inline, comments)
+
+    if result.complete and not stale and event is not Verdict.request_changes:
+        _supersede(github, number, own, result.pr.head_sha)
+    return str(review["html_url"])
+
+
+def _supersede(github: GitHub, number: int, own: list[dict[str, Any]], sha: str) -> None:
+    """Dismiss our earlier requests for changes: GitHub keeps them blocking until then."""
+    message = f"Superseded: Wisdom no longer finds a blocking problem at {sha[:12]}."
+    for review in own:
+        if review.get("state") != "CHANGES_REQUESTED":
+            continue
+        path = f"pulls/{number}/reviews/{review['id']}/dismissals"
+        try:
+            github.request("PUT", path, json={"message": message})
+        except GitHubError as exc:
+            log.warning("could not dismiss the earlier request for changes: %s", exc)
