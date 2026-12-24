@@ -93,3 +93,8 @@ def test_engine_not_installed(tmp_path):
     (tmp_path / "package.json").write_text(json.dumps(manifest))
     with pytest.raises(EngineError, match="not installed"):
         Engine.load(tmp_path)
+
+
+def test_skipping_everything_does_not_count_as_a_review():
+    outcome = parse_output(output("skipped"), 0, "A", HEAD)
+    assert outcome.state is ReviewerState.failed

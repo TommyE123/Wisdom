@@ -1,3 +1,5 @@
+import pytest
+
 from wisdom.findings import cluster, fingerprint
 from wisdom.models import RawFinding, Severity
 
@@ -19,7 +21,7 @@ def test_same_report_from_several_reviewers_merges_with_attribution(repo):
     found = cluster(
         [
             raw("B", "Division by zero when items is empty", severity=Severity.high),
-            raw("A", "Division by zero when the items is empty.", severity=Severity.medium),
+            raw("A", "division by zero, when `items` is empty.", severity=Severity.medium),
             raw("A", "Division by zero when items is empty"),
         ],
         repo,
@@ -39,6 +41,18 @@ def test_different_defects_on_one_line_stay_apart(repo):
         repo,
     )
     assert [c.reviewers for c in found] == [["A"], ["B"]]
+
+
+@pytest.mark.parametrize(
+    ("one", "other"),
+    [
+        ("`user` may be null when dereferenced", "`order` may be null when dereferenced"),
+        ("The value is null", "The value is not null"),
+        ("a runs before b", "b runs before a"),
+    ],
+)
+def test_similar_wording_is_left_to_the_adjudicator(repo, one, other):
+    assert len(cluster([raw("A", one), raw("B", other)], repo)) == 2
 
 
 def test_same_words_elsewhere_stay_apart(repo):

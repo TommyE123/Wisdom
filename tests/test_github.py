@@ -3,11 +3,11 @@ import json
 import httpx
 import pytest
 
-from wisdom.config import Publish
+from wisdom.config import Config, Publish
 from wisdom.github import BOT, GitHub, GitHubError, publish, resolve
 from wisdom.report import REVIEW_MARK, finding_mark
 
-from .factories import HEAD, finding, result
+from .factories import HEAD, finding, result, run
 
 
 class FakeGitHub:
@@ -68,7 +68,7 @@ def test_one_review_with_inline_comments():
     outside = finding("C2", title="Elsewhere")
     assert outside.anchor
     outside.anchor.in_diff = False
-    publish(fake.github, result(finding(), outside, finding("C3", status="needs_human")), Publish())
+    publish(fake.github, result(finding(), outside, finding("C3", status="needs_human")), Config())
     [(method, path, body)] = fake.writes
     assert (method, path) == ("POST", "pulls/7/reviews")
     assert (body["event"], body["commit_id"]) == ("REQUEST_CHANGES", HEAD)
@@ -78,23 +78,33 @@ def test_one_review_with_inline_comments():
 
 def test_approval_is_off_by_default():
     fake = FakeGitHub()
-    publish(fake.github, result(), Publish())
+    publish(fake.github, result(), Config())
     assert fake.writes[0][2]["event"] == "COMMENT"
     assert "Wisdom: Approve" in fake.writes[0][2]["body"]
     fake = FakeGitHub()
-    publish(fake.github, result(), Publish(approve=True))
+    publish(fake.github, result(), Config(publish=Publish(approve=True)))
     assert fake.writes[0][2]["event"] == "APPROVE"
 
 
 def test_forged_verdict_in_the_artifact_is_ignored():
     fake = FakeGitHub()
-    publish(fake.github, result(finding(), verdict="APPROVE"), Publish(approve=True))
+    publish(
+        fake.github, result(finding(), verdict="APPROVE"), Config(publish=Publish(approve=True))
+    )
     assert fake.writes[0][2]["event"] == "REQUEST_CHANGES"
+
+
+def test_forged_completeness_in_the_artifact_is_ignored():
+    fake = FakeGitHub()
+    down = [run("Alpha", state="failed"), run("Beta", state="failed")]
+    publish(fake.github, result(reviewers=down), Config(publish=Publish(approve=True)))
+    assert fake.writes[0][2]["event"] == "COMMENT"
+    assert "only 0 of 2 reviewers finished" in fake.writes[0][2]["body"]
 
 
 def test_moved_branch_never_approves_or_blocks():
     fake = FakeGitHub(head="c" * 40, reviews=[mine("CHANGES_REQUESTED")])
-    publish(fake.github, result(), Publish(approve=True))
+    publish(fake.github, result(), Config(publish=Publish(approve=True)))
     assert len(fake.writes) == 1
     assert fake.writes[0][2]["event"] == "COMMENT"
     assert "moved on" in fake.writes[0][2]["body"]
@@ -102,10 +112,10 @@ def test_moved_branch_never_approves_or_blocks():
 
 def test_publishing_twice_posts_once():
     fake = FakeGitHub()
-    publish(fake.github, result(finding()), Publish())
+    publish(fake.github, result(finding()), Config())
     posted = {"id": 1, "body": fake.writes[0][2]["body"], "html_url": "u", "user": {"login": BOT}}
     again = FakeGitHub(reviews=[posted])
-    assert publish(again.github, result(finding()), Publish()) == "u"
+    assert publish(again.github, result(finding()), Config()) == "u"
     assert again.writes == []
 
 
@@ -118,7 +128,7 @@ def test_open_comment_is_linked_not_repeated():
         "user": {"login": BOT},
     }
     fake = FakeGitHub(comments=[comment])
-    publish(fake.github, result(f), Publish())
+    publish(fake.github, result(f), Config())
     body = fake.writes[0][2]
     assert body["comments"] == []
     assert "https://old" in body["body"]
@@ -135,26 +145,44 @@ def test_outdated_or_foreign_markers_do_not_suppress_a_finding(change):
         "user": {"login": BOT},
     } | change
     fake = FakeGitHub(comments=[comment])
-    publish(fake.github, result(f), Publish())
+    publish(fake.github, result(f), Config())
     assert len(fake.writes[0][2]["comments"]) == 1
 
 
 def test_old_request_for_changes_is_dismissed_once_clean():
     reviews = [mine("CHANGES_REQUESTED"), mine("CHANGES_REQUESTED", login="human", id=6)]
     fake = FakeGitHub(reviews=reviews)
-    publish(fake.github, result(), Publish())
+    publish(fake.github, result(), Config())
     assert [w[1] for w in fake.writes] == ["pulls/7/reviews", "pulls/7/reviews/5/dismissals"]
 
 
 def test_incomplete_review_does_not_lift_a_block():
     fake = FakeGitHub(reviews=[mine("CHANGES_REQUESTED")])
-    publish(fake.github, result(complete=False), Publish())
+    publish(fake.github, result(complete=False), Config())
     assert len(fake.writes) == 1
+
+
+def test_block_stays_while_a_blocking_finding_remains():
+    fake = FakeGitHub(reviews=[mine("CHANGES_REQUESTED")])
+    publish(fake.github, result(finding()), Config(publish=Publish(request_changes=False)))
+    assert [w[0] for w in fake.writes] == ["POST"]
+
+
+def test_refused_request_for_changes_is_still_published():
+    fake = FakeGitHub(reject=2)
+    publish(fake.github, result(finding()), Config())
+    events = [w[2]["event"] for w in fake.writes]
+    assert events == ["REQUEST_CHANGES", "REQUEST_CHANGES", "COMMENT"]
+
+
+def test_refused_three_times_is_an_error():
+    with pytest.raises(GitHubError):
+        publish(FakeGitHub(reject=3).github, result(finding()), Config())
 
 
 def test_rejected_positions_fall_back_to_the_body():
     fake = FakeGitHub(reject=1)
-    publish(fake.github, result(finding()), Publish())
+    publish(fake.github, result(finding()), Config())
     assert len(fake.writes) == 2
     assert fake.writes[1][2]["comments"] == []
     assert "**Impact:** Checkout fails" in fake.writes[1][2]["body"]
@@ -175,7 +203,7 @@ def test_writes_are_not_retried():
 
 def test_nothing_reviewed_publishes_nothing():
     fake = FakeGitHub()
-    assert publish(fake.github, result(files_reviewed=[]), Publish()) == ""
+    assert publish(fake.github, result(files_reviewed=[]), Config()) == ""
     assert fake.writes == []
 
 

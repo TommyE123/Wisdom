@@ -1,0 +1,62 @@
+"""The commands the GitHub workflow runs, in order."""
+
+import json
+import sys
+
+import pytest
+
+from tests.conftest import CONFIG, KEY
+from tests.test_github import FakeGitHub
+from wisdom import cli
+from wisdom.models import ReviewResult
+
+from .fake_models import PATH, FakeModels, comment
+from .test_pipeline import ENGINE, judge, pytestmark  # noqa: F401  (applies the same marks here)
+
+
+def wisdom(monkeypatch, *args):
+    monkeypatch.setattr(sys, "argv", ["wisdom", *map(str, args)])
+    with pytest.raises(SystemExit) as stop:
+        cli.main()
+    return stop.value.code
+
+
+@pytest.fixture
+def local(checkout, tmp_path):
+    path, base, head = checkout
+    config = tmp_path / "wisdom.toml"
+    return ["--repo", path, "--base", base, "--head", head, "--engine", ENGINE, "--config", config]
+
+
+def test_check_calls_no_model(monkeypatch, capsys, local):
+    monkeypatch.delenv("FAKE_API_KEY", raising=False)
+    local[-1].write_text(CONFIG.format(port=1))
+    assert wisdom(monkeypatch, "check", *local) == 0
+    shown = capsys.readouterr().out
+    assert PATH in shown
+    assert "FAKE_API_KEY is NOT set" in shown
+
+
+def test_review_then_publish(monkeypatch, local, tmp_path):
+    out = tmp_path / "out" / "result.json"
+    summary = tmp_path / "summary.md"
+    monkeypatch.setenv("FAKE_API_KEY", KEY)
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    raised = {"lab/alpha": [comment("Crashes when empty")], "lab/beta": [], "lab/gamma": []}
+    with FakeModels(raised, judge) as models:
+        local[-1].write_text(CONFIG.format(port=models.port))
+        assert wisdom(monkeypatch, "review", *local, "--out", out) == 0
+    assert "average() crashes" in summary.read_text()
+    assert KEY not in out.read_text()
+
+    data = json.loads(out.read_text())
+    data["pr"] |= {"repo": "acme/shop", "number": 7}
+    out.write_text(json.dumps(data))
+    head = ReviewResult.model_validate(data).pr.head_sha
+    fake = FakeGitHub(head=head)
+    monkeypatch.setattr(cli, "_github", lambda args: fake.github)
+    publish = ["publish", "--github-repo", "acme/shop", "--result", out, "--base", "b" * 40]
+    assert wisdom(monkeypatch, *publish, "--pr", 8, "--head", head) == 2  # another pull request
+    assert fake.writes == []
+    assert wisdom(monkeypatch, *publish, "--pr", 7, "--head", head) == 0
+    assert fake.writes[0][2]["event"] == "REQUEST_CHANGES"

@@ -18,11 +18,14 @@ import subprocess
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from .config import Config, Reviewer
 from .models import RawFinding, ReviewerState, Severity
-from .repo import Repo
+
+if TYPE_CHECKING:
+    from .config import Config, Reviewer
+    from .gateway import Lane
+    from .repo import Repo
 
 PACKAGE = "@alibaba-group/open-code-review"
 EFFORT_ROUNDS = {"low": 1, "medium": 2, "high": 3}
@@ -117,7 +120,7 @@ class Engine:
         return command
 
     def review(
-        self, repo: Repo, config: Config, reviewer: Reviewer, url: str, token: str, background: str
+        self, repo: Repo, config: Config, reviewer: Reviewer, lane: Lane, background: str
     ) -> EngineOutcome:
         limits, engine = config.limits, config.engine
         deadline = limits.reviewer_timeout_minutes * 60
@@ -130,9 +133,9 @@ class Engine:
                 "language": engine.language,
                 "custom_providers": {
                     "wisdom": {
-                        "url": url,
+                        "url": lane.url,
                         "protocol": "openai",
-                        "api_key": token,
+                        "api_key": lane.token,
                         "model": reviewer.model,
                         "max_retries": limits.request_retries,
                         "timeout_sec": limits.request_timeout_seconds + 10,
@@ -218,8 +221,10 @@ def parse_output(text: str, exit_code: int, reviewer: str, head: str) -> EngineO
         return failed(f"engine output does not match the expected format ({type(exc).__name__})")
     if reviewed and reviewed != head:
         return failed(f"engine reviewed {reviewed} instead of {head}")
-    if terminal in ("complete", "skipped"):
+    if terminal == "complete":
         state, error = ReviewerState.complete, ""
+    elif terminal == "skipped":
+        state, error = ReviewerState.failed, "engine skipped every file"
     elif terminal == "partial":
         state, error = ReviewerState.partial, f"{completed} of {selected} files reviewed"
     else:

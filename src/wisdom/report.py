@@ -29,6 +29,9 @@ def clean(text: str, limit: int = 4000) -> str:
     text = "".join(c for c in text if c in "\n\t" or c.isprintable()).strip()
     if len(text) > limit:
         text = text[: limit - 1] + "…"
+    # A code fence could offer a suggestion we never checked, or swallow the rest of the review.
+    text = re.sub(r"(`{2}|~{2})(?=[`~])", r"\1" + ZW, text)
+    text = re.sub(r"&(?=#?\w+;)", "&" + ZW, text)  # an entity such as &commat; decodes to @
     text = re.sub(r"<(?=[A-Za-z/!?])", "<" + ZW, text)
     text = re.sub(r"@(?=\w)", "@" + ZW, text)
     text = re.sub(r"#(?=\d)", "#" + ZW, text)
@@ -59,8 +62,9 @@ def finding_mark(finding: Finding) -> str:
 
 def marked_fingerprint(body: str) -> str | None:
     """The fingerprint in a comment Wisdom posted earlier, if any."""
-    match = _FINDING_MARK.search(body)
-    return match[1] if match else None
+    # Ours comes last; anything earlier is text we quoted.
+    marks: list[str] = _FINDING_MARK.findall(body)
+    return marks[-1] if marks else None
 
 
 def run_id(result: ReviewResult) -> str:
@@ -229,7 +233,6 @@ def _footer(result: ReviewResult, show_reviewers: bool) -> str:
 
 def render(
     result: ReviewResult,
-    verdict: Verdict,
     *,
     show_reviewers: bool = True,
     inline: set[str] | None = None,
@@ -237,13 +240,17 @@ def render(
     notes: list[str] | None = None,
 ) -> str:
     """The review body."""
-    parts = [f"## Wisdom: {HEADLINE[verdict]}", _counts(result)]
+    parts = [f"## Wisdom: {HEADLINE[result.verdict]}", _counts(result)]
     if not result.complete:
         reasons = "; ".join(line(r, 300) for r in result.incomplete_reasons)
         parts.append(
             f"> **This review is incomplete:** {reasons}. Do not read it as a clean result."
         )
     parts += [f"> {line(n, 400)}" for n in notes or []]
+    if result.files_excluded:
+        parts.append(
+            f"> {len(result.files_excluded)} changed file(s) were not reviewed, listed below."
+        )
     if result.summary:
         parts.append(clean(result.summary, 2000))
     parts += _confirmed(result, inline or set(), already_open or {}, show_reviewers)

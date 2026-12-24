@@ -7,14 +7,17 @@ import json
 import logging
 import zipfile
 from collections import defaultdict
-from collections.abc import Iterable
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ValidationError
 
 from .github import BOT, GitHub
 from .models import ReviewerState, ReviewResult, Status
 from .report import marked_fingerprint
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+    from pathlib import Path
 
 log = logging.getLogger("wisdom")
 ARTIFACT = "wisdom-result"

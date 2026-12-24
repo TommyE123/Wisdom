@@ -64,6 +64,10 @@ files from review; this was reproduced. In range mode OCR reads file contents fr
 through git, so reviewing the head does not need it on disk. Wisdom's own configuration is read from
 base for the same reason.
 
+**A file too large for OCR makes the review incomplete.** Otherwise padding a file would hide it.
+Other files OCR leaves out (deleted, excluded by its rules, or of a type it doesn't support) don't:
+the review says how many there were and lists them.
+
 **A metering gateway sits between OCR and the provider.** OCR reports tokens but not money, and its
 budget is counted in tokens. The gateway gives each OCR process a throwaway token, so the real key
 never enters its environment or configuration. It pins the model, records the provider-reported cost
@@ -79,6 +83,10 @@ candidate, so it cannot fall back to voting. Attribution is re-attached afterwar
 **A model's word is not enough for `confirmed`.** The adjudicator must quote the offending code.
 Plain code checks that the quote exists at the head SHA and that the finding is tied to a line the
 PR changed. Anything failing that is downgraded to `needs_human`.
+
+**Only identically worded reports are merged before adjudication.** Merging by similarity lost a
+finding when two sentences differed by one name. The adjudicator spots other duplicates and credits
+every reviewer.
 
 **The verdict is computed by plain code.** `REQUEST_CHANGES` when a confirmed finding reaches the
 configured severity; `APPROVE` only if nothing was found *and* the review was complete; otherwise

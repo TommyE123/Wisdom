@@ -9,16 +9,13 @@ from __future__ import annotations
 import json
 import logging
 import time
-from collections.abc import Callable
 from functools import partial
 from http import HTTPStatus
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from .config import Config
 from .findings import cluster, fingerprint
-from .gateway import Response
 from .models import (
     Adjudication,
     Anchor,
@@ -31,6 +28,12 @@ from .models import (
     Usage,
 )
 from .repo import Repo, RepoError
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from .config import Config
+    from .gateway import Response
 
 log = logging.getLogger("wisdom")
 
@@ -46,7 +49,9 @@ _KEEP = ("role", "content", "tool_calls", "reasoning_details", "reasoning_conten
 class Caller(Protocol):
     """A metered route to a model; `gateway.Lane` in production."""
 
-    usage: Usage
+    def recorded(self) -> Usage:
+        """Usage so far."""
+        ...
 
     def call(self, payload: dict[str, Any], timeout: float | None = None) -> Response:
         """Send one chat-completions request."""
@@ -68,7 +73,9 @@ class Decision(Submission):
 
     id: str
     status: Status
-    severity: Severity = Severity.medium
+    severity: Severity | None = Field(
+        default=None, description="Required unless rejected or duplicate"
+    )
     title: str = Field(default="", description="One specific sentence, at most 100 characters")
     problem: str = Field(
         default="", description="What is wrong and how it happens, in 1-4 sentences"
@@ -409,7 +416,6 @@ class Adjudicator:
                 self._sweep(candidates)
                 self.record.swept = True
             summary = self._compose()
-            self.record.composed = True
         except AdjudicationError as exc:
             self.record.error = str(exc)
         except Exception as exc:  # whatever was already verified must still be reported
@@ -422,7 +428,7 @@ class Adjudicator:
             self.record.verified = False
         self._credit_duplicates()
         self.record.duration_s = round(time.monotonic() - started, 1)
-        self.record.usage = self.lane.usage.model_copy()
+        self.record.usage = self.lane.recorded()
         findings = sorted(self.findings.values(), key=lambda f: (f.severity.rank, f.path, f.id))
         return findings, self.record, summary
 
@@ -490,27 +496,32 @@ class Adjudicator:
         return problems
 
     def _problem(self, d: Decision, candidate: Candidate, by_id: dict[str, Decision]) -> str:
-        if d.status is Status.unverified:
-            return "status must be confirmed, needs_human, rejected or duplicate"
         if d.status is Status.duplicate:
-            target = by_id.get(d.duplicate_of or "")
-            known = d.duplicate_of in self.findings or target is not None
-            if not known or d.duplicate_of == d.id:
-                return "duplicate_of must name another listed id"
-            if target and target.status is Status.duplicate:
-                return "duplicate_of must point at the original, not at another duplicate"
-            return ""
-        if not d.reason.strip():
-            return "give the reason"
-        if d.status is Status.rejected:
-            return ""
-        if not (d.title.strip() and d.problem.strip()):
-            return "title and problem are required"
-        if d.status is Status.needs_human:
-            return ""
-        if not d.impact.strip():
-            return "impact is required"
+            return self._duplicate_problem(d, by_id)
+        open_ = d.status in (Status.confirmed, Status.needs_human)
+        confirmed = d.status is Status.confirmed
+        problems = {
+            "status must be confirmed, needs_human, rejected or duplicate": (
+                d.status is Status.unverified
+            ),
+            "give the reason": not d.reason.strip(),
+            "title and problem are required": open_ and not (d.title.strip() and d.problem.strip()),
+            "severity is required": open_ and d.severity is None,
+            "impact is required": confirmed and not d.impact.strip(),
+        }
+        found = next((text for text, wrong in problems.items() if wrong), "")
+        if found or not confirmed:
+            return found
         return verify_quote(self.repo, d, candidate.start_line)[1]
+
+    def _duplicate_problem(self, d: Decision, by_id: dict[str, Decision]) -> str:
+        target = by_id.get(d.duplicate_of or "")
+        known = d.duplicate_of in self.findings or target is not None
+        if not known or d.duplicate_of == d.id:
+            return "duplicate_of must name another listed id"
+        if target and target.status is Status.duplicate:
+            return "duplicate_of must point at the original, not at another duplicate"
+        return ""
 
     def _finding(self, candidate: Candidate, d: Decision) -> Finding:
         status, reason = d.status, d.reason.strip()
@@ -532,7 +543,7 @@ class Adjudicator:
             status=status,
             reviewers=candidate.reviewers,
             path=anchor.path if anchor else candidate.path,
-            severity=d.severity,
+            severity=d.severity or candidate.severity,
             category=candidate.category,
             title=d.title.strip() or candidate.reports[0].message.split("\n")[0][:100],
             problem=d.problem.strip(),
@@ -619,10 +630,9 @@ def _describe(candidate: Candidate) -> str:
     """Present a candidate without revealing its reviewers or how many there were."""
     report = max(candidate.reports, key=lambda r: len(r.message))
     where = f"{candidate.start_line}-{candidate.end_line}" if candidate.start_line else "unknown"
-    severities = ", ".join(sorted({r.severity.value for r in candidate.reports}))
     parts = [
         f"--- {candidate.id}\nfile: {candidate.path}\nlines: {where}",
-        f"claimed severity: {severities}\nclaim: {report.message[:4000]}",
+        f"claimed severity: {candidate.severity}\nclaim: {report.message[:4000]}",
     ]
     if report.existing_code:
         parts.append(f"code quoted by the claim:\n{report.existing_code[:3000]}")

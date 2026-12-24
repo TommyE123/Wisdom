@@ -121,7 +121,7 @@ class Finding(Model):
     replacement: str | None = None  # exact replacement for the anchored lines
     anchor: Anchor | None = None
     duplicate_of: str | None = None
-    fingerprint: str = ""
+    fingerprint: str = Field(default="", pattern=r"^(?:[0-9a-f]{16})?$")
 
 
 class ReviewerState(StrEnum):
@@ -155,7 +155,6 @@ class Adjudication(Model):
     model: str
     verified: bool = False  # every candidate received a decision
     swept: bool = False  # the whole diff was searched for missed bugs
-    composed: bool = False
     error: str = ""
     duration_s: float = 0.0
     usage: Usage = Field(default_factory=Usage)

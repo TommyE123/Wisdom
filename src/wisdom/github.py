@@ -5,15 +5,14 @@ from __future__ import annotations
 import logging
 import re
 import time
-from collections.abc import Iterator
 from http import HTTPStatus
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
 
-from .config import DEFAULT_PATH, Config, Publish, parse_config
+from .config import DEFAULT_PATH, Config, parse_config
 from .models import PullRequest, ReviewResult, Verdict
-from .pipeline import decide
+from .pipeline import decide, gaps
 from .report import (
     REVIEW_MARK,
     inline_comment,
@@ -23,9 +22,13 @@ from .report import (
     run_id,
 )
 
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
 log = logging.getLogger("wisdom")
 PAGE = 100
 BOT = "github-actions[bot]"
+type Attempt = tuple[Verdict, set[str], list[dict[str, Any]]]
 _REPO = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$")
 
 
@@ -167,9 +170,9 @@ def _open_comments(github: GitHub, number: int, login: str) -> dict[str, str]:
     }
 
 
-def publish(github: GitHub, result: ReviewResult, policy: Publish, login: str = BOT) -> str:
+def publish(github: GitHub, result: ReviewResult, config: Config, login: str = BOT) -> str:
     """Publish one review and return its URL. Safe to run again for the same result."""
-    number = result.pr.number
+    number, policy = result.pr.number, config.publish
     if not result.files_reviewed:
         log.info("nothing was reviewed; not publishing")
         return ""
@@ -180,8 +183,17 @@ def publish(github: GitHub, result: ReviewResult, policy: Publish, login: str = 
             log.info("this result is already published")
             return str(previous["html_url"])
 
-    # Recomputed here, so an edited verdict in the artifact cannot turn findings into an approval.
-    verdict = decide(result.findings, result.complete, policy)
+    # Recomputed here, so an edited artifact cannot turn findings or gaps into an approval.
+    missing = gaps(result.reviewers, result.adjudication, config)
+    complete = result.complete and not missing
+    verdict = decide(result.findings, complete, policy)
+    result = result.model_copy(
+        update={
+            "verdict": verdict,
+            "complete": complete,
+            "incomplete_reasons": result.incomplete_reasons or missing,
+        }
+    )
     event, notes = verdict, []
     current = github.pull(number)
     stale = current["head"]["sha"] != result.pr.head_sha
@@ -202,7 +214,7 @@ def publish(github: GitHub, result: ReviewResult, policy: Publish, login: str = 
 
     def post(event: Verdict, inline: set[str], comments: list[dict[str, Any]]) -> dict[str, Any]:
         body = render(
-            result, verdict, show_reviewers=policy.show_reviewers, inline=inline,
+            result, show_reviewers=policy.show_reviewers, inline=inline,
             already_open=open_comments, notes=notes,
         )  # fmt: skip
         payload = {
@@ -216,20 +228,22 @@ def publish(github: GitHub, result: ReviewResult, policy: Publish, login: str = 
         ).json()
         return data
 
-    try:
-        review = post(event, inline, comments)
-    except GitHubError as exc:
-        # 422 is a rejected line position, or an approval the repository's settings do not allow. A 422
-        # means nothing was created, so posting again cannot duplicate the review.
-        if exc.status != HTTPStatus.UNPROCESSABLE_ENTITY:
-            raise
-        log.warning("GitHub rejected the review (%s); posting it without inline comments", exc)
-        if event is Verdict.approve:
-            event = Verdict.comment
-        inline, comments = set(), []
-        review = post(event, inline, comments)
+    # 422 is a rejected line position, or an event the repository or the author's account does not
+    # allow. It means nothing was created, so posting again cannot duplicate the review.
+    fallback = Verdict.comment if event is Verdict.approve else event
+    attempt: Attempt = (event, inline, comments)
+    simpler: list[Attempt] = [(fallback, set(), []), (Verdict.comment, set(), [])]
+    while True:
+        try:
+            review = post(*attempt)
+            break
+        except GitHubError as exc:
+            if exc.status != HTTPStatus.UNPROCESSABLE_ENTITY or not simpler:
+                raise
+            log.warning("GitHub rejected the review (%s); posting a simpler one", exc)
+            attempt = simpler.pop(0)
 
-    if result.complete and not stale and event is not Verdict.request_changes:
+    if complete and not stale and verdict is not Verdict.request_changes:
         _supersede(github, number, own, result.pr.head_sha)
     return str(review["html_url"])
 

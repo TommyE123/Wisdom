@@ -5,7 +5,7 @@ line-length = 100
 [lint]
 select = [
     "E", "W", "F", "I", "B", "C4", "SIM", "PERF", "S", "PL", "ARG", "PTH", "DTZ", "PT", "RET",
-    "RSE", "ASYNC", "TID", "SLF", "ERA", "LOG", "N", "PIE", "RUF", "UP", "ANN",
+    "RSE", "TC", "ASYNC", "TID", "SLF", "ERA", "LOG", "N", "PIE", "RUF", "UP", "ANN",
     # Missing docstrings only. The D2xx/D4xx style rules are deliberately not selected.
     "D100", "D101", "D103", "D104",
     "G",
@@ -31,10 +31,6 @@ ignore = [
     "TRY003",
     # `raise` inside `try`: fixing it means restructuring control flow.
     "TRY301",
-    # Early returns read better than nesting, and the engine and CLI pass many named values.
-    "PLR0911",
-    "PLR0913",
-    "PLR0917",
 ]
 
 [lint.isort]

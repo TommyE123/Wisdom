@@ -57,7 +57,7 @@ def result(*findings, **kw):
         "incomplete_reasons": [] if complete else ["only 1 of 3 reviewers finished"],
         "summary": "Adds average.",
         "reviewers": [run("Alpha"), run("Beta")],
-        "adjudication": Adjudication(provider="fake", model="lab/judge"),
+        "adjudication": Adjudication(provider="fake", model="lab/judge", verified=True, swept=True),
         "findings": list(findings),
         "total": Usage(cost_usd=0.2),
         "budget_usd": 5,

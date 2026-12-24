@@ -11,7 +11,10 @@ import re
 import subprocess
 from dataclasses import dataclass, field
 from functools import cached_property, lru_cache
-from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 GIT_TIMEOUT_S = 60
 MIN_QUOTE_CHARS = 3  # word characters; a lone brace or `else:` identifies nothing
@@ -233,7 +236,13 @@ class Repo:
         starts, whole = self._matches(path, needle)
         if not starts:
             return None
-        best = min(starts, key=lambda i: abs(i + 1 - near)) if near else starts[0]
+        if near:
+            best = min(starts, key=lambda i: abs(i + 1 - near))
+        else:
+            # Repeated code: the copy this change touched is the one under review.
+            diff = self.files.get(path)
+            changed = (i for i in starts if diff and diff.touches(i + 1, i + len(needle)))
+            best = next(changed, starts[0])
         return Location(best + 1, best + len(needle), whole)
 
     def quotes_change(self, path: str, quote: str) -> bool:
@@ -245,13 +254,7 @@ class Repo:
         starts, _ = self._matches(path, needle)
         if any(not diff.added.isdisjoint(range(i + 1, i + len(needle) + 1)) for i in starts):
             return True
-        return self.removed_contains(path, quote)
-
-    def removed_contains(self, path: str, quote: str) -> bool:
-        """Whether the quoted code is code this change deleted from `path`."""
-        needle = quote_lines(quote)
-        diff = self.files.get(path)
-        return bool(diff and find_lines([_squash(text) for _, text in diff.removed], needle))
+        return bool(find_lines([_squash(text) for _, text in diff.removed], needle))
 
     def lines(self, path: str, start: int, end: int) -> str:
         content = self.read(path) or ""

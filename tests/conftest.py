@@ -2,13 +2,16 @@ from __future__ import annotations
 
 import os
 import subprocess
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
 from wisdom.config import Config, parse_config
 from wisdom.models import PullRequest
 from wisdom.repo import Repo
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 BASE = {
     "shop/pricing.py": """def total(items):

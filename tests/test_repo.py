@@ -109,3 +109,13 @@ def test_needs_full_local_shas(checkout):
         Repo(path, "main", base)
     with pytest.raises(RepoError, match="not available"):
         Repo(path, base, "0" * 40)
+
+
+def test_repeated_code_anchors_to_the_copy_that_changed(tmp_path):
+    git(tmp_path, "init", "-q", "-b", "main")
+    old = "def a(x):\n    return x.value\n"
+    base = commit(tmp_path, {"a.py": old})
+    head = commit(tmp_path, {"a.py": old + "\n\ndef b(x):\n    return x.value\n"})
+    found = Repo(tmp_path, base, head).locate("a.py", "return x.value")
+    assert found
+    assert found.start == 6

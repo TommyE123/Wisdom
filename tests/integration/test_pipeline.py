@@ -9,14 +9,15 @@ from pathlib import Path
 
 import pytest
 
-from tests.conftest import CONFIG, KEY
+from tests.conftest import CONFIG, KEY, commit, git
 from tests.test_github import FakeGitHub
-from wisdom.config import Publish, parse_config
+from wisdom.config import Config, parse_config
 from wisdom.engine import Engine
 from wisdom.gateway import Gateway
 from wisdom.github import publish
 from wisdom.models import ReviewerState, Status, Verdict
 from wisdom.pipeline import review, reviewable_files
+from wisdom.repo import Repo
 
 from .fake_models import DIVISION, GUARD, PATH, FakeModels, comment, tool
 
@@ -98,7 +99,7 @@ def test_full_flow(repo, pr, engine):
         engine,
         {
             "lab/alpha": [comment("Division by zero when items is empty")],
-            "lab/beta": [comment("Division by zero if items is empty")],
+            "lab/beta": [comment("Division by zero, when `items` is empty")],
             "lab/gamma": [comment("The total is multiplied twice", severity="critical")],
         },
     )
@@ -131,7 +132,7 @@ def test_full_flow(repo, pr, engine):
     assert result.total.input_tokens == 100 * len(models.requests)
 
     fake = FakeGitHub(head=repo.head)
-    publish(fake.github, result, Publish())
+    publish(fake.github, result, Config())
     [(_, _, posted)] = fake.writes
     assert (posted["event"], posted["commit_id"]) == ("REQUEST_CHANGES", repo.head)
     assert [c["line"] for c in posted["comments"]] == [10]
@@ -161,5 +162,19 @@ def test_too_few_reviewers_is_never_a_clean_result(repo, pr, engine):
 
 
 def test_head_rules_do_not_apply(repo, config, engine):
-    reviewed, _ = reviewable_files(engine, repo, config)
+    reviewed, *_ = reviewable_files(engine, repo, config)
     assert PATH in reviewed
+
+
+def test_a_file_padded_past_the_size_limit_blocks_approval(tmp_path, config, pr, engine):
+    path = tmp_path / "padded"
+    path.mkdir()
+    git(path, "init", "-q", "-b", "main")
+    base = commit(path, {"a.py": "x = 1\n", "big.py": "y = 1\n"})
+    head = commit(path, {"a.py": "x = 2\n", "big.py": "y = 'pad pad pad pad pad'\n" * 30_000})
+    repo = Repo(path, base, head)
+    pr = pr.model_copy(update={"base_sha": base, "head_sha": head})
+    result, _ = run(repo, pr, engine, {"lab/alpha": [], "lab/beta": [], "lab/gamma": []})
+    assert "big.py" in result.files_excluded
+    assert result.incomplete_reasons == ["1 changed file(s) too large to review"]
+    assert result.verdict is Verdict.comment

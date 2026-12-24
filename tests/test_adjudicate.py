@@ -5,7 +5,7 @@ import pytest
 from wisdom.adjudicate import Adjudicator
 from wisdom.findings import cluster
 from wisdom.gateway import Response
-from wisdom.models import RawFinding, Status, Usage
+from wisdom.models import RawFinding, Severity, Status, Usage
 
 PATH = "shop/pricing.py"
 DIVISION = "    return total(items) / len(items)"
@@ -25,7 +25,9 @@ class FakeLane:
     def __init__(self, *script):
         self.script = list(script)
         self.payloads = []
-        self.usage = Usage()
+
+    def recorded(self):
+        return Usage()
 
     def call(self, payload, timeout=None):
         self.payloads.append(json.loads(json.dumps(payload)))
@@ -86,7 +88,7 @@ def test_single_reviewer_finding_survives(judge):
     f = findings["C1"]
     assert (f.status, f.reviewers) == (Status.confirmed, ["Alpha"])
     assert (f.anchor.start_line, f.anchor.in_diff, f.anchor.code) == (10, True, DIVISION)
-    assert (record.verified, record.swept, record.composed, record.error) == (True, True, True, "")
+    assert (record.verified, record.swept, record.error) == (True, True, "")
     assert summary == "Adds average."
 
 
@@ -103,6 +105,21 @@ def test_adjudicator_is_blind_to_attribution(judge):
     *_, lane = judge(raws, submit(confirmed()), EMPTY_SWEEP, SUMMARY)
     sent = json.dumps(lane.payloads)
     assert not any(name in sent for name in ("Alpha", "Beta", "Gamma", "lab/alpha"))
+
+
+def test_adjudicator_cannot_infer_how_many_reported_it(judge):
+    text = "Division by zero"
+    raws = [raw("Alpha", text, severity="high"), raw("Beta", text, severity="medium")]
+    *_, lane = judge(raws, submit(confirmed()), EMPTY_SWEEP, SUMMARY)
+    assert "claimed severity: high\n" in lane.payloads[0]["messages"][-1]["content"]
+
+
+def test_severity_must_be_stated(judge):
+    vague = {k: v for k, v in confirmed().items() if k != "severity"}
+    script = (submit(vague), submit(confirmed()), EMPTY_SWEEP, SUMMARY)
+    findings, *_, lane = judge([raw("Alpha", "Division by zero")], *script)
+    assert "severity is required" in json.dumps(lane.payloads[1])
+    assert findings["C1"].severity is Severity.high
 
 
 def test_invented_quote_is_challenged_then_downgraded(judge):
@@ -217,7 +234,7 @@ def test_transient_failures_are_retried(repo, config, pr):
         SUMMARY,
     )
     _, record, _ = Adjudicator(repo, config, lane, pr, [PATH]).run(cluster(ONE, repo))
-    assert record.composed
+    assert not record.error
 
 
 def test_tools_read_the_head_commit(judge):

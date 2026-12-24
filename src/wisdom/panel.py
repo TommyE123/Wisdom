@@ -5,12 +5,15 @@ from __future__ import annotations
 import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
+from typing import TYPE_CHECKING
 
-from .config import Config, Reviewer
 from .engine import Engine, EngineOutcome
-from .gateway import Gateway
 from .models import PullRequest, ReviewerRun, ReviewerState
-from .repo import Repo
+
+if TYPE_CHECKING:
+    from .config import Config, Reviewer
+    from .gateway import Gateway
+    from .repo import Repo
 
 log = logging.getLogger("wisdom")
 
@@ -39,7 +42,7 @@ def run_panel(
         while True:
             attempts += 1
             try:
-                outcome = engine.review(repo, config, reviewer, gateway.url, lane.token, context)
+                outcome = engine.review(repo, config, reviewer, lane, context)
             except Exception as exc:  # one reviewer must never take down the others
                 outcome = EngineOutcome(
                     ReviewerState.failed, f"internal error: {type(exc).__name__}"
@@ -65,7 +68,7 @@ def run_panel(
             duration_s=round(time.monotonic() - started, 1),
             files_selected=outcome.selected,
             files_completed=outcome.completed,
-            usage=lane.usage.model_copy(),
+            usage=lane.recorded(),
             findings=outcome.findings,
         )
         log.info(

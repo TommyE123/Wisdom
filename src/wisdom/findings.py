@@ -1,7 +1,7 @@
 """Mechanical deduplication.
 
 Deliberately cautious: wrongly merging two bugs loses one, while a missed duplicate is still caught by the
-adjudicator. Only near-identical reports about the same code are merged here.
+adjudicator. Only reports with the same wording about the same code are merged here.
 """
 
 from __future__ import annotations
@@ -12,24 +12,10 @@ import re
 from .models import Candidate, RawFinding, Severity
 from .repo import Repo, quote_lines
 
-SIMILARITY = 0.6
-_STOP = frozenset(
-    re.findall(
-        r"\w+", "the a an is are be to of in on and or it this that for with as if not can will"
-    )
-)
 
-
-def _words(text: str) -> set[str]:
-    return {w for w in re.findall(r"[a-z0-9_]+", text.lower()) if w not in _STOP}
-
-
-def similarity(a: str, b: str) -> float:
-    """Word overlap between two messages, from 0 to 1."""
-    left, right = _words(a), _words(b)
-    return (
-        len(left & right) / len(left | right) if left and right else float(a.strip() == b.strip())
-    )
+def _words(text: str) -> list[str]:
+    """The words in order, so only punctuation, case and spacing are ignored."""
+    return re.findall(r"\w+", text.lower())
 
 
 def _place(finding: RawFinding, repo: Repo) -> RawFinding:
@@ -53,11 +39,11 @@ def _same(a: RawFinding, b: RawFinding) -> bool:
         together = a.start_line == b.start_line and quote_lines(a.existing_code) == quote_lines(
             b.existing_code
         )
-    return together and similarity(a.message, b.message) >= SIMILARITY
+    return together and _words(a.message) == _words(b.message)
 
 
 def cluster(findings: list[RawFinding], repo: Repo) -> list[Candidate]:
-    """Merge near-identical reports into candidates, keeping every report."""
+    """Merge identically worded reports into candidates, keeping every report."""
     groups: list[list[RawFinding]] = []
     for finding in (_place(f, repo) for f in findings):
         # Every member must match, so A~B~C chains cannot swallow a different finding.

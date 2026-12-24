@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from wisdom.config import Config, ConfigError, parse_config
-from wisdom.gateway import Budget, Gateway, parse_price
+from wisdom.gateway import Gateway, parse_price
 
 from .conftest import CONFIG, KEY
 
@@ -172,5 +172,31 @@ def test_long_prompt_surcharge_and_unusable_prices():
             parse_price("m", bad)
 
 
-def test_budget_starts_empty():
-    assert (Budget(1).spent, Budget(1).reserved) == (0, 0)
+def test_calls_in_flight_are_recorded_at_their_reservation():
+    recorded = []
+
+    def handler(_request):
+        recorded.append(g.adjudicator.recorded())
+        return reply(cost=0.001)
+
+    g = gateway(handler)
+    with g:
+        g.adjudicator.call({"messages": [], "max_tokens": 1000})
+        during, after = recorded[0], g.adjudicator.recorded()
+    assert during.cost_usd > 0.001
+    assert during.cost_estimated
+    assert (after.cost_usd, after.cost_estimated) == (0.001, False)
+
+
+def test_a_trickled_reply_is_cut_off_and_charged():
+    def trickle():
+        while True:
+            time.sleep(0.05)
+            yield b" "
+
+    with gateway(lambda _: httpx.Response(200, content=trickle())) as g:
+        started = time.monotonic()
+        answer = g.adjudicator.call({"messages": [], "max_tokens": 10}, timeout=0.2)
+        assert time.monotonic() - started < 2
+        assert answer.status == 504
+        assert g.adjudicator.recorded().cost_estimated

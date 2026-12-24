@@ -99,7 +99,7 @@ def cmd_check(args: argparse.Namespace) -> int:
     engine = Engine.load(args.engine)
     pr = _pull_request(args)
     repo = Repo(args.repo, pr.base_sha, pr.head_sha)
-    reviewed, excluded = reviewable_files(engine, repo, config)
+    reviewed, excluded, too_large = reviewable_files(engine, repo, config)
     keys = sorted(
         {config.provider(r.provider).api_key_env for r in (*config.panel, config.adjudicator)}
     )
@@ -113,6 +113,8 @@ def cmd_check(args: argparse.Namespace) -> int:
     for key in keys:
         print(f"wisdom: {key} is {'set' if os.environ.get(key) else 'NOT set'}")
     print(f"wisdom: {len(reviewed)} file(s) to review, {len(excluded)} excluded")
+    if too_large:
+        print(f"wisdom: {len(too_large)} too large to review, so the review would be incomplete")
     for path in reviewed:
         print(f"wisdom:   {json.dumps(path)}")
     return 0
@@ -132,7 +134,7 @@ def cmd_review(args: argparse.Namespace) -> int:
         text = gateway.redact(result.model_dump_json(indent=2))
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(text, encoding="utf-8")
-    markdown = render(result, result.verdict, show_reviewers=config.publish.show_reviewers)
+    markdown = render(result, show_reviewers=config.publish.show_reviewers)
     if path := os.environ.get("GITHUB_STEP_SUMMARY"):
         Path(path).write_text(gateway.redact(markdown), encoding="utf-8")
     else:
@@ -151,8 +153,8 @@ def cmd_publish(args: argparse.Namespace) -> int:
     if (result.pr.repo.lower(), result.pr.number, result.pr.head_sha) != expected:
         raise ConfigError("the result belongs to a different pull request or commit")
     github = _github(args)
-    policy = github.config_at(args.base, args.config_path).publish
-    url = publish(github, result, policy, args.login)
+    config = github.config_at(args.base, args.config_path)
+    url = publish(github, result, config, args.login)
     if url:
         log.info("published %s", url)
     return 0

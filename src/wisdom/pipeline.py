@@ -4,19 +4,17 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Iterable
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 
 from . import __version__
 from .adjudicate import Adjudicator
-from .config import Config, Publish
-from .engine import Engine
 from .findings import cluster
-from .gateway import Gateway
 from .models import (
     Adjudication,
     Finding,
     PullRequest,
+    ReviewerRun,
     ReviewerState,
     ReviewResult,
     Status,
@@ -24,7 +22,14 @@ from .models import (
     Verdict,
 )
 from .panel import run_panel
-from .repo import Repo
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from .config import Config, Publish
+    from .engine import Engine
+    from .gateway import Gateway
+    from .repo import Repo
 
 log = logging.getLogger("wisdom")
 
@@ -41,12 +46,31 @@ def decide(findings: Iterable[Finding], complete: bool, policy: Publish) -> Verd
     return Verdict.approve
 
 
-def reviewable_files(engine: Engine, repo: Repo, config: Config) -> tuple[list[str], list[str]]:
-    """What the engine will review and what it leaves out, by its own rules."""
+def gaps(runs: list[ReviewerRun], adjudication: Adjudication, config: Config) -> list[str]:
+    """What stopped this from being a complete review."""
+    reasons = []
+    finished = len({r.name for r in runs if r.state is ReviewerState.complete})
+    needed = config.limits.min_reviewers
+    if finished < needed:
+        reasons.append(f"only {finished} of {len(runs)} reviewers finished ({needed} required)")
+    if not adjudication.verified:
+        reasons.append("not every finding could be adjudicated")
+    if config.adjudicator.sweep and not adjudication.swept:
+        reasons.append("the search for missed defects did not finish")
+    if reasons and adjudication.error:
+        reasons.append(f"adjudication stopped: {adjudication.error}")
+    return reasons
+
+
+def reviewable_files(
+    engine: Engine, repo: Repo, config: Config
+) -> tuple[list[str], list[str], list[str]]:
+    """What the engine will review, what it leaves out, and which of those are only too large."""
     entries = engine.preview(repo, config).get("files") or []
     reviewed = [str(e["path"]) for e in entries if e.get("will_review")]
     excluded = [str(e["path"]) for e in entries if not e.get("will_review")]
-    return reviewed, excluded
+    too_large = [str(e["path"]) for e in entries if e.get("exclude_reason") == "too_large"]
+    return reviewed, excluded, too_large
 
 
 def total_usage(parts: Iterable[Usage]) -> Usage:
@@ -71,9 +95,10 @@ def review(
 ) -> ReviewResult:
     """Run every stage and return the result. Nothing is published here."""
     started, clock = datetime.now(UTC), time.monotonic()
-    reviewed, excluded = reviewable_files(engine, repo, config)
+    reviewed, excluded, too_large = reviewable_files(engine, repo, config)
     log.info("%d file(s) to review, %d excluded by the engine", len(reviewed), len(excluded))
-    reasons: list[str] = []
+    # Otherwise padding a file would be enough to hide it.
+    reasons = [f"{len(too_large)} changed file(s) too large to review"] if too_large else []
     if reviewed:
         runs = run_panel(repo, config, engine, gateway, pr)
         candidates = cluster([f for run in runs for f in run.findings], repo)
@@ -82,17 +107,7 @@ def review(
         )
         adjudicator = Adjudicator(repo, config, gateway.adjudicator, pr, reviewed)
         findings, adjudication, summary = adjudicator.run(candidates)
-        finished = sum(r.state is ReviewerState.complete for r in runs)
-        if finished < config.limits.min_reviewers:
-            reasons.append(
-                f"only {finished} of {len(runs)} reviewers finished ({config.limits.min_reviewers} required)"
-            )
-        if not adjudication.verified:
-            reasons.append("not every finding could be adjudicated")
-        if config.adjudicator.sweep and not adjudication.swept:
-            reasons.append("the search for missed defects did not finish")
-        if reasons and adjudication.error:
-            reasons.append(f"adjudication stopped: {adjudication.error}")
+        reasons += gaps(runs, adjudication, config)
     else:
         runs, findings, summary = (
             [],
@@ -103,6 +118,9 @@ def review(
         adjudication = Adjudication(
             provider=config.adjudicator.provider, model=config.adjudicator.model
         )
+    for run in runs:
+        # Calls that outlived their reviewer have settled by now.
+        run.usage = gateway.reviewers[run.name].recorded()
     usage = total_usage([*(r.usage for r in runs), adjudication.usage])
     complete = not reasons
     return ReviewResult(

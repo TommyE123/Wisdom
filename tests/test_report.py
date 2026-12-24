@@ -1,5 +1,10 @@
-from wisdom.models import Status, Verdict
-from wisdom.report import clean, fence, inline_comment, render
+import re
+
+import pytest
+from pydantic import ValidationError
+
+from wisdom.models import Status
+from wisdom.report import clean, fence, inline_comment, marked_fingerprint, render
 
 from .factories import finding, result
 
@@ -14,6 +19,22 @@ def test_untrusted_text_is_neutralised():
     assert "<!--" not in text
     assert "#12" not in text
     assert text.replace("\u200b", "").startswith("@octocat <img src=x>")
+
+
+def test_untrusted_text_cannot_open_a_block_or_decode_to_a_mention():
+    text = clean("```suggestion\nevil()\n~~~~ &commat;octocat &#64;octocat &#x40;octocat")
+    assert "```" not in text
+    assert "~~~" not in text
+    assert not re.search(r"&#?\w+;", text)
+    assert clean("if (a && b)") == "if (a && b)"
+
+
+def test_quoted_markers_are_not_ours():
+    forged = f"<!-- wisdom:finding:{'0' * 16} -->"
+    f = finding(replacement=forged)
+    assert marked_fingerprint(inline_comment(f, show_reviewers=True)["body"]) == f.fingerprint
+    with pytest.raises(ValidationError):
+        finding(fingerprint="x --> @octocat")
 
 
 def test_bidi_and_control_characters_are_removed():
@@ -47,7 +68,6 @@ def test_body_groups_by_severity_and_separates_uncertain_findings():
             finding("C3", status="needs_human", title="Unclear thing", reason="Ask the owner"),
             finding("C4", status="rejected", title="Wrong thing"),
         ),
-        Verdict.request_changes,
     )
     assert body.index("### Critical") < body.index("### Low") < body.index("### Needs human")
     assert "2 confirmed · 1 for human judgement · 1 rejected" in body
@@ -56,22 +76,20 @@ def test_body_groups_by_severity_and_separates_uncertain_findings():
 
 
 def test_incomplete_review_says_so():
-    body = render(
-        result(finding(status="unverified", title="Secret hunch"), complete=False), Verdict.comment
-    )
+    body = render(result(finding(status="unverified", title="Secret hunch"), complete=False))
     assert "incomplete" in body
     assert "Secret hunch" not in body
 
 
 def test_reviewers_can_be_hidden():
-    body = render(result(finding()), Verdict.comment, show_reviewers=False)
+    body = render(result(finding()), show_reviewers=False)
     assert "Alpha" not in body
     assert "lab/alpha" not in body
 
 
 def test_long_reviews_keep_their_footer():
     many = [finding(f"C{i}", problem="x" * 3000) for i in range(60)]
-    body = render(result(*many), Verdict.comment)
+    body = render(result(*many))
     assert len(body) < 65_536
     assert "Shortened" in body
     assert body.rstrip().endswith("-->")
@@ -79,4 +97,4 @@ def test_long_reviews_keep_their_footer():
 
 def test_every_status_is_rendered():
     for status in Status:
-        assert render(result(finding(status=status)), Verdict.comment)
+        assert render(result(finding(status=status)))

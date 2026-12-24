@@ -12,14 +12,18 @@ import math
 import os
 import secrets
 import threading
-from collections.abc import Callable
+import time
+from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, NamedTuple, Self, override
+from typing import TYPE_CHECKING, Any, NamedTuple, Self, override
 
 import httpx
 
 from .config import Config, ConfigError, ModelRef
 from .models import Usage
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 MAX_BODY = 32 * 1024 * 1024
 DEFAULT_MAX_OUTPUT = 16384
@@ -78,11 +82,16 @@ class Lane:
         self._budgets = budgets
         self._max_calls = max_calls
         self._closed = False
+        self._in_flight = 0.0
         provider = gateway.config.provider(ref.provider)
         self._url = f"{provider.base_url}/chat/completions"
         self._key = gateway.keys[provider.api_key_env]
         self._extra = {**provider.extra_body, **ref.extra_body}
         self._price = gateway.prices[(ref.provider, ref.model)]
+
+    @property
+    def url(self) -> str:
+        return self._gateway.url
 
     @property
     def over_budget(self) -> bool:
@@ -105,19 +114,11 @@ class Lane:
         content = json.dumps(payload).encode()
         # Source code averages well over three bytes per token, so this errs towards overestimating.
         estimate = self._price.cost(math.ceil(len(content) / 3), max_output)
-        refusal = self._reserve(estimate)
-        if refusal:
-            return refusal
+        return self._reserve(estimate) or self._send(content, estimate, timeout)
+
+    def _send(self, content: bytes, estimate: float, timeout: float | None) -> Response:
         try:
-            reply = self._gateway.client.post(
-                self._url,
-                content=content,
-                headers={
-                    "Authorization": f"Bearer {self._key}",
-                    "Content-Type": "application/json",
-                },
-                timeout=timeout or self._gateway.config.limits.request_timeout_seconds,
-            )
+            reply = self._post(content, timeout)
         except httpx.ConnectError:
             self._settle(estimate, None, charge=False)
             return _error(502, "could not connect to the provider")
@@ -128,11 +129,33 @@ class Lane:
         except BaseException:
             self._settle(estimate, None, charge=True)
             raise
-        if not reply.is_success:
-            self._settle(estimate, None, charge=False)
-            return Response(reply.status_code, reply.content, reply.headers.get("retry-after", ""))
-        self._settle(estimate, reply.content, charge=True)
-        return Response(reply.status_code, reply.content)
+        ok = HTTPStatus(reply.status).is_success
+        self._settle(estimate, reply.body if ok else None, charge=ok)
+        return reply._replace(retry_after="") if ok else reply
+
+    def _post(self, content: bytes, timeout: float | None) -> Response:
+        """httpx limits each read, so a slow trickle has to be cut off here."""
+        timeout = timeout or self._gateway.config.limits.request_timeout_seconds
+        deadline = time.monotonic() + timeout
+        headers = {"Authorization": f"Bearer {self._key}", "Content-Type": "application/json"}
+        with self._gateway.client.stream(
+            "POST", self._url, content=content, headers=headers, timeout=timeout
+        ) as reply:
+            body = bytearray()
+            for chunk in reply.iter_bytes():
+                body += chunk
+                if time.monotonic() > deadline:
+                    raise httpx.ReadTimeout("the reply took too long")
+            return Response(reply.status_code, bytes(body), reply.headers.get("retry-after", ""))
+
+    def recorded(self) -> Usage:
+        """Usage so far. Calls still in flight count at their reservation."""
+        with self._gateway.settled:
+            usage = self.usage.model_copy()
+            if self._in_flight:
+                usage.cost_usd += self._in_flight
+                usage.cost_estimated = True
+            return usage
 
     def _reserve(self, estimate: float) -> Response | None:
         with self._gateway.settled:
@@ -150,6 +173,7 @@ class Lane:
                 # It fits once calls in flight settle for less than they reserved.
                 self._gateway.settled.wait()
             self.usage.calls += 1
+            self._in_flight += estimate
             for budget in self._budgets:
                 budget.reserved += estimate
             return None
@@ -167,6 +191,7 @@ class Lane:
             if body is None:
                 self.usage.failed_calls += 1
             self.usage.cost_usd += cost
+            self._in_flight = max(0.0, self._in_flight - estimate)
             for budget in self._budgets:
                 budget.reserved = max(0.0, budget.reserved - estimate)
                 budget.spent += cost
