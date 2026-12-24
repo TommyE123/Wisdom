@@ -10,6 +10,7 @@ DISABLE:
 
 DISABLE_LINTERS:
   - MARKDOWN_RUMDL
+  - PYTHON_BANDIT # Ruff's S rules cover this, with per-path exceptions for tests
   - PYTHON_BLACK
   - PYTHON_FLAKE8
   - PYTHON_ISORT
@@ -39,10 +40,10 @@ VALIDATE_ALL_CODEBASE: true
 
 PYTHON_DEFAULT_STYLE: ruff
 
-# Pyright needs the third-party packages to resolve their types. The guard is for branches that
+# Pyright needs the third-party packages to resolve their types. The fallback is for branches that
 # don't have the Python package yet.
 PYTHON_PYRIGHT_PRE_COMMANDS:
-  - command: "[ ! -f pyproject.toml ] || pip install --no-cache-dir --group dev ."
+  - command: "if [ -f pyproject.toml ]; then pip install --no-cache-dir --group dev .; else pip install --no-cache-dir pytest; fi"
     cwd: workspace
     continue_if_failed: false
 
