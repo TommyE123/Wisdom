@@ -7,6 +7,10 @@ name with `--config`.
 On GitHub, the file is read from the pull request's **base** commit. A change takes effect once it is
 merged, so a pull request can't change how it is reviewed.
 
+To change models or anything else without a merge, put the settings in an Actions variable,
+[`WISDOM_CONFIG`](github-setup.md#changing-models-without-editing-a-file). It is laid over the file.
+Locally, an environment variable of that name does the same.
+
 A misspelt setting is an error, not ignored. To check a file for free, run the workflow with **Only
 check the setup**, or run `wisdom check` locally.
 
@@ -31,6 +35,7 @@ filter = true                  # OpenCodeReview's own filtering of weak findings
 language = "English"           # language the findings are written in
 
 [review]
+when = "every_push"            # or "first" or "manual"; see below
 exclude = []                   # paths to leave out, such as ["vendor/**", "**/*.min.js"]
 include_pr_description = true  # show the models the title and description, marked as untrusted
 
@@ -72,6 +77,10 @@ model = "moonshotai/kimi-k3.1-pro"
 name = "Grok"
 model = "x-ai/grok-4.7"
 ```
+
+**`when`** decides which reviews start by themselves on GitHub: one for every push, only the first for
+each pull request, or none. Asking for one works in every case.
+[Choosing how often it runs](github-setup.md#choosing-how-often-it-runs) has the details.
 
 **Approvals** are off because a bot's approval can satisfy a branch protection rule that was meant for
 people. When they are off, a clean review is posted as a comment.

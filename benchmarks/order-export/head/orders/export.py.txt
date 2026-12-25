@@ -1,0 +1,22 @@
+"""Exports a shop's orders, newest first."""
+
+import sqlite3
+from collections.abc import Iterator
+
+PAGE = 500
+FAR_FUTURE = "9999-12-31T23:59:59"
+
+
+def export_orders(db: sqlite3.Connection, shop_id: int) -> Iterator[tuple]:
+    """Yield (id, placed_at, total_pence) for every order."""
+    before = FAR_FUTURE
+    while True:
+        rows = db.execute(
+            "SELECT id, placed_at, total_pence FROM orders WHERE shop_id = ? AND placed_at < ? "
+            "ORDER BY placed_at DESC, id DESC LIMIT ?",
+            (shop_id, before, PAGE),
+        ).fetchall()
+        yield from rows
+        if len(rows) < PAGE:
+            return
+        before = rows[-1][1]

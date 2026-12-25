@@ -1,0 +1,10 @@
+title = "Address attachments by file name"
+body = """
+Customers want to see the names they uploaded, and folders inside a workspace, so attachments are now \
+stored under their name instead of a number. Uploading a name again replaces that file. The feature is not \
+released yet, so there is nothing to migrate."""
+
+[[bugs]]
+description = "A prefix check on strings lets workspace `acme` reach files of `acme-support`"
+severity = "high"
+places = [{ path = "helpdesk/attachments.py", start = 25, end = 31 }]

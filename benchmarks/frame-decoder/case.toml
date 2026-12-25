@@ -1,0 +1,12 @@
+title = "Support tagged frames"
+body = """
+Clients can now attach a four-byte tag to a frame so that they can match replies to requests. Untagged \
+frames are unchanged."""
+
+[[bugs]]
+description = "The size check ignores the tag, so a short tagged frame is read past the received data"
+severity = "high"
+places = [
+  { path = "src/frame.c", start = 21, end = 33 },
+  { path = "src/connection.c", start = 20, end = 31 },
+]

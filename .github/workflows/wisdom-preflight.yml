@@ -1,0 +1,26 @@
+# Runs the reusable workflow for real, short of calling a model or publishing. Costs nothing and is
+# given no real secrets.
+name: Wisdom preflight
+
+on:
+  pull_request:
+    branches:
+      - main
+
+permissions: {}
+
+jobs:
+  preflight:
+    name: Preflight
+    uses: ./.github/workflows/review.yml
+    permissions:
+      contents: read
+      pull-requests: write # GitHub insists on this for the publishing job, which preflight skips.
+    with:
+      pr-number: ${{ github.event.pull_request.number }}
+      preflight: true
+    secrets:
+      # Shows that settings laid over the file arrive, and that GitHub masks them in the log.
+      WISDOM_CONFIG: |
+        [limits]
+        max_usd = 1.25
