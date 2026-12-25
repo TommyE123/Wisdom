@@ -134,9 +134,6 @@ You can switch while pull requests are open: Wisdom still recognises what it pos
 `github-actions`. Going back isn't as tidy. Without the app's name, it no longer recognises the app's
 reviews, so dismiss any of its requests for changes by hand.
 
-If you gather statistics with `wisdom collect`, add `--app-slug` with the app's name, or people's
-reactions to its comments are missed.
-
 ### Letting Wisdom approve
 
 Approvals are off by default. To allow them, set `approve = true` under `[publish]`. Wisdom only

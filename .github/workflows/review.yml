@@ -236,7 +236,6 @@ jobs:
           wisdom/.venv/bin/wisdom review --repo target --engine wisdom/engine --pr-file pr.json \
             ${CONFIG_FILE:+--config "$CONFIG_FILE"} --allow-incomplete --out result.json
 
-      # `wisdom collect` looks for this name.
       - name: Save the result
         if: ${{ !inputs.preflight }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

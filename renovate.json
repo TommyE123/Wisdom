@@ -33,17 +33,6 @@
       "addLabels": ["engine"]
     },
     {
-      "description": "Pin container images to a digest as well as a readable tag.",
-      "matchDatasources": ["docker"],
-      "pinDigests": true
-    },
-    {
-      "description": "An image digest often comes without a release date, and the seven-day wait would then never end, so it applies only when there is a date.",
-      "matchDatasources": ["docker"],
-      "matchUpdateTypes": ["digest", "pinDigest"],
-      "minimumReleaseAgeBehaviour": "timestamp-optional"
-    },
-    {
       "description": "Label Renovate patch updates.",
       "matchUpdateTypes": ["patch"],
       "addLabels": ["renovate:patch"]

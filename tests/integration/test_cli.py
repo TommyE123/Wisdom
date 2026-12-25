@@ -1,6 +1,5 @@
 """The commands the GitHub workflow runs, in order."""
 
-import json
 import sys
 
 import pytest
@@ -9,7 +8,7 @@ from tests.conftest import CONFIG, KEY
 from tests.test_github import FakeGitHub
 from wisdom import cli
 from wisdom.config import DEFAULT_PATH
-from wisdom.models import ReviewResult
+from wisdom.models import PullRequest, ReviewResult
 
 from .fake_models import PATH, FakeModels, comment
 from .test_pipeline import ENGINE, judge, pytestmark  # noqa: F401  (applies the same marks here)
@@ -25,8 +24,11 @@ def wisdom(monkeypatch, *args):
 @pytest.fixture
 def local(checkout, tmp_path):
     path, base, head = checkout
+    pr = PullRequest(repo="acme/shop", number=7, base_sha=base, head_sha=head)
+    pr_file = tmp_path / "pr.json"
+    pr_file.write_text(pr.model_dump_json())
     config = tmp_path / "wisdom.toml"
-    return ["--repo", path, "--base", base, "--head", head, "--engine", ENGINE, "--config", config]
+    return ["--repo", path, "--pr-file", pr_file, "--engine", ENGINE, "--config", config]
 
 
 def test_check_calls_no_model(monkeypatch, capsys, local):
@@ -51,11 +53,9 @@ def test_review_then_publish(monkeypatch, local, tmp_path):
     assert "average() crashes" in summary.read_text()
     assert KEY not in out.read_text()
 
-    data = json.loads(out.read_text())
-    data["pr"] |= {"repo": "acme/shop", "number": 7}
-    out.write_text(json.dumps(data))
-    head = ReviewResult.model_validate(data).pr.head_sha
-    assert data["budget_usd"] == 2.5
+    saved = ReviewResult.model_validate_json(out.read_text())
+    head = saved.pr.head_sha
+    assert saved.budget_usd == 2.5
     # The base commit holds the file the review used.
     fake = FakeGitHub(head=head, files={(DEFAULT_PATH, "b" * 40): local[-1].read_text()})
     tokens = []

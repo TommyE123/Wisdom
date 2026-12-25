@@ -100,10 +100,9 @@ class GitHub:
                 break
         raise error
 
-    def pages(self, path: str, key: str | None = None) -> Iterator[dict[str, Any]]:
+    def pages(self, path: str) -> Iterator[dict[str, Any]]:
         for page in range(1, 101):
-            data = self.request("GET", path, params={"per_page": PAGE, "page": page}).json()
-            items = data[key] if key else data
+            items = self.request("GET", path, params={"per_page": PAGE, "page": page}).json()
             yield from items
             if len(items) < PAGE:
                 return

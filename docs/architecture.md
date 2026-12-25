@@ -52,8 +52,6 @@
 | `pipeline.py`   | Ties the stages together and computes the verdict               |
 | `report.py`     | Renders the review; neutralises untrusted text                  |
 | `github.py`     | GitHub API access and publishing                                |
-| `history.py`    | Performance statistics from recorded results                    |
-| `bench.py`      | Scores models on planted bugs; see [benchmark.md](benchmark.md) |
 
 ## Decisions and why
 
@@ -118,8 +116,7 @@ outsider's comment cannot cancel or replace a running review. The job that talks
 write to GitHub. The job that writes to GitHub has no provider key and no PR source, and treats
 `result.json` as untrusted input.
 
-**No server, no database.** Every run's `result.json` is a workflow artifact; `wisdom collect` and
-`wisdom stats` aggregate them.
+**No server, no database.** Every run's `result.json` is a workflow artifact.
 
 ## Assumptions
 
@@ -127,8 +124,7 @@ write to GitHub. The job that writes to GitHub has no provider key and no PR sou
   available on GitHub Enterprise Server.
 - Providers speak the OpenAI chat-completions protocol. All the default panel's vendors do, directly
   or via OpenRouter.
-- The default models are starting points, not measured winners. `wisdom bench` can measure
-  them, but no real scores exist yet.
+- The default models are starting points, not measured winners.
 
 ## GitHub App (optional)
 

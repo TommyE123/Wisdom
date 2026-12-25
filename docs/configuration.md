@@ -1,18 +1,16 @@
 # Configuration
 
 Wisdom works without a configuration file. To change something, create `.github/wisdom.toml` with only
-the settings you want to change. A local run reads the same file from the working tree, or the one you
-name with `--config`.
+the settings you want to change.
 
 On GitHub, the file is read from the pull request's **base** commit. A change takes effect once it is
 merged, so a pull request can't change how it is reviewed.
 
 To change models or anything else without a merge, put the settings in an Actions variable,
 [`WISDOM_CONFIG`](github-setup.md#changing-models-without-editing-a-file). It is laid over the file.
-Locally, an environment variable of that name does the same.
 
 A misspelt setting is an error, not ignored. To check a file for free, run the workflow with **Only
-check the setup**, or run `wisdom check` locally.
+check the setup**.
 
 ## Every setting and its default
 
@@ -110,11 +108,7 @@ takes these settings, and all but `name` and `enabled` also work under `[adjudic
 - **Models need tool calling.** Reviewers and the adjudicator work by calling tools.
 
 The default models are starting points. They have not been measured against each other yet.
-The [benchmark](benchmark.md) can compare models on planted bugs, but there are no real scores yet.
-
-Once Wisdom has run for a while, `wisdom collect` downloads past results and `wisdom stats` compares
-the reviewers: what each found, what was rejected and what a confirmed bug cost. Drop those that
-don't earn their place.
+Each review shows what every reviewer raised, how much of it was confirmed and what it cost.
 
 ## Adding a provider
 

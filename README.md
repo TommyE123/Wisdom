@@ -3,8 +3,6 @@
 ![Wisdom: many minds, one considered verdict](docs/images/logo.svg)
 
 [![Tests][tests-badge]][tests]
-[![Coverage][coverage-badge]][coverage]
-[![Mutation score][mutation-badge]](docs/mutation-testing.md)
 [![MegaLinter][lint-badge]][lint]
 [![Python 3.12 or later][python-badge]](pyproject.toml)
 [![Licence: MIT][licence-badge]](LICENSE)
@@ -56,22 +54,6 @@ Every push to a pull request should then start a review, and so should commentin
 - **Other models?** Change them in
   [a GitHub setting](docs/github-setup.md#changing-models-without-editing-a-file), with no code to edit.
 - **Its own name and owl?** Post as [your own GitHub App](docs/github-setup.md#posting-under-its-own-name-and-picture).
-
-### On your own computer
-
-This needs [uv](https://docs.astral.sh/uv/), Node.js and git. It is tested on Linux only:
-
-```bash
-git clone https://github.com/TommyE123/wisdom && cd wisdom
-uv sync --no-dev && npm ci --ignore-scripts --prefix engine
-
-# Free: shows the models, the spending cap and the files that would be reviewed.
-uv run --no-dev wisdom check --repo /path/to/project --base main
-
-# Paid: reviews the current branch against main and prints the review.
-export OPENROUTER_API_KEY=...
-uv run --no-dev wisdom review --repo /path/to/project --base main
-```
 
 ## How it works
 
@@ -132,9 +114,7 @@ You pay the model providers directly. Wisdom adds nothing.
 | [Add it to a repository](docs/github-setup.md) | [Contributing](CONTRIBUTING.md)                      |
 | [Configuration](docs/configuration.md)         | [Architecture](docs/architecture.md)                 |
 | [Security](docs/security.md)                   | [Upgrading OpenCodeReview](docs/upgrading-engine.md) |
-| [Troubleshooting](docs/troubleshooting.md)     | [Mutation testing](docs/mutation-testing.md)         |
-|                                                | [Benchmark](docs/benchmark.md)                       |
-|                                                | [Releasing](docs/releasing.md)                       |
+| [Troubleshooting](docs/troubleshooting.md)     | [Releasing](docs/releasing.md)                       |
 
 ## Thanks
 
@@ -145,9 +125,6 @@ finds the lines a comment belongs to.
 
 [tests]: https://github.com/TommyE123/wisdom/actions/workflows/tests.yml
 [tests-badge]: https://github.com/TommyE123/wisdom/actions/workflows/tests.yml/badge.svg?branch=main
-[coverage]: https://codecov.io/gh/TommyE123/wisdom
-[coverage-badge]: https://img.shields.io/codecov/c/github/TommyE123/wisdom?branch=main&label=Coverage
-[mutation-badge]: https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FTommyE123%2Fwisdom%2Fmain%2F.github%2Fbadges%2Fmutation.json
 [lint]: https://github.com/TommyE123/wisdom/actions/workflows/mega-linter.yml
 [lint-badge]: https://github.com/TommyE123/wisdom/actions/workflows/mega-linter.yml/badge.svg
 [python-badge]: https://img.shields.io/badge/Python-3.12%2B-3776ab?logo=python&logoColor=white

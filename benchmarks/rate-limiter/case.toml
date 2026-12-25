@@ -1,8 +1,0 @@
-title = "Stop the rate limiter from serialising requests"
-body = """
-Every request waited for one lock, which showed up in profiles. The counters now live in a concurrent map."""
-
-[[bugs]]
-description = "Checking and counting are separate steps, so parallel requests exceed the limit"
-severity = "medium"
-places = [{ path = "src/main/java/gate/RateLimiter.java", start = 17, end = 24 }]
