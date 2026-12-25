@@ -1,3 +1,6 @@
+import sys
+from types import SimpleNamespace
+
 import pytest
 
 from wisdom.repo import Repo, RepoError, quote_lines
@@ -103,18 +106,20 @@ def test_search(repo):
         repo.search("(", regex=True)
 
 
-@pytest.mark.parametrize(
-    "pattern",
-    ["((a{1,99}){1,99}){1,99}b", "a{1,32767}", "a{100}", r"(a|aa)+\1$", "a" * 301],
-)
-def test_searches_that_could_exhaust_the_runner_are_refused(repo, pattern):
+@pytest.mark.skipif(sys.platform != "linux", reason="other systems don't enforce this limit")
+@pytest.mark.parametrize("pattern", ["((a{1,99}){1,99}){1,99}b", "a{1,32767}", "((a?b?){45}){99}c"])
+def test_a_search_cannot_take_all_the_memory(repo, monkeypatch, pattern):
+    monkeypatch.setattr("wisdom.repo.SEARCH_MEMORY_KB", 64 * 1024)
+    assert repo.search("average")
     with pytest.raises(RepoError, match="too complex"):
         repo.search(pattern, regex=True)
 
 
-def test_ordinary_patterns_and_plain_text_are_not_refused(repo):
-    assert repo.search(r"retur[n]{1,2} \{?total\(", regex=True)
-    assert repo.search("{{{" + "a" * 400) == []
+def test_a_killed_search_is_not_an_empty_result(repo, monkeypatch):
+    killed = SimpleNamespace(returncode=-9, stdout=b"")
+    monkeypatch.setattr(repo, "_run", lambda *_, **__: killed)
+    with pytest.raises(RepoError):
+        repo.search("average")
 
 
 def test_needs_full_local_shas(checkout):

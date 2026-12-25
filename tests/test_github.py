@@ -22,7 +22,7 @@ class FakeGitHub:
         self.permission = state.get("permission", "read")
         self.reject = state.get("reject", 0)
         self.body = state.get("body")
-        self.compare = state.get("compare", "behind")
+        self.base = state.get("base", "release/1")
         self.files = state.get("files", {})
         self.app = state.get("app", "")
         self.writes = []
@@ -45,13 +45,17 @@ class FakeGitHub:
                 "title": "T",
                 "body": self.body,
                 "head": {"sha": self.head, "repo": head_repo},
-                "base": {"sha": "b" * 40, "repo": repo | {"default_branch": "release/1"}},
+                "base": {
+                    "sha": "0" * 40,
+                    "ref": self.base,
+                    "repo": repo | {"default_branch": "release/1"},
+                },
             }
             return httpx.Response(200, json=pull)
-        if path.startswith(("collaborators/", "compare/")):
-            known = {"permission": self.permission, "status": self.compare}
-            self.asked.append(request.url.raw_path)
-            return httpx.Response(200 if self.compare else 404, json=known)
+        if path.startswith(("collaborators/", "git/ref/heads/")):
+            self.asked.append(path)
+            known = {"permission": self.permission, "object": {"sha": "b" * 40}}
+            return httpx.Response(200, json=known)
         if path.startswith("contents/"):
             text = self.files.get((path.removeprefix("contents/"), request.url.params["ref"]))
             return httpx.Response(404 if text is None else 200, text=text or "{}")
@@ -96,14 +100,17 @@ def test_approval_is_off_by_default():
     assert fake.writes[0][2]["event"] == "COMMENT"
     assert "Wisdom: ✅ Approve" in fake.writes[0][2]["body"]
     fake = FakeGitHub()
-    publish(fake.github, result(), Config(publish=Publish(approve=True)))
+    publish(fake.github, result(), Config(publish=Publish(approve=True)), trusted_base=True)
     assert fake.writes[0][2]["event"] == "APPROVE"
 
 
 def test_forged_verdict_in_the_artifact_is_ignored():
     fake = FakeGitHub()
     publish(
-        fake.github, result(finding(), verdict="APPROVE"), Config(publish=Publish(approve=True))
+        fake.github,
+        result(finding(), verdict="APPROVE"),
+        Config(publish=Publish(approve=True)),
+        trusted_base=True,
     )
     assert fake.writes[0][2]["event"] == "REQUEST_CHANGES"
 
@@ -111,38 +118,42 @@ def test_forged_verdict_in_the_artifact_is_ignored():
 def test_forged_completeness_in_the_artifact_is_ignored():
     fake = FakeGitHub()
     down = [run("Alpha", state="failed"), run("Beta", state="failed")]
-    publish(fake.github, result(reviewers=down), Config(publish=Publish(approve=True)))
+    publish(
+        fake.github,
+        result(reviewers=down),
+        Config(publish=Publish(approve=True)),
+        trusted_base=True,
+    )
     assert fake.writes[0][2]["event"] == "COMMENT"
     assert "only 0 of 2 reviewers finished" in fake.writes[0][2]["body"]
 
 
 def test_moved_branch_never_approves_or_blocks():
     fake = FakeGitHub(head="c" * 40, reviews=[mine("CHANGES_REQUESTED")])
-    publish(fake.github, result(), Config(publish=Publish(approve=True)))
+    publish(fake.github, result(), Config(publish=Publish(approve=True)), trusted_base=True)
     assert len(fake.writes) == 1
     assert fake.writes[0][2]["event"] == "COMMENT"
     assert "moved on" in fake.writes[0][2]["body"]
 
 
-@pytest.mark.parametrize(
-    ("status", "trusted"),
-    [("identical", True), ("behind", True), ("ahead", False), ("diverged", False), ("", False)],
-)
-def test_only_the_default_branch_has_trusted_settings(status, trusted):
-    fake = FakeGitHub(compare=status)
-    assert fake.github.on_default_branch(7, "b" * 40) is trusted
-    assert fake.asked == [b"/repos/acme/shop/compare/release%2F1..." + b"b" * 40]
+@pytest.mark.parametrize(("base", "trusted"), [("release/1", True), ("mallory/old", False)])
+def test_a_review_compares_with_the_tip_of_the_base_branch(base, trusted):
+    fake = FakeGitHub(base=base)
+    pr, _ = resolve(fake.github, 7, Trigger("workflow_dispatch"))
+    assert pr
+    assert (pr.base_sha, pr.on_default_branch) == ("b" * 40, trusted)
+    assert f"git/ref/heads/{base}" in fake.asked
 
 
 def test_settings_from_another_branch_never_approve_or_unblock():
     policy = Config(publish=Publish(approve=True))
     fake = FakeGitHub(reviews=[mine("CHANGES_REQUESTED")])
-    publish(fake.github, result(), policy, trusted_base=False)
+    publish(fake.github, result(), policy)
     [(_, path, body)] = fake.writes
     assert (path, body["event"]) == ("pulls/7/reviews", "COMMENT")
-    assert "only pull requests based on the default branch" in body["body"]
+    assert "only pull requests into the default branch" in body["body"]
     fake = FakeGitHub()
-    publish(fake.github, result(finding()), policy, trusted_base=False)
+    publish(fake.github, result(finding()), policy)
     assert fake.writes[0][2]["event"] == "REQUEST_CHANGES"
 
 
@@ -200,7 +211,7 @@ def test_outdated_or_foreign_markers_do_not_suppress_a_finding(change):
 def test_old_request_for_changes_is_dismissed_once_clean():
     reviews = [mine("CHANGES_REQUESTED"), mine("CHANGES_REQUESTED", login="human", id=6)]
     fake = FakeGitHub(reviews=reviews)
-    publish(fake.github, result(), Config())
+    publish(fake.github, result(), Config(), trusted_base=True)
     assert [w[1] for w in fake.writes] == ["pulls/7/reviews", "pulls/7/reviews/5/dismissals"]
 
 
@@ -285,7 +296,7 @@ def test_switching_to_an_app_keeps_earlier_reviews():
         ],
         comments=[comment | {"user": {"login": BOT}}],
     )
-    publish(fake.github, result(f), Config())
+    publish(fake.github, result(f), Config(), trusted_base=True)
     assert fake.writes[0][2]["comments"] == []
     assert [w[1] for w in fake.writes[1:]] == [
         "pulls/7/reviews/5/dismissals",
@@ -438,7 +449,7 @@ def test_every_old_request_for_changes_is_dismissed_even_if_one_fails():
         return fake(request)
 
     client = httpx.Client(transport=httpx.MockTransport(flaky))
-    publish(GitHub("acme/shop", "t", client=client), result(), Config())
+    publish(GitHub("acme/shop", "t", client=client), result(), Config(), trusted_base=True)
     [_, failed, (method, path, body)] = fake.writes
     assert failed[1] == "failed"
     assert (method, path) == ("PUT", "pulls/7/reviews/9/dismissals")
@@ -449,7 +460,7 @@ def test_every_old_request_for_changes_is_dismissed_even_if_one_fails():
 
 def test_a_refused_approval_becomes_a_comment():
     fake = FakeGitHub(reject=1)
-    publish(fake.github, result(), Config(publish=Publish(approve=True)))
+    publish(fake.github, result(), Config(publish=Publish(approve=True)), trusted_base=True)
     assert [w[2]["event"] for w in fake.writes] == ["APPROVE", "COMMENT"]
 
 

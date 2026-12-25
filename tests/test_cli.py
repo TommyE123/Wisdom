@@ -170,7 +170,7 @@ def test_resolve_hands_the_commits_to_the_next_job(wisdom, monkeypatch, tmp_path
     args = ["resolve", "--github-repo", "acme/shop", "--pr", 7, "--out", out]
     assert wisdom(*args) == 0
     assert PullRequest.model_validate_json(out.read_text()).head_sha == HEAD
-    assert output.read_text() == f"proceed=true\nbase={'b' * 40}\nhead={HEAD}\n"
+    assert output.read_text() == f"proceed=true\nbase={'b' * 40}\nhead={HEAD}\ntrusted-base=true\n"
 
     out.unlink()
     output.write_text("")
@@ -201,8 +201,7 @@ def test_publish_reads_the_base_configuration_and_posts_as_the_app(wisdom, monke
 
     def client(_args, token=""):
         read = lambda *where: asked.append((token, *where)) or policy  # noqa: E731
-        trust = lambda *where: asked.append((token, *where))  # noqa: E731
-        return SimpleNamespace(config_at=read, on_default_branch=trust, token=token)
+        return SimpleNamespace(config_at=read, token=token)
 
     monkeypatch.setattr(cli, "_github", client)
     monkeypatch.setattr(
@@ -214,8 +213,9 @@ def test_publish_reads_the_base_configuration_and_posts_as_the_app(wisdom, monke
     args += ["--pr", 7, "--head", HEAD, "--config-path", "w.toml"]
     assert wisdom(*args) == 0
     # The app may post, but has no access to the code, so the job's own token reads the file.
-    assert asked == [("", "b" * 40, "w.toml", "the overlay"), ("", 7, "b" * 40)]
-    assert used == [("app-token", policy, {"trusted_base": None})]
+    assert asked == [("", "b" * 40, "w.toml", "the overlay")]
+    assert wisdom(*args, "--trusted-base", "true") == 0
+    assert used == [("app-token", policy, {"trusted_base": t}) for t in (False, True)]
 
 
 def test_the_client_uses_the_token_and_api_of_the_workflow(monkeypatch):

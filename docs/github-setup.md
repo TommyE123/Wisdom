@@ -140,10 +140,10 @@ reactions to its comments are missed.
 ### Letting Wisdom approve
 
 Approvals are off by default. To allow them, set `approve = true` under `[publish]`. Wisdom only
-approves pull requests [based on the default branch](security.md#trust-boundaries). If you post as
-`github-actions`, also tick **Allow GitHub Actions to create and approve pull requests** under
-**Settings > Actions > General**. With your own GitHub App, `approve = true` is the only switch. A
-bot's approval can satisfy a branch protection rule that was meant for people.
+approves pull requests [reviewed against the default branch](security.md#trust-boundaries). If you
+post as `github-actions`, also tick **Allow GitHub Actions to create and approve pull requests**
+under **Settings > Actions > General**. With your own GitHub App, `approve = true` is the only
+switch. A bot's approval can satisfy a branch protection rule that was meant for people.
 
 If something doesn't work, see [troubleshooting](troubleshooting.md). For what Wisdom can and can't
 access, see [security](security.md).

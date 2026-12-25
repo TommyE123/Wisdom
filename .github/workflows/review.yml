@@ -85,6 +85,7 @@ jobs:
       proceed: ${{ steps.resolve.outputs.proceed }}
       base: ${{ steps.resolve.outputs.base }}
       head: ${{ steps.resolve.outputs.head }}
+      trusted-base: ${{ steps.resolve.outputs.trusted-base }}
     steps:
       # The version of Wisdom the caller pinned, not the caller's own repository. This is
       # `job.workflow_repository` and `job.workflow_sha`. The JSON round trip is there only because
@@ -306,9 +307,11 @@ jobs:
           PR_NUMBER: ${{ inputs.pr-number }}
           HEAD_SHA: ${{ needs.resolve.outputs.head }}
           BASE_SHA: ${{ needs.resolve.outputs.base }}
+          TRUSTED_BASE: ${{ needs.resolve.outputs.trusted-base }}
           CONFIG_PATH: ${{ inputs.config-path }}
           WISDOM_CONFIG: ${{ secrets.WISDOM_CONFIG }}
         run: >-
           wisdom/.venv/bin/wisdom publish --github-repo "$GITHUB_REPOSITORY"
           --result result/result.json --pr "$PR_NUMBER" --head "$HEAD_SHA" --base "$BASE_SHA"
+          --trusted-base "$TRUSTED_BASE"
           --config-path "$CONFIG_PATH" --app-slug "$APP_SLUG"

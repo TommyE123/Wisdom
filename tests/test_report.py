@@ -24,6 +24,8 @@ def test_long_file_names_cannot_make_the_review_too_long_to_post():
     names = [f"{i}{'x' * 900}.lock" for i in range(150)]
     body = render(result(finding(), files_excluded=names))
     assert len(body) <= BODY_LIMIT
+    assert f"0{'x' * 39}…" in body
+    assert f"{'x' * 74}.lock`" in body
     assert "150 changed file(s) not reviewed" in body
     assert "Crashes on an empty list" in body
 

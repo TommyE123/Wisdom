@@ -136,19 +136,9 @@ class GitHub:
             raise
         return parse_config(reply.text, overlay)
 
-    def on_default_branch(self, number: int, sha: str) -> bool:
-        """Whether a commit is in the default branch's history. Unknown counts as no.
-
-        Whoever opens a pull request picks its base, so they could pick a branch of their own with
-        lenient settings, and then change the base once Wisdom has approved.
-        """
-        try:
-            branch = quote(self.pull(number)["base"]["repo"]["default_branch"], safe="")
-            status = self.request("GET", f"compare/{branch}...{sha}").json()["status"]
-        except (GitHubError, ValueError, KeyError, TypeError) as exc:
-            log.warning("could not compare the base with the default branch: %s", exc)
-            return False
-        return status in ("identical", "behind")
+    def tip(self, branch: str) -> str:
+        data = self.request("GET", f"git/ref/heads/{quote(branch)}").json()
+        return str(data["object"]["sha"])
 
 
 class Trigger(NamedTuple):
@@ -193,9 +183,13 @@ def resolve(
         return None, "pull requests from forks are reviewed only when a maintainer asks"
     if event == "issue_comment" and not github.can_write(trigger.actor):
         return None, "only people with write access can request a review"
+    # The branch as it is now. The pull request's own record of it can be older, and comparing with an
+    # old commit would hide that newer work, such as a security fix, was undone.
+    base = data["base"]
+    base_sha = github.tip(base["ref"])
     if not trigger.preflight:
         # An unreadable configuration raises, so it never leads to a review nobody wanted.
-        config = github.config_at(data["base"]["sha"], config_path, overlay)
+        config = github.config_at(base_sha, config_path, overlay)
         if event == "pull_request" and (
             reason := _skip_automatic(github, number, trigger.action, config)
         ):
@@ -206,8 +200,9 @@ def resolve(
             number=number,
             title=data.get("title") or "",
             body=data.get("body") or "",
-            base_sha=data["base"]["sha"],
+            base_sha=base_sha,
             head_sha=data["head"]["sha"],
+            on_default_branch=base["ref"] == base["repo"]["default_branch"],
         ),
         "",
     )
@@ -235,12 +230,13 @@ def _open_comments(github: GitHub, number: int) -> dict[str, str]:
 
 
 def publish(
-    github: GitHub, result: ReviewResult, config: Config, *, trusted_base: bool = True
+    github: GitHub, result: ReviewResult, config: Config, *, trusted_base: bool = False
 ) -> str:
     """Publish one review and return its URL. Safe to run again for the same result.
 
-    `trusted_base` says whether the settings came from the default branch's history. If not, the
-    review never approves, and never lifts an earlier request for changes.
+    `trusted_base` says whether it was reviewed against the default branch. If not, the review never
+    approves, and never lifts an earlier request for changes: whoever opens a pull request picks its
+    base, so they could pick one that hides a change or has lenient settings, then switch.
     """
     number, policy = result.pr.number, config.publish
     if not result.files_reviewed:
@@ -275,7 +271,7 @@ def publish(
         event = Verdict.comment
     elif verdict is Verdict.approve and not trusted_base:
         event = Verdict.comment
-        notes.append("Wisdom approves only pull requests based on the default branch.")
+        notes.append("Wisdom approves only pull requests into the default branch.")
 
     open_comments = _open_comments(github, number)
     seen = set(open_comments)

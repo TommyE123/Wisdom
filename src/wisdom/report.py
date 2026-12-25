@@ -14,6 +14,7 @@ from typing import Any
 from .models import Finding, ReviewerState, ReviewResult, Severity, Status, Verdict
 
 BODY_LIMIT = 60_000
+PATH_LIMIT = 120
 ZW = "\u200b"
 REVIEW_MARK = "<!-- wisdom:review:"
 _FINDING_MARK = re.compile(r"<!-- wisdom:finding:([0-9a-f]{16}) -->")
@@ -209,12 +210,17 @@ def _entries(
     return entries
 
 
+def _short(path: str) -> str:
+    """Long paths lose their middle, so that the file's own name stays."""
+    return path if len(path) <= PATH_LIMIT else f"{path[:40]}…{path[-79:]}"
+
+
 def _footer(result: ReviewResult, show_reviewers: bool) -> str:
     parts = []
     if show_reviewers and result.reviewers:
         parts.append(_details("📊 Reviewers and cost", _reviewer_table(result)))
     if result.files_excluded:
-        listed = "\n".join(f"- {code_span(p[:120])}" for p in result.files_excluded[:100])
+        listed = "\n".join(f"- {code_span(_short(p))}" for p in result.files_excluded[:100])
         parts.append(_details(f"{len(result.files_excluded)} changed file(s) not reviewed", listed))
     approx = "about " if result.total.cost_estimated else ""
     parts.append(

@@ -63,7 +63,7 @@ def test_collect_and_load(tmp_path):
                 items[0] | {"id": 9, "workflow_run": None},
             ]
             return httpx.Response(200, json={"artifacts": items})
-        if path == "actions/artifacts/0/zip":
+        if path in [f"actions/artifacts/{i}/zip" for i in (0, 8, 9)]:
             return httpx.Response(200, content=archive.getvalue())
         comment = {
             "body": finding_mark(r.findings[0]),

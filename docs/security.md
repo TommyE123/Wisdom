@@ -27,10 +27,9 @@ Its design keeps those three apart.
 - **Every action is pinned to a full commit SHA.** Wisdom's own code comes from the exact commit you
   pinned.
 
-- **Only settings from the default branch can approve.** Whoever opens a pull request picks its base,
-  so they could pick a branch of their own with lenient settings, and change the base afterwards.
-  Unless the base commit is in the default branch's history, Wisdom never approves and never lifts an
-  earlier request for changes.
+- **Only a review against the default branch can approve.** Whoever opens a pull request picks its
+  base, so they could pick a branch that hides a change or has lenient settings, and switch
+  afterwards. On any other base, Wisdom never approves and never lifts an earlier request for changes.
 
 ## Threats
 

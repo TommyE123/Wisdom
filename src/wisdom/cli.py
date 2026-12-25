@@ -107,6 +107,7 @@ def cmd_resolve(args: argparse.Namespace) -> int:
     outputs = {"proceed": str(bool(pr)).lower()}
     if pr:
         outputs |= {"base": pr.base_sha, "head": pr.head_sha}
+        outputs["trusted-base"] = str(pr.on_default_branch).lower()
     if path := os.environ.get("GITHUB_OUTPUT"):
         with Path(path).open("a", encoding="utf-8") as handle:
             handle.writelines(f"{k}={v}\n" for k, v in outputs.items())
@@ -173,14 +174,13 @@ def cmd_publish(args: argparse.Namespace) -> int:
     if (result.pr.repo.lower(), result.pr.number, result.pr.head_sha) != expected:
         raise ConfigError("the result belongs to a different pull request or commit")
     # The configuration is read with the job's token, so an app needs no access to the code.
-    reader = _github(args)
-    config = reader.config_at(args.base, args.config_path, _overlay())
+    config = _github(args).config_at(args.base, args.config_path, _overlay())
     if config.sha256() != result.config_sha256:
         # Re-running only this job picks up an edited variable, which would change the verdict.
         raise ConfigError(
             f"{OVERLAY_ENV} has changed since the review; restore it or start a new review"
         )
-    trusted = reader.on_default_branch(args.pr, args.base)
+    trusted = args.trusted_base == "true"
     writer = _github(args, os.environ.get("WISDOM_APP_TOKEN", ""))
     url = publish(writer, result, config, trusted_base=trusted)
     if url:
@@ -298,6 +298,10 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--pr", type=int, required=True)
     p.add_argument("--head", required=True, help="the commit that was reviewed")
     p.add_argument("--base", required=True, help="the commit to read the configuration from")
+    p.add_argument(
+        "--trusted-base", choices=("true", "false"), default="false",
+        help="whether the pull request was reviewed against the default branch; needed to approve",
+    )  # fmt: skip
     p.add_argument("--config-path", default=DEFAULT_PATH)
     p.set_defaults(run=cmd_publish)
 

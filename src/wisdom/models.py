@@ -169,6 +169,7 @@ class PullRequest(Model):
     body: str = ""
     base_sha: str
     head_sha: str
+    on_default_branch: bool = False
 
 
 class ReviewResult(Model):
