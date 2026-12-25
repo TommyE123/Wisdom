@@ -9,14 +9,13 @@
 [![Python 3.12 or later][python-badge]](pyproject.toml)
 [![Licence: MIT][licence-badge]](LICENSE)
 
-Wisdom asks one or more AI models to review the same pull request, checks what they say against your
+Wisdom asks two or more AI models to review the same pull request, checks what they say against your
 code, and posts one GitHub review.
 
 A single model misses bugs and makes some up. Several models miss different ones, but nobody wants to
 read several reviews. Wisdom does the reading:
 
-- **Independent reviewers.** [Choose your own models][choose], as many as you like. None sees another's
-  findings.
+- **Independent reviewers.** [Choose your own models][choose], two or more. None sees another's findings.
 - **No voting.** A real bug that only one model noticed is kept. A mistake that every model agrees on
   is rejected.
 - **Checked against the source.** To be confirmed, a finding must quote code that exists in the pull
@@ -82,7 +81,7 @@ flowchart TB
     pr([Pull request]) --> panel
     subgraph panel [Independent reviewers, each running OpenCodeReview]
         direction LR
-        a[One model] ~~~ b[Another model] ~~~ c[As many as you like]
+        a[One model] ~~~ b[Another model] ~~~ c[More if you like]
     end
     panel --> merge[Merge identical reports]
     merge --> verify[Adjudicator checks each claim in the source]
