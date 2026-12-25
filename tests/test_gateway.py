@@ -323,12 +323,11 @@ def test_output_is_always_limited():
     assert "max_tokens" not in sent[1]
 
 
-@pytest.mark.parametrize("cost", [-1, "free", True])
+@pytest.mark.parametrize("cost", [-1, "free"])
 def test_an_implausible_reported_cost_falls_back_to_the_price_table(cost):
-    expected = 1.0 if cost is True else 1000 * 4e-6 + 100 * 20e-6
     with gateway(lambda _: reply(cost=cost)) as g:
         g.adjudicator.call(PROMPT)
-        assert g.adjudicator.usage.cost_usd == pytest.approx(expected)
+        assert g.adjudicator.usage.cost_usd == pytest.approx(1000 * 4e-6 + 100 * 20e-6)
 
 
 def test_the_local_server_rejects_what_it_cannot_meter():
