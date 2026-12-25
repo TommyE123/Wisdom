@@ -1,6 +1,7 @@
 import json
 import os
-import time
+import signal
+import subprocess
 from types import SimpleNamespace
 
 import pytest
@@ -185,10 +186,18 @@ def test_a_reviewer_that_hangs_is_stopped(fake_engine, repo, config):
 def test_an_engine_that_ignores_the_interrupt_is_killed(monkeypatch, fake_engine, repo, config):
     monkeypatch.setattr("wisdom.engine.INTERRUPT_GRACE_S", 0.2)
     fake_engine.play(alpha=report(COMMENT, head=repo.head) | {"hang": 30})
-    config = changed(config, "limits", reviewer_timeout_minutes=0.5 / 60)
-    started = time.monotonic()
-    outcome = fake_engine.load().review(repo, config, config.panel[0], LANE, "")
-    assert time.monotonic() - started < 10
+    engine = fake_engine.load()
+    processes = []
+    popen = subprocess.Popen
+
+    def spy(*args, **options):
+        processes.append(popen(*args, **options))
+        return processes[-1]
+
+    monkeypatch.setattr("wisdom.engine.subprocess.Popen", spy)
+    config = changed(config, "limits", reviewer_timeout_minutes=2 / 60)
+    outcome = engine.review(repo, config, config.panel[0], LANE, "")
+    assert processes[0].returncode == -signal.SIGKILL
     # What it had written counts, but not as a finished review.
     assert (outcome.state, outcome.error) == (ReviewerState.partial, "timed out")
     assert len(outcome.findings) == 1
