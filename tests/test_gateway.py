@@ -399,3 +399,51 @@ def test_overlapping_calls_leave_an_exact_cost():
         for thread in threads:
             thread.join()
         assert not g.adjudicator.recorded().cost_estimated
+
+
+def test_a_request_without_a_token_is_refused():
+    with gateway(lambda _: pytest.fail("the provider was called")) as g:
+        answer = httpx.post(f"{g.url}/chat/completions", json=PROMPT, trust_env=False)
+    assert answer.status_code == 401
+
+
+def test_every_provider_request_has_a_time_limit():
+    timeouts = []
+
+    def handler(request):
+        timeouts.append(request.extensions["timeout"]["read"])
+        if request.method == "GET":
+            entry = {"prompt": "0", "completion": "0"}
+            models = {r.model for r in Config().panel} | {Config().adjudicator.model}
+            return httpx.Response(200, json={"data": [{"id": m, "pricing": entry} for m in models]})
+        return reply()
+
+    client = httpx.Client(transport=httpx.MockTransport(handler), timeout=None)  # noqa: S113
+    with Gateway(Config(), {"OPENROUTER_API_KEY": "k"}, client) as g:
+        g.adjudicator.call(PROMPT)
+        g.adjudicator.call(PROMPT, timeout=5)
+    assert timeouts == [30, Config().limits.request_timeout_seconds, 5]
+
+
+@pytest.mark.parametrize(("failures", "works"), [(2, True), (3, False)])
+def test_the_price_list_is_tried_three_times(failures, works):
+    config = parse_config(
+        '[[reviewers]]\nname="A"\nmodel="m"\n[adjudicator]\nmodel="m"\n[limits]\nmin_reviewers=1'
+    )
+    catalogue = {"data": [{"id": "m", "pricing": {"prompt": "0", "completion": "0"}}]}
+    replies = [httpx.Response(503)] * failures + [httpx.Response(200, json=catalogue)]
+    client = httpx.Client(transport=httpx.MockTransport(lambda _: replies.pop(0)))
+    if works:
+        Gateway(config, {"OPENROUTER_API_KEY": "k"}, client)
+        assert not replies
+    else:
+        with pytest.raises(ConfigError, match="could not load model prices: HTTPStatusError"):
+            Gateway(config, {"OPENROUTER_API_KEY": "k"}, client)
+        assert len(replies) == 1
+
+
+def test_failed_calls_are_counted():
+    with gateway(lambda _: httpx.Response(500)) as g:
+        for _ in range(2):
+            g.adjudicator.call(PROMPT)
+        assert g.adjudicator.usage.failed_calls == 2

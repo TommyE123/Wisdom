@@ -345,3 +345,26 @@ def test_reads_are_retried_only_when_that_can_help(monkeypatch):
 def test_every_page_is_read():
     fake = FakeGitHub(reviews=[{"id": i} for i in range(250)])
     assert [r["id"] for r in fake.github.pages("pulls/7/reviews")] == list(range(250))
+
+
+def test_reviews_and_comments_without_text_are_ignored():
+    # Other workflows post from the same account, and GitHub allows a review with no text.
+    comment = {"user": {"login": BOT}, "line": 3, "html_url": "c", "body": None}
+    fake = FakeGitHub(reviews=[mine() | {"body": None}], comments=[comment])
+    publish(fake.github, result(finding()), Config())
+    assert len(fake.writes) == 1
+
+
+def test_github_requests_are_authenticated_and_have_a_time_limit():
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, json={})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler), timeout=None)  # noqa: S113
+    GitHub("acme/shop", "token", client=client).pull(7)
+    [request] = seen
+    assert request.headers["authorization"] == "Bearer token"
+    assert request.headers["x-github-api-version"] == "2022-11-28"
+    assert request.extensions["timeout"]["read"] == 30

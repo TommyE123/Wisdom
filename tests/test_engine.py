@@ -1,5 +1,6 @@
 import json
 import os
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -151,6 +152,8 @@ def test_engine_gets_a_throwaway_token_and_nothing_secret(monkeypatch, fake_engi
     provider = call["config"]["custom_providers"]["wisdom"]
     assert (provider["url"], provider["api_key"]) == (LANE.url, LANE.token)
     assert (provider["model"], provider["max_retries"]) == ("lab/alpha", 0)
+    # The gateway must give up first, or it would charge for a call the engine has abandoned.
+    assert provider["timeout_sec"] > config.limits.request_timeout_seconds
     options = dict(zip(call["args"], call["args"][1:], strict=False))
     assert (options["--from"], options["--to"]) == (repo.base, repo.head)
     assert options["--repo"] == str(repo.path)
@@ -177,6 +180,18 @@ def test_a_reviewer_that_hangs_is_stopped(fake_engine, repo, config):
     outcome = fake_engine.load().review(repo, config, config.panel[0], LANE, "")
     assert (outcome.state, outcome.error) == (ReviewerState.failed, "timed out")
     assert not outcome.retryable
+
+
+def test_an_engine_that_ignores_the_interrupt_is_killed(monkeypatch, fake_engine, repo, config):
+    monkeypatch.setattr("wisdom.engine.INTERRUPT_GRACE_S", 0.2)
+    fake_engine.play(alpha=report(COMMENT, head=repo.head) | {"hang": 30})
+    config = changed(config, "limits", reviewer_timeout_minutes=0.5 / 60)
+    started = time.monotonic()
+    outcome = fake_engine.load().review(repo, config, config.panel[0], LANE, "")
+    assert time.monotonic() - started < 10
+    # What it had written counts, but not as a finished review.
+    assert (outcome.state, outcome.error) == (ReviewerState.partial, "timed out")
+    assert len(outcome.findings) == 1
 
 
 def test_a_crash_without_output_is_a_retryable_failure(fake_engine, repo, config):
