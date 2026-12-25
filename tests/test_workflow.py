@@ -26,6 +26,12 @@ def test_every_declared_key_reaches_the_review():
         assert f"{name}: ${{{{ secrets.{name} && 'set' }}}}" in REVIEW
 
 
+def test_the_result_cannot_overwrite_the_publishing_code():
+    publish = REVIEW.split("\n  publish:")[1]
+    assert "name: wisdom-result\n          path: result\n" in publish
+    assert "--result result/result.json" in publish
+
+
 def test_example_configuration_is_valid():
     text = (ROOT / "examples/wisdom.toml").read_text(encoding="utf-8")
     assert parse_config(text).limits == Config().limits

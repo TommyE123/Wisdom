@@ -42,5 +42,6 @@ only when asked. Each run's summary shows the cost of each model.
 
 ## The review was cancelled
 
-A new push replaces a review that is still running. If it happens without a push, remove any
-`concurrency` setting from your own workflow file. Wisdom has its own.
+A new push replaces a review that is still running. While one runs, only the newest further request
+waits, so an older waiting one is cancelled. If neither explains it, remove any `concurrency` setting
+from your own workflow file. Wisdom has its own.

@@ -245,10 +245,12 @@ jobs:
       - name: Install Wisdom
         run: uv sync --frozen --no-dev --project wisdom
 
+      # In its own directory, so that a tampered artifact cannot replace the code that runs next.
       - name: Load the result
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: wisdom-result
+          path: result
 
       # The commits come from the resolve job, so the result cannot choose where it is published.
       - name: Publish the review
@@ -259,5 +261,5 @@ jobs:
           BASE_SHA: ${{ needs.resolve.outputs.base }}
           CONFIG_PATH: ${{ inputs.config-path }}
         run: >-
-          wisdom/.venv/bin/wisdom publish --github-repo "$GITHUB_REPOSITORY" --result result.json
-          --pr "$PR_NUMBER" --head "$HEAD_SHA" --base "$BASE_SHA" --config-path "$CONFIG_PATH"
+          wisdom/.venv/bin/wisdom publish --github-repo "$GITHUB_REPOSITORY"
+          --result result/result.json --pr "$PR_NUMBER" --head "$HEAD_SHA" --base "$BASE_SHA" --config-path "$CONFIG_PATH"
