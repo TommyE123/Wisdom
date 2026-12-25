@@ -20,6 +20,7 @@ from .report import (
     marked_fingerprint,
     render,
     run_id,
+    without_diagrams,
 )
 
 if TYPE_CHECKING:
@@ -194,6 +195,8 @@ def publish(github: GitHub, result: ReviewResult, config: Config, login: str = B
             "incomplete_reasons": result.incomplete_reasons or missing,
         }
     )
+    if not policy.diagrams:
+        result = without_diagrams(result)
     event, notes = verdict, []
     current = github.pull(number)
     stale = current["head"]["sha"] != result.pr.head_sha

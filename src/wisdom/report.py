@@ -14,6 +14,7 @@ from typing import Any
 from .models import Finding, ReviewerState, ReviewResult, Severity, Status, Verdict
 
 BODY_LIMIT = 60_000
+MAX_PARTICIPANTS = 6
 ZW = "\u200b"
 REVIEW_MARK = "<!-- wisdom:review:"
 _FINDING_MARK = re.compile(r"<!-- wisdom:finding:([0-9a-f]{16}) -->")
@@ -91,10 +92,48 @@ def _found_by(finding: Finding, show: bool) -> str:
     return f"\n\n<sub>Found by {line(', '.join(finding.reviewers))}</sub>" if show else ""
 
 
+def _label(text: str) -> str:
+    """Text that Mermaid, HTML and Markdown can't act on: other ASCII becomes its full-width twin."""
+
+    def safe(c: str) -> str:
+        if c.isalnum() or c in " .,_-+*/=()'?!":
+            return c
+        return chr(ord(c) + 0xFEE0) if "!" <= c <= "~" else " "
+
+    return " ".join("".join(map(safe, text.replace("`", ""))).split())
+
+
+def _diagram(finding: Finding) -> str:
+    """Draw how a serious bug happens. The model only supplies labels; every statement is ours."""
+    serious = finding.severity in (Severity.critical, Severity.high)
+    if finding.status is not Status.confirmed or not serious or not finding.steps:
+        return ""
+    ids: dict[str, str] = {}
+    arrows = []
+    for step in finding.steps:
+        source, target, text = map(_label, (step.source, step.target, step.text))
+        if not (source and target and text):
+            return ""
+        start = ids.setdefault(source, f"p{len(ids) + 1}")
+        end = ids.setdefault(target, f"p{len(ids) + 1}")
+        arrows.append(f"{start}-x{end}: 💥 {text}" if step.fault else f"{start}->>{end}: {text}")
+    if len(ids) > MAX_PARTICIPANTS:
+        return ""
+    people = [f"participant {key} as {name}" for name, key in ids.items()]
+    return fence("\n    ".join(["sequenceDiagram", "autonumber", *people, *arrows]), "mermaid")
+
+
+def without_diagrams(result: ReviewResult) -> ReviewResult:
+    """The same result with nothing to draw."""
+    findings = [f.model_copy(update={"steps": []}) for f in result.findings]
+    return result.model_copy(update={"findings": findings})
+
+
 def _detail(finding: Finding, show_reviewers: bool, *, suggest: bool) -> str:
     parts = [clean(finding.problem)]
     if finding.impact:
         parts.append(f"**Impact:** {clean(finding.impact)}")
+    parts.append(_diagram(finding))
     if finding.status is Status.needs_human:
         parts.append(f"**To settle:** {clean(finding.reason)}")
     if finding.fix:
@@ -260,6 +299,11 @@ def render(
     tail = _footer(result, show_reviewers)
     shown = [full for full, _ in entries]
     body = "\n\n".join([*parts, *shown, tail])
+    if len(body) > BODY_LIMIT and any(f.steps for f in result.findings):
+        return render(
+            without_diagrams(result), show_reviewers=show_reviewers, inline=inline,
+            already_open=already_open, notes=notes,
+        )  # fmt: skip
     if len(body) > BODY_LIMIT:
         parts.append("*Shortened; the full result is in the run's artifact.*")
         # Whole entries only: a cut inside one would swallow the footer. The least serious go first.

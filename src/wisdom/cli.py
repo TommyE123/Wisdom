@@ -21,7 +21,7 @@ from .history import collect, load, missed_by_all, statistics, table
 from .models import PullRequest, ReviewResult
 from .pipeline import review, reviewable_files
 from .repo import Repo, RepoError
-from .report import render
+from .report import render, without_diagrams
 
 log = logging.getLogger("wisdom")
 
@@ -134,7 +134,8 @@ def cmd_review(args: argparse.Namespace) -> int:
         text = gateway.redact(result.model_dump_json(indent=2))
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(text, encoding="utf-8")
-    markdown = render(result, show_reviewers=config.publish.show_reviewers)
+    shown = result if config.publish.diagrams else without_diagrams(result)
+    markdown = render(shown, show_reviewers=config.publish.show_reviewers)
     if path := os.environ.get("GITHUB_STEP_SUMMARY"):
         Path(path).write_text(gateway.redact(markdown), encoding="utf-8")
     else:

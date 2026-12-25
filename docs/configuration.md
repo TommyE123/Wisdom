@@ -39,6 +39,7 @@ request_changes = true         # false: only ever comment
 request_changes_at = "high"    # lowest severity that blocks: critical, high, medium or low
 approve = false                # allow approvals; see below
 show_reviewers = true          # say who found what, and what each model cost
+diagrams = true                # draw how critical and high bugs happen, when that helps
 
 [adjudicator]                  # checks every finding
 provider = "openrouter"

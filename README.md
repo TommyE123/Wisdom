@@ -29,11 +29,11 @@ reviews is worse than reading none. Wisdom does the reading:
 
 ## What you get
 
-![A simulated review: two confirmed bugs, one question for a person, and what each model cost][sample]
+![A simulated review: two confirmed bugs, one drawn as a diagram, and a question for a person][sample]
 
 *A simulated example. Wisdom's own code wrote the layout; the pull request, findings, costs and times
 are made up. Findings on changed lines become comments on the diff, with a suggested fix that you can
-apply when there is one.*
+apply when there is one. Serious bugs get a diagram when a sequence of steps explains them best.*
 
 ## Quick start
 

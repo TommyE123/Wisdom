@@ -273,6 +273,15 @@ def test_reviewers_stay_hidden_when_asked():
     assert "Alpha" not in json.dumps(fake.writes)
 
 
+def test_diagrams_can_be_turned_off():
+    step = {"source": "a", "target": "b", "text": "c"}
+    for diagrams in (True, False):
+        fake = FakeGitHub()
+        config = Config(publish=Publish(diagrams=diagrams))
+        publish(fake.github, result(finding(steps=[step, step])), config)
+        assert ("mermaid" in json.dumps(fake.writes)) is diagrams
+
+
 def test_every_old_request_for_changes_is_dismissed_even_if_one_fails():
     old = [mine("COMMENTED"), mine("CHANGES_REQUESTED", id=8), mine("CHANGES_REQUESTED", id=9)]
     fake = FakeGitHub(reviews=old)

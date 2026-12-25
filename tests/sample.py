@@ -36,6 +36,17 @@ def sample():
             "straight in. A value of 150 gives a negative total.",
             impact="Anyone can place an order for less than nothing.",
             fix="Restore the check in `discount()`.",
+            steps=[
+                {"source": "Shopper", "target": "checkout()", "text": "percent = 150"},
+                {"source": "checkout()", "target": "discount()", "text": "price, 150"},
+                {
+                    "source": "discount()",
+                    "target": "checkout()",
+                    "text": "no range check: total < 0",
+                    "fault": True,
+                },
+                {"source": "checkout()", "target": "Shopper", "text": "pays the shopper"},
+            ],
             anchor=Anchor(path=checkout, start_line=18, end_line=18, code="x", in_diff=False),
         ),
         finding(

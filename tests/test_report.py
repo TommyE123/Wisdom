@@ -229,3 +229,69 @@ def test_markdown_in_a_path_or_title_stays_literal():
         render(result(f), already_open={f.fingerprint: "https://old"}),
     ):
         assert "Uses &#42;args (<code>a/&#95;&#95;init&#95;&#95;!&#91;x&#93;(y).py</code>)" in body
+
+
+def step(source="a()", target="b()", text="calls", **kw):
+    return {"source": source, "target": target, "text": text, **kw}
+
+
+STEPS = [step(), step("b()", "a()", "fails: x > 100", fault=True)]
+DIAGRAM = """```mermaid
+sequenceDiagram
+    autonumber
+    participant p1 as a()
+    participant p2 as b()
+    p1->>p2: calls
+    p2-xp1: 💥 fails\uff1a x \uff1e 100
+```"""
+
+
+def test_a_serious_bug_is_drawn_where_it_is_explained():
+    f = finding(steps=STEPS)
+    assert DIAGRAM in inline_comment(f, show_reviewers=True)["body"]
+    assert DIAGRAM in render(result(f))
+    assert "mermaid" not in render(result(f), inline={f.id})
+    unserious = finding(steps=STEPS, severity="medium")
+    unsure = finding(steps=STEPS, status="needs_human")
+    for other in (unserious, unsure, finding()):
+        assert "mermaid" not in render(result(other))
+
+
+@pytest.mark.parametrize(
+    "hostile",
+    [
+        "x\n%%{init: {}}%%", "x; p1->>p2: y", "x\n```\n@acme/all", "<img src=x>", "#60;b#62;",
+        "wrap: x", "end", "click p1 href", "$$x$$", "\u202ex\u2028y", "[a](javascript:b)",
+    ],
+)  # fmt: skip
+def test_model_text_is_only_ever_a_label(hostile):
+    f = finding(steps=[step(hostile, "b", hostile), step(text=hostile, fault=True)])
+    body = inline_comment(f, show_reviewers=False)["body"]
+    lines = body.split("```mermaid\n")[1].split("\n```")[0].split("\n    ")
+    assert len(lines) == 2 + len({hostile, "b", "a()", "b()"}) + 2
+    labels = [
+        entry.split(": " if "p2: " in entry or "p4: " in entry else " as ", 1)[1]
+        for entry in lines[2:]
+    ]
+    assert not re.search(r"[<>%:;#@`$&{}\[\]|~^\\\"\u202e\u2028]", "".join(labels))
+    assert body.count("```") == 2
+
+
+def test_steps_that_cannot_be_drawn_leave_only_the_words():
+    many = [step(f"s{i}", f"t{i}") for i in range(4)]
+    for steps in (many, [step("\u200b"), step()]):
+        body = render(result(finding(steps=steps)))
+        assert "mermaid" not in body
+        assert "Checkout fails" in body
+
+
+def test_a_long_review_drops_diagrams_before_words():
+    steps = [step(text="x" * 100)] * 8
+    findings = [
+        finding(f"C{i}", problem=f"problem {i} " + "y" * 650, steps=steps) for i in range(50)
+    ]
+    assert "mermaid" in render(result(*findings[:5]))
+    body = render(result(*findings))
+    assert "mermaid" not in body
+    assert "Shortened" not in body
+    assert all(f"problem {i} " in body for i in range(50))

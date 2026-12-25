@@ -89,6 +89,10 @@ PR changed. Anything failing that is downgraded to `needs_human`.
 finding when two sentences differed by one name. The adjudicator spots other duplicates and credits
 every reviewer.
 
+**The adjudicator never writes Mermaid.** For a serious bug it may list a few steps as data, and plain
+code draws them. Each piece of text becomes a label made of characters that Mermaid, HTML and Markdown
+don't act on. Unusable steps are dropped without a retry, and never affect the finding or the verdict.
+
 **The verdict is computed by plain code.** `REQUEST_CHANGES` when a confirmed finding reaches the
 configured severity; `APPROVE` only if nothing was found *and* the review was complete; otherwise
 `COMMENT`. An incomplete review never approves.
