@@ -9,6 +9,7 @@
       "release-type": "python",
       "package-name": "wisdom",
       "extra-files": [
+        { "type": "generic", "path": "src/wisdom/__init__.py" },
         {
           "type": "toml",
           "path": "uv.lock",

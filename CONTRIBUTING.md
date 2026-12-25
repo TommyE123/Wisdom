@@ -34,7 +34,7 @@ CI runs the tests on the oldest and newest supported Python versions, and
 - Give it a [Conventional Commits](https://www.conventionalcommits.org) title, such as
   `fix: count refused calls once`.
 - Link an issue if it changes behaviour.
-- Pull requests are squash merged, so the title becomes the commit and a line in the release notes.
+- Pull requests are squash merged, and the title becomes a line in the release notes.
 - Never include a real key, or a model's reply about private code.
 
 ## What must stay true
