@@ -1,3 +1,5 @@
+import resource
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -111,6 +113,18 @@ def test_a_search_that_never_ends_well_is_refused(checkout, pattern):
     head = commit(path, {"long.txt": "a" * 60 + "!\n"})
     with pytest.raises(RepoError, match="too complex"):
         Repo(path, base, head).search(pattern, regex=True)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="other systems may not enforce the limit")
+def test_a_search_cannot_take_all_the_memory(checkout, monkeypatch):
+    path, base, _ = checkout
+    repo = Repo(path, base, commit(path, {"long.txt": "a" * 60_000 + "!\n"}))
+    monkeypatch.setattr("wisdom.repo.SEARCH_MEMORY_KB", 100 * 1024)
+    before = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
+    with pytest.raises(RepoError, match="too complex"):
+        repo.search("(*NO_JIT)" + "()" * 1000 + "(a|a)*$", regex=True)
+    assert resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss <= max(before, 400 * 1024)
+    assert repo.search(r"a!$", regex=True)
 
 
 def test_a_killed_search_is_not_an_empty_result(repo, monkeypatch):

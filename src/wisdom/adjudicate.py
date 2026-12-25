@@ -206,7 +206,8 @@ def _tools() -> list[dict[str, Any]]:
             end_line={**number, "optional": True},
         ),
         _function(
-            "search", "Search file contents at head. Returns path:line:text.",
+            "search", "Search file contents at head. Returns path:line:text. A regex is "
+            "Perl-compatible, so a word boundary is \\b, not \\<.",
             pattern={**text}, regex={"type": "boolean", "optional": True},
             path_prefix={**text, "optional": True},
         ),
