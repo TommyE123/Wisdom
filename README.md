@@ -73,8 +73,6 @@ export OPENROUTER_API_KEY=...
 uv run --no-dev wisdom review --repo /path/to/project --base main
 ```
 
-There is a [Docker image](docs/docker.md) to build too.
-
 ## How it works
 
 ```mermaid
@@ -135,7 +133,7 @@ You pay the model providers directly. Wisdom adds nothing.
 | [Configuration](docs/configuration.md)         | [Architecture](docs/architecture.md)                 |
 | [Security](docs/security.md)                   | [Upgrading OpenCodeReview](docs/upgrading-engine.md) |
 | [Troubleshooting](docs/troubleshooting.md)     | [Mutation testing](docs/mutation-testing.md)         |
-| [Docker](docs/docker.md)                       | [Benchmark](docs/benchmark.md)                       |
+|                                                | [Benchmark](docs/benchmark.md)                       |
 |                                                | [Releasing](docs/releasing.md)                       |
 
 ## Thanks

@@ -30,10 +30,6 @@ reviews:
       instructions: >
         Tests should assert real behaviour, not just that a call was made. Flag tests that don't
         verify the outcome they claim to.
-    - path: "Dockerfile"
-      instructions: >
-        Review for image size, layer caching and security (not root, pinned base images, few
-        packages).
     - path: ".github/workflows/**"
       instructions: >
         Check that actions are pinned to a full commit SHA, that the job holding provider keys

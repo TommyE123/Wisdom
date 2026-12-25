@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The oldest version the package supports, and the one the Dockerfile ships.
+        # The oldest version the package supports, and the one the Dev Container uses.
         python: ["3.12", "3.14"]
 
     steps:
