@@ -1,9 +1,13 @@
 import json
+import os
+from types import SimpleNamespace
 
 import pytest
 
 from wisdom.engine import Engine, EngineError, parse_output
 from wisdom.models import ReviewerState, Severity
+
+from .fake_engine import VERSION, report
 
 HEAD = "a" * 40
 
@@ -43,6 +47,17 @@ def test_complete():
     finding = result.findings[0]
     assert (finding.path, finding.start_line, finding.end_line) == ("a.py", 3, 3)
     assert (finding.severity, finding.category, finding.message) == (Severity.high, "bug", "bad")
+    assert (finding.existing_code, finding.suggestion) == ("", "")
+
+
+def test_the_engines_code_and_lines_are_kept():
+    comment = {
+        "path": "a.py", "content": "x", "start_line": 3, "end_line": 5, "existing_code": "old",
+        "suggestion_code": "new",
+    }  # fmt: skip
+    finding = parse_output(output(comments=[comment]), 0, "A", HEAD).findings[0]
+    assert (finding.start_line, finding.end_line, finding.category) == (3, 5, "other")
+    assert (finding.existing_code, finding.suggestion) == ("old", "new")
 
 
 def test_unlocated_comment_and_unknown_severity():
@@ -98,3 +113,99 @@ def test_engine_not_installed(tmp_path):
 def test_skipping_everything_does_not_count_as_a_review():
     outcome = parse_output(output("skipped"), 0, "A", HEAD)
     assert outcome.state is ReviewerState.failed
+
+
+LANE = SimpleNamespace(url="http://127.0.0.1:9", token="throwaway")
+
+
+def changed(config, section, **values):
+    """The configuration with some values of one table replaced."""
+    return config.model_copy(update={section: getattr(config, section).model_copy(update=values)})
+
+
+def test_installed_version_must_match_the_pin(fake_engine):
+    assert fake_engine.load() == Engine(fake_engine.binary, VERSION)
+    manifest = fake_engine.directory / "package.json"
+    manifest.write_text(manifest.read_text().replace(VERSION, "9.9.9"))
+    with pytest.raises(EngineError, match=r"is 1\.2\.3 but 9\.9\.9 is pinned"):
+        fake_engine.load()
+
+
+def test_engine_gets_a_throwaway_token_and_nothing_secret(monkeypatch, fake_engine, repo, config):
+    monkeypatch.setenv("FAKE_API_KEY", "sk-secret")
+    monkeypatch.setenv("GITHUB_TOKEN", "ghs-secret")
+    fake_engine.play(alpha=report(COMMENT, head=repo.head))
+    config = changed(config, "review", exclude=["*.md", "gen/**"])
+    outcome = fake_engine.load().review(repo, config, config.panel[0], LANE, "context")
+    assert (outcome.state, len(outcome.findings)) == (ReviewerState.complete, 1)
+
+    [call] = fake_engine.calls
+    assert "secret" not in json.dumps(call)
+    assert set(call["env"]) <= {
+        "PATH", "HOME", "TMPDIR", "LANG", "OCR_HOME", "OCR_NO_UPDATE", "GIT_TERMINAL_PROMPT", "LC_CTYPE",
+    }  # fmt: skip
+    assert call["env"]["OCR_NO_UPDATE"] == "1"
+    assert call["env"]["HOME"] != os.environ.get("HOME")
+    assert call["cwd"] == str(repo.path)
+    assert call["background"] == "context"
+    provider = call["config"]["custom_providers"]["wisdom"]
+    assert (provider["url"], provider["api_key"]) == (LANE.url, LANE.token)
+    assert (provider["model"], provider["max_retries"]) == ("lab/alpha", 0)
+    options = dict(zip(call["args"], call["args"][1:], strict=False))
+    assert (options["--from"], options["--to"]) == (repo.base, repo.head)
+    assert options["--repo"] == str(repo.path)
+    assert options["--format"] == "json"
+    assert options["--exclude"] == "*.md,gen/**"
+    assert (options["--effort"], options["--concurrency"]) == ("low", "4")
+    assert options["--timeout"] == "20"
+    assert "--no-filter" not in options
+
+
+def test_effort_shares_the_deadline_between_rounds(fake_engine, repo, config):
+    fake_engine.play(alpha=report(head=repo.head))
+    config = changed(config, "engine", effort="high", filter=False)
+    fake_engine.load().review(repo, config, config.panel[0], LANE, "")
+    [call] = fake_engine.calls
+    assert call["args"][call["args"].index("--timeout") + 1] == "6"
+    assert "--no-filter" in call["args"]
+    assert "--background-file" not in call["args"]
+
+
+def test_a_reviewer_that_hangs_is_stopped(fake_engine, repo, config):
+    fake_engine.play(alpha={"sleep": 30})
+    config = changed(config, "limits", reviewer_timeout_minutes=0.3 / 60)
+    outcome = fake_engine.load().review(repo, config, config.panel[0], LANE, "")
+    assert (outcome.state, outcome.error) == (ReviewerState.failed, "timed out")
+    assert not outcome.retryable
+
+
+def test_a_crash_without_output_is_a_retryable_failure(fake_engine, repo, config):
+    fake_engine.play(alpha={"exit": 7})
+    outcome = fake_engine.load().review(repo, config, config.panel[0], LANE, "")
+    assert outcome.state is ReviewerState.failed
+    assert outcome.error == "engine exited with status 7 and no output"
+    assert outcome.retryable
+
+
+@pytest.mark.parametrize(
+    ("script", "message"),
+    [
+        ({"exit": 1, "stderr": "no such commit"}, "engine preview failed: no such commit"),
+        ({"text": "{"}, "not valid JSON"),
+        ({"text": "[]"}, "not a JSON object"),
+    ],
+)
+def test_unusable_preview_is_an_error(fake_engine, repo, config, script, message):
+    fake_engine.play_preview(**script)
+    with pytest.raises(EngineError, match=message):
+        fake_engine.load().preview(repo, config)
+
+
+def test_failed_run_keeps_what_it_found():
+    text = output("failed", [COMMENT], 0, 2, run_failure={"classification": "auth"})
+    outcome = parse_output(text, 1, "A", HEAD)
+    assert (outcome.state, outcome.error) == (
+        ReviewerState.partial,
+        "engine failed (auth, provider)",
+    )
+    assert (outcome.selected, outcome.completed, outcome.retryable) == (2, 0, False)

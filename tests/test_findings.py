@@ -70,3 +70,30 @@ def test_missing_location_is_recovered_from_the_quote(repo):
 def test_fingerprint_ignores_indentation_and_position():
     assert fingerprint("a", "  x = foo()\n") == fingerprint("a", "x  =  foo()")
     assert fingerprint("a", "x = foo()") != fingerprint("b", "x = foo()")
+
+
+def test_reports_without_a_location_merge_only_when_they_quote_the_same_code(repo):
+    gone, text = "code_that_is_gone()", "Division by zero"
+    same = [raw("A", text, 0, 0, existing_code=gone), raw("B", text, 0, 0, existing_code=gone)]
+    [found] = cluster(same, repo)
+    assert (found.reviewers, found.start_line, found.end_line) == (["A", "B"], 0, 0)
+    other = raw("B", text, 0, 0, existing_code="something_else()")
+    located = raw("C", text, existing_code=gone)
+    assert len(cluster([same[0], other, located], repo)) == 3
+
+
+def test_a_given_location_is_not_moved(repo):
+    [found] = cluster([raw("A", "x", 3, 4, existing_code="return total(items) / len(items)")], repo)
+    assert (found.start_line, found.end_line) == (3, 4)
+
+
+def test_merged_reports_cover_the_widest_range_and_stay_in_order(repo):
+    first, *_, last = cluster(
+        [raw("A", "later", 30, 31), raw("A", "x", 2, 6), raw("B", "x", 5, 9)], repo
+    )
+    assert (first.id, first.start_line, first.end_line) == ("C1", 2, 9)
+    assert (last.id, last.start_line) == ("C2", 30)
+
+
+def test_fingerprint_depends_on_the_path_and_the_code():
+    assert len({fingerprint(p, c) for p in ("a", "b") for c in ("x = foo()", "x = bar()")}) == 4

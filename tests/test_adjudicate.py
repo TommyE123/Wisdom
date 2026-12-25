@@ -3,9 +3,12 @@ import json
 import pytest
 
 from wisdom.adjudicate import Adjudicator
-from wisdom.findings import cluster
+from wisdom.findings import cluster, fingerprint
 from wisdom.gateway import Response
 from wisdom.models import RawFinding, Severity, Status, Usage
+from wisdom.repo import Repo
+
+from .conftest import commit, git
 
 PATH = "shop/pricing.py"
 DIVISION = "    return total(items) / len(items)"
@@ -267,3 +270,210 @@ def test_large_diffs_are_swept_in_parts_without_loss(judge, monkeypatch):
     )
     assert "def average" in sent
     assert "len(items)" in sent
+
+
+def told(lane, call=1):
+    """What Wisdom answered the adjudicator before its given call."""
+    return lane.payloads[call]["messages"][-1]["content"]
+
+
+@pytest.mark.parametrize(
+    ("change", "complaint"),
+    [
+        ({"status": "unverified"}, "status must be confirmed, needs_human, rejected or duplicate"),
+        ({"reason": " "}, "give the reason"),
+        ({"title": ""}, "title and problem are required"),
+        ({"problem": ""}, "title and problem are required"),
+        ({"impact": ""}, "impact is required"),
+        ({"status": "duplicate", "duplicate_of": "C1"}, "duplicate_of must name another listed id"),
+        ({"status": "duplicate", "duplicate_of": "C9"}, "duplicate_of must name another listed id"),
+        ({"path": "shop/cart.py"}, "`code` was not found in `path` at head"),
+        ({"code": "def total(items):"}, "`code` is not changed by this pull request"),
+    ],
+)
+def test_an_unusable_decision_is_sent_back_with_the_reason(judge, change, complaint):
+    script = (submit(confirmed(**change)), submit(confirmed()), EMPTY_SWEEP, SUMMARY)
+    findings, record, _, lane = judge(ONE, *script)
+    assert f"C1: {complaint}" in told(lane)
+    assert findings["C1"].status is Status.confirmed
+    assert record.verified
+
+
+@pytest.mark.parametrize(
+    "change", [{"status": "unverified"}, {"title": ""}, {"impact": ""}, {"severity": None}]
+)
+def test_a_decision_that_stays_unusable_is_not_published_as_confirmed(judge, change):
+    bad = submit(confirmed(**change))
+    findings, record, *_ = judge(ONE, bad, bad, bad, EMPTY_SWEEP, SUMMARY)
+    assert findings["C1"].status is Status.unverified
+    assert findings["C1"].problem == "Division by zero"
+    assert not record.verified
+
+
+def test_naming_unrelated_changed_code_does_not_confirm_old_code(judge):
+    blamed = submit(
+        confirmed(code="def total(items):", change_path=PATH, change_code="never written")
+    )
+    findings, *_ = judge(ONE, blamed, blamed, blamed, EMPTY_SWEEP, SUMMARY)
+    assert findings["C1"].status is Status.needs_human
+
+
+def test_a_question_for_people_needs_no_link_to_the_change(judge):
+    question = confirmed(status="needs_human", code="def total(items):", impact="")
+    findings, *_ = judge(ONE, submit(question), EMPTY_SWEEP, SUMMARY)
+    assert (findings["C1"].status, findings["C1"].reason) == (Status.needs_human, "read it")
+
+
+def test_what_is_published_comes_from_the_decision_and_the_source(judge):
+    full = confirmed(fix=" guard it ", replacement="    return 0", code=DIVISION.strip())
+    findings, *_ = judge(ONE, submit(full), EMPTY_SWEEP, SUMMARY)
+    f = findings["C1"]
+    assert (f.title, f.problem, f.impact) == (
+        "Crashes on an empty list",
+        "len(items) is 0",
+        "500 error",
+    )
+    assert (f.fix, f.replacement, f.path) == ("guard it", "    return 0", PATH)
+    assert f.fingerprint == fingerprint(PATH, DIVISION)
+    assert f.duplicate_of is None
+
+
+def test_a_replacement_is_offered_only_for_whole_lines(judge):
+    part = confirmed(code="total(items) / len", replacement="0")
+    findings, *_ = judge(ONE, submit(part), EMPTY_SWEEP, SUMMARY)
+    assert findings["C1"].status is Status.confirmed
+    assert findings["C1"].replacement is None
+
+
+def test_a_repeated_quote_is_anchored_where_the_reviewer_pointed(tmp_path, config, pr):
+    git(tmp_path, "init", "-q", "-b", "main")
+    base = commit(tmp_path, {PATH: "start = 1\n"})
+    block = "def f(x):\n    return x.value\n\n"
+    head = commit(tmp_path, {PATH: "start = 1\n" + block * 3})
+    repo = Repo(tmp_path, base, head)
+    decision = confirmed(code="    return x.value", replacement="    return 0")
+    lane = FakeLane(submit(decision), EMPTY_SWEEP, SUMMARY)
+    candidates = cluster([raw("Alpha", "x may be None", start=6)], repo)
+    [f], *_ = Adjudicator(repo, config, lane, pr, [PATH]).run(candidates)
+    assert f.anchor
+    assert (f.anchor.start_line, f.replacement) == (6, "    return 0")
+
+
+THREE = [raw("Alpha", "one", 9), raw("Beta", "two", 9), raw("Gamma", "three", 10)]
+
+
+def duplicate(identifier, of):
+    return {"id": identifier, "status": "duplicate", "duplicate_of": of, "reason": "same"}
+
+
+def test_a_chain_of_duplicates_credits_the_original(judge):
+    chain = submit(duplicate("C1", "C2"), duplicate("C2", "C3"), confirmed("C3"))
+    findings, record, _, lane = judge(THREE, chain, chain, chain, EMPTY_SWEEP, SUMMARY)
+    assert "C1: duplicate_of must point at the original" in told(lane)
+    assert findings["C3"].reviewers == ["Alpha", "Beta", "Gamma"]
+    assert [findings[i].duplicate_of for i in ("C1", "C2", "C3")] == ["C3", "C3", None]
+    assert record.verified
+
+
+def test_a_dangling_duplicate_is_not_lost(judge):
+    lost = submit(duplicate("C1", "C9"))
+    findings, record, *_ = judge(ONE, lost, lost, lost, EMPTY_SWEEP, SUMMARY)
+    assert (findings["C1"].status, findings["C1"].duplicate_of) == (Status.unverified, None)
+    assert not record.verified
+
+
+def test_later_batches_can_point_at_earlier_decisions(repo, config, pr):
+    small = config.adjudicator.model_copy(update={"batch_size": 1})
+    config = config.model_copy(update={"adjudicator": small})
+    raws = [raw("Alpha", "one", 9), raw("Beta", "two", 10)]
+    lane = FakeLane(submit(confirmed()), submit(duplicate("C2", "C1")), EMPTY_SWEEP, SUMMARY)
+    findings, record, _ = Adjudicator(repo, config, lane, pr, [PATH]).run(cluster(raws, repo))
+    assert {f.id: f.reviewers for f in findings}["C1"] == ["Alpha", "Beta"]
+    assert record.verified
+    second = lane.payloads[1]["messages"][1]["content"]
+    assert f"C1: {PATH}: Crashes on an empty list" in second
+    assert "--- C2" in second
+    assert "--- C1" not in second
+
+
+def test_an_adjudicator_that_never_submits_is_stopped(repo, config, pr):
+    short = config.adjudicator.model_copy(update={"max_steps": 3})
+    config = config.model_copy(update={"adjudicator": short})
+    lane = FakeLane(*[tool_call("list_files")] * 50)
+    findings, record, _ = Adjudicator(repo, config, lane, pr, [PATH]).run(cluster(ONE, repo))
+    assert len(lane.payloads) == 6
+    assert "Call submit now" in told(lane, 3)
+    assert record.error == "the adjudicator did not submit a usable answer"
+    assert findings[0].status is Status.unverified
+
+
+def test_the_sweep_can_be_turned_off(repo, config, pr):
+    off = config.adjudicator.model_copy(update={"sweep": False})
+    config = config.model_copy(update={"adjudicator": off})
+    lane = FakeLane(submit(confirmed()), SUMMARY)
+    _, record, summary = Adjudicator(repo, config, lane, pr, [PATH]).run(cluster(ONE, repo))
+    assert (record.verified, record.swept, record.error) == (True, False, "")
+    assert summary == "Adds average."
+
+
+def test_a_refusal_by_the_provider_is_not_retried(judge):
+    *_, record, _, lane = judge(ONE, Response(401, b"{}"))
+    assert record.error == "the provider refused the request (HTTP 401)"
+    assert len(lane.payloads) == 1
+
+
+def test_running_out_of_time_stops_adjudication(repo, config, pr):
+    late = config.adjudicator.model_copy(update={"timeout_minutes": 1e-9})
+    config = config.model_copy(update={"adjudicator": late})
+    lane = FakeLane()
+    findings, record, _ = Adjudicator(repo, config, lane, pr, [PATH]).run(cluster(ONE, repo))
+    assert record.error == "adjudication timed out"
+    assert findings[0].status is Status.unverified
+
+
+def test_the_most_severe_findings_come_first(repo, config, pr):
+    answers = submit(confirmed(severity="low"), confirmed("C2", severity="critical"))
+    lane = FakeLane(answers, EMPTY_SWEEP, SUMMARY)
+    raws = [raw("Alpha", "one", 9), raw("Beta", "two", 10)]
+    findings, *_ = Adjudicator(repo, config, lane, pr, [PATH]).run(cluster(raws, repo))
+    assert [f.id for f in findings] == ["C2", "C1"]
+
+
+def test_tool_output_is_bounded(judge, monkeypatch):
+    monkeypatch.setattr("wisdom.adjudicate.TOOL_CHARS", 40)
+    *_, lane = judge(
+        ONE, tool_call("read_file", path=PATH), submit(confirmed()), EMPTY_SWEEP, SUMMARY
+    )
+    output = told(lane)
+    assert output.endswith("[truncated: narrow the request]")
+    assert len(output) == 40 + len("\n[truncated: narrow the request]")
+
+
+@pytest.mark.parametrize(
+    ("name", "arguments", "answer"),
+    [
+        ("read_file", {"path": "shop/cart.py", "start_line": 4, "end_line": 5},
+         '[lines 4-5 of 6]\n4: def checkout(price, form):\n5:     return discount(price, float(form["percent"]))'),
+        ("read_file", {"path": "shop/cart.py", "end_line": 1},
+         "[lines 1-1 of 6]\n1: from shop.pricing import discount"),
+        ("search", {"pattern": "average", "path_prefix": "/shop/"}, "shop/pricing.py:9:def average(items):"),
+        ("search", {"pattern": "average", "path_prefix": "docs"}, "No matches"),
+        ("search", {"pattern": "def a.*ge"}, "No matches"),
+        ("search", {"pattern": "def a.*ge", "regex": True}, "shop/pricing.py:9:def average(items):"),
+        ("list_files", {"path_prefix": "shop"}, "shop/cart.py\nshop/pricing.py"),
+        ("list_files", {"path_prefix": "nowhere"}, "No files"),
+        ("read_diff", {"path": "shop/cart.py"}, "Error: this pull request does not change that file"),
+    ],
+)  # fmt: skip
+def test_the_adjudicator_sees_exactly_what_it_asked_for(judge, name, arguments, answer):
+    call = tool_call(name, **arguments)
+    *_, lane = judge(ONE, call, submit(confirmed()), EMPTY_SWEEP, SUMMARY)
+    assert told(lane) == answer
+
+
+def test_a_long_file_is_read_in_parts(judge, monkeypatch):
+    monkeypatch.setattr(Repo, "read", lambda *_: "\n".join("x" * 900))
+    call = tool_call("read_file", path=PATH, start_line=2, end_line=900)
+    *_, lane = judge([], call, EMPTY_SWEEP, SUMMARY)
+    assert told(lane).startswith("[lines 2-401 of 900]\n2: x\n")
+    assert told(lane).endswith("\n401: x")

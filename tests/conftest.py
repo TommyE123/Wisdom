@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+from socketserver import BaseServer
 from typing import TYPE_CHECKING
 
 import pytest
@@ -9,6 +10,8 @@ import pytest
 from wisdom.config import Config, parse_config
 from wisdom.models import PullRequest
 from wisdom.repo import Repo
+
+from .fake_engine import FakeEngine
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -86,6 +89,9 @@ request_retries = 0
 reviewer_attempts = 1
 """
 
+# A server checks for shutdown every half second by default, which every gateway test waits for.
+BaseServer.serve_forever.__defaults__ = (0.01,)
+
 KEY = "sk-real-provider-key"
 
 
@@ -158,3 +164,10 @@ def pr(repo: Repo) -> PullRequest:
 @pytest.fixture
 def config() -> Config:
     return parse_config(CONFIG.format(port=1))
+
+
+@pytest.fixture
+def fake_engine(tmp_path: Path) -> FakeEngine:
+    directory = tmp_path / "engine"
+    directory.mkdir()
+    return FakeEngine(directory)

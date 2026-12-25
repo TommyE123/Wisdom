@@ -200,3 +200,159 @@ def test_a_trickled_reply_is_cut_off_and_charged():
         assert time.monotonic() - started < 2
         assert answer.status == 504
         assert g.adjudicator.recorded().cost_estimated
+
+
+def refusal(response):
+    return response.status, json.loads(response.body)["error"]["message"]
+
+
+def test_spending_adds_up_across_calls():
+    with gateway(lambda _: reply(cost=0.5)) as g:
+        lane = g.adjudicator
+        for _ in range(3):
+            assert lane.call(PROMPT).status == 200
+        assert (lane.usage.calls, lane.usage.cost_usd) == (3, 1.5)
+        assert (lane.usage.input_tokens, lane.usage.output_tokens) == (3000, 300)
+        assert (g.total.spent, g.total.reserved) == (1.5, 0)
+
+
+def test_one_estimated_call_marks_the_whole_total_as_estimated():
+    replies = [httpx.Response(200, json={}), reply(cost=0.1), httpx.Response(500)]
+    with gateway(lambda _: replies.pop(0)) as g:
+        for _ in range(3):
+            g.adjudicator.call(PROMPT)
+        assert g.adjudicator.usage.cost_estimated
+        assert g.adjudicator.usage.failed_calls == 1
+
+
+def test_money_already_spent_counts_towards_the_cap():
+    with gateway(lambda _: reply(cost=0.6)) as g:
+        lane = g.reviewers["Alpha"]  # its share is $1
+        assert [lane.call(PROMPT).status for _ in range(4)] == [200, 200, 402, 402]
+        assert refusal(lane.call(PROMPT)) == (402, "spending limit reached")
+        assert (lane.usage.calls, lane.usage.refused_calls) == (2, 3)
+
+
+def test_a_call_may_use_exactly_what_is_left():
+    with gateway(lambda _: reply(cost=0.0)) as g:
+        lane = g.adjudicator
+        seen = []
+        reserve = lane._reserve
+        lane._reserve = lambda estimate: (seen.append(estimate), reserve(estimate))[1]
+        lane.call(PROMPT)
+        g.total.limit = seen[0]
+        assert lane.call(PROMPT).status == 200
+        g.total.limit = seen[0] * 0.999
+        assert lane.call(PROMPT).status == 402
+
+
+def test_the_estimate_covers_the_prompt_and_the_longest_answer():
+    during = []
+
+    def handler(request):
+        during.append((len(request.content), g.total.reserved))
+        return reply(cost=0.0)
+
+    with gateway(handler) as g:
+        g.adjudicator.call(PROMPT | {"max_tokens": 1000})
+    [(size, reserved)] = during
+    assert reserved == pytest.approx(size / 3 * 4e-6 + 1000 * 20e-6, abs=4e-6)
+
+
+def test_each_participant_can_have_its_own_cap():
+    config = parse_config(
+        CONFIG.format(port=1)
+        .replace('model = "lab/alpha"', 'model = "lab/alpha"\nmax_usd = 0.25')
+        .replace('model = "lab/judge"', 'model = "lab/judge"\nmax_usd = 0.5')
+    )
+    client = httpx.Client(transport=httpx.MockTransport(lambda _: reply(cost=0.3)))
+    with Gateway(config, ENV, client) as g:
+        assert [g.reviewers["Alpha"].call(PROMPT).status for _ in range(2)] == [200, 402]
+        assert [g.reviewers["Beta"].call(PROMPT).status for _ in range(2)] == [200, 200]
+        assert [g.adjudicator.call(PROMPT).status for _ in range(3)] == [200, 200, 402]
+
+
+def test_an_unreachable_provider_costs_nothing():
+    def handler(_request):
+        raise httpx.ConnectError("refused")
+
+    with gateway(handler) as g:
+        assert refusal(g.adjudicator.call(PROMPT)) == (502, "could not connect to the provider")
+        usage = g.adjudicator.usage
+        assert (usage.cost_usd, usage.cost_estimated, usage.failed_calls) == (0, False, 1)
+        assert (g.total.spent, g.total.reserved) == (0, 0)
+
+
+def test_an_interrupted_call_is_charged():
+    def handler(_request):
+        raise KeyboardInterrupt
+
+    with gateway(handler) as g:
+        with pytest.raises(KeyboardInterrupt):
+            g.adjudicator.call(PROMPT)
+        assert g.total.spent > 0
+        assert g.total.reserved == 0
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"stream": True}, "streaming is not supported"),
+        ({"max_tokens": 0}, "invalid max_tokens"),
+        ({"max_tokens": "lots"}, "invalid max_tokens"),
+        ({"max_completion_tokens": -1}, "invalid max_completion_tokens"),
+    ],
+)
+def test_calls_whose_cost_cannot_be_bounded_are_refused(change, message):
+    with gateway(lambda _: pytest.fail("the provider was called")) as g:
+        assert refusal(g.adjudicator.call(PROMPT | change)) == (400, message)
+
+
+def test_output_is_always_limited():
+    sent = []
+
+    def handler(request):
+        sent.append(json.loads(request.content))
+        return reply(cost=0.0)
+
+    with gateway(handler) as g:
+        g.adjudicator.call({"messages": []})
+        g.adjudicator.call({"messages": [], "max_completion_tokens": 1})
+    assert sent[0]["max_tokens"] == 16384
+    assert sent[1]["max_completion_tokens"] == 1
+    assert "max_tokens" not in sent[1]
+
+
+@pytest.mark.parametrize("cost", [-1, "free", True])
+def test_an_implausible_reported_cost_falls_back_to_the_price_table(cost):
+    expected = 1.0 if cost is True else 1000 * 4e-6 + 100 * 20e-6
+    with gateway(lambda _: reply(cost=cost)) as g:
+        g.adjudicator.call(PROMPT)
+        assert g.adjudicator.usage.cost_usd == pytest.approx(expected)
+
+
+def test_the_local_server_rejects_what_it_cannot_meter():
+    with gateway(lambda _: httpx.Response(429, headers={"retry-after": "7"})) as g:
+        token = {"Authorization": f"Bearer {g.reviewers['Alpha'].token}"}
+        url = f"{g.url}/chat/completions"
+
+        def post(content):
+            return httpx.post(url, content=content, headers=token, trust_env=False)
+
+        assert [post(c).status_code for c in (b"", b"{", b"[]")] == [413, 400, 400]
+        limited = post(b"{}")
+    assert (limited.status_code, limited.headers["retry-after"]) == (429, "7")
+
+
+def test_prices_are_required_in_full():
+    catalogue = {"data": [{"id": "m", "pricing": {"prompt": "0", "completion": "0"}}]}
+    client = httpx.Client(
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, json=catalogue))
+    )
+    text = (
+        '[[reviewers]]\nname="A"\nmodel="m"\ninput_price=1.0\n[adjudicator]\nmodel="m"\n'
+        "[limits]\nmin_reviewers=1"
+    )
+    with Gateway(parse_config(text), {"OPENROUTER_API_KEY": "k"}, client) as g:
+        # Half a price is no price: the catalogue's is used, and free is a valid price.
+        assert g.prices["openrouter", "m"][:2] == (0.0, 0.0)

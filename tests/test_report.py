@@ -3,10 +3,20 @@ import re
 import pytest
 from pydantic import ValidationError
 
-from wisdom.models import Status
-from wisdom.report import clean, fence, inline_comment, marked_fingerprint, render
+from wisdom.models import Status, Usage
+from wisdom.report import (
+    clean,
+    code_span,
+    fence,
+    inline_comment,
+    is_inline,
+    line,
+    marked_fingerprint,
+    render,
+    run_id,
+)
 
-from .factories import finding, result
+from .factories import finding, result, run
 
 
 def test_untrusted_text_is_neutralised():
@@ -98,3 +108,83 @@ def test_long_reviews_keep_their_footer():
 def test_every_status_is_rendered():
     for status in Status:
         assert render(result(finding(status=status)))
+
+
+def test_numbers_in_the_review_match_the_result():
+    body = render(
+        result(
+            finding("C1", reviewers=["Alpha", "Beta"]),
+            finding("C2", reviewers=["Beta"], status="rejected"),
+            finding("S1", reviewers=["adjudicator"]),
+            reviewers=[
+                run("Alpha"),
+                run("Beta", state="partial", error="1 of 2 | files"),
+            ],
+            total=Usage(cost_usd=1.234, input_tokens=12345, output_tokens=678, cost_estimated=True),
+        )
+    )
+    assert "| Alpha | `lab/alpha` | complete | 0 | 1 | $0.100 | 10s |" in body
+    assert "| Beta | `lab/beta` | partial: 1 of 2 / files | 0 | 1 | $0.100 | 10s |" in body
+    assert "| Adjudicator | `lab/judge` | complete | | 1 missed by all | $0.000 | 0s |" in body
+    assert "about $1.23 of $5.00 · 12,345 tokens in, 678 out · 1.0 min" in body
+    assert f"Commit {'a' * 12} ·" in body
+
+
+def test_a_finding_shows_everything_a_person_needs():
+    f = finding(fix="Guard it", replacement="    return 0")
+    shown = render(result(f))
+    for part in (
+        "**Crashes on an empty list** (`shop/pricing.py:10`)",
+        "len(items) is 0",
+        "**Impact:** Checkout fails",
+        "**Fix:** Guard it",
+        "```\n    return 0\n```",
+        "<sub>Found by Alpha</sub>",
+    ):
+        assert part in shown
+    # Only a comment on the diff can carry a suggestion that GitHub applies.
+    assert "```suggestion" not in shown
+
+
+def test_a_replacement_equal_to_the_code_is_not_suggested():
+    f = finding(replacement="    return total(items) / len(items)")
+    assert "suggestion" not in inline_comment(f, show_reviewers=True)["body"]
+
+
+def test_detail_moves_to_the_diff_or_the_earlier_comment():
+    f = finding()
+    inline = render(result(f), inline={"C1"})
+    assert "- **Crashes on an empty list** (`shop/pricing.py:10`)" in inline
+    assert "Checkout fails" not in inline
+    open_already = render(result(f), already_open={f.fingerprint: "https://old"})
+    assert "Raised before, [see the earlier comment](https://old)." in open_already
+
+
+def test_only_confirmed_findings_on_the_diff_are_inline():
+    assert is_inline(finding())
+    assert not is_inline(finding(status="needs_human"))
+    assert not is_inline(finding(anchor=None))
+    with pytest.raises(ValueError, match="no anchor"):
+        inline_comment(finding(anchor=None), show_reviewers=True)
+
+
+def test_files_left_out_are_counted_and_listed():
+    body = render(result(files_excluded=["a.png", "b`.lock"]), notes=["Read @this"])
+    assert "> 2 changed file(s) were not reviewed, listed below." in body
+    assert "- `a.png`\n- `b.lock`" in body
+    assert "> Read @\u200bthis" in body
+
+
+def test_long_text_is_cut_and_kept_on_one_line():
+    assert clean("abcdef", 4) == "abc…"
+    assert clean("abcd", 4) == "abcd"
+    assert line(" a\n b ") == "a b"
+    assert code_span("a`b\nc") == "`ab c`"
+    assert code_span("`") == "`?`"
+
+
+def test_a_result_is_identified_by_commit_and_start():
+    one = result()
+    assert run_id(one) == run_id(result())
+    assert run_id(one) != run_id(result(head="b" * 40))
+    assert run_id(one) != run_id(result(started_at="2026-01-02T00:00:00+00:00"))

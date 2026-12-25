@@ -1,6 +1,6 @@
 import pytest
 
-from wisdom.repo import Repo, RepoError
+from wisdom.repo import Repo, RepoError, quote_lines
 
 from .conftest import commit, git
 
@@ -119,3 +119,66 @@ def test_repeated_code_anchors_to_the_copy_that_changed(tmp_path):
     found = Repo(tmp_path, base, head).locate("a.py", "return x.value")
     assert found
     assert found.start == 6
+
+
+@pytest.fixture
+def twins(tmp_path):
+    """The same function three times; only a later line changes."""
+    git(tmp_path, "init", "-q", "-b", "main")
+    block = "def same(x):\n    return x.value\n\n"
+    base = commit(tmp_path, {"a.py": block * 3 + "last = 1\nkeep = 1\n"})
+    head = commit(tmp_path, {"a.py": block * 3 + "last = 2\nkeep = 1\n"})
+    return Repo(tmp_path, base, head)
+
+
+@pytest.mark.parametrize(("near", "line"), [(1, 2), (3, 2), (4, 5), (6, 5), (7, 8), (50, 8)])
+def test_repeated_code_is_found_nearest_the_reported_line(twins, near, line):
+    found = twins.locate("a.py", "return x.value", near)
+    assert (found.start, found.end) == (line, line)
+
+
+def test_a_quote_may_have_blank_edges_and_several_lines(twins):
+    found = twins.locate("a.py", "\n\n  def same(x):\n return   x.value\n\n", 5)
+    assert (found.start, found.end, found.whole_lines) == (4, 5, True)
+    assert twins.locate("a.py", "def same(x):\n    return x.other") is None
+
+
+def test_a_quote_must_identify_something(twins):
+    assert quote_lines("}") == []
+    assert quote_lines("ab)") == []
+    assert quote_lines("abc") == ["abc"]
+    # Part of a line counts only when it is long enough to mean something.
+    assert twins.locate("a.py", "return x.val")
+    assert twins.locate("a.py", "return x.va") is None
+    assert twins.locate("a.py", "def same(x\nreturn x.val") is None
+
+
+def test_only_the_changed_lines_themselves_count_as_changed(twins):
+    assert twins.quotes_change("a.py", "last = 2")
+    assert twins.quotes_change("a.py", "last = 1")
+    assert not twins.quotes_change("a.py", "keep = 1")
+    assert not twins.quotes_change("a.py", "return x.value")
+    assert not twins.quotes_change("missing.py", "last = 2")
+
+
+def test_a_hunk_ends_where_it_ends(twins):
+    hunk = twins.files["a.py"].hunks[0]
+    last = hunk.start + hunk.length - 1
+    assert twins.files["a.py"].commentable(last, last)
+    assert not twins.files["a.py"].commentable(last, last + 1)
+
+
+def test_removed_code_touches_only_its_neighbours(repo):
+    diff = repo.files["shop/pricing.py"]  # two lines were removed just before line 6
+    assert diff.touches(5, 5)
+    assert not diff.touches(4, 4)
+
+
+def test_code_beside_an_added_line_is_not_changed(tmp_path):
+    git(tmp_path, "init", "-q", "-b", "main")
+    base = commit(tmp_path, {"a.py": "before = 1\nafter = 1\n"})
+    head = commit(tmp_path, {"a.py": "before = 1\nadded = 1\nafter = 1\n"})
+    repo = Repo(tmp_path, base, head)
+    assert not repo.quotes_change("a.py", "before = 1")
+    assert repo.quotes_change("a.py", "added = 1")
+    assert not repo.quotes_change("a.py", "after = 1")

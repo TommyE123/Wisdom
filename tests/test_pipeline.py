@@ -1,0 +1,184 @@
+import json
+import time
+from types import SimpleNamespace
+
+import httpx
+import pytest
+
+from wisdom.config import parse_config
+from wisdom.engine import Engine
+from wisdom.gateway import Gateway
+from wisdom.models import ReviewerState, Status, Usage, Verdict
+from wisdom.pipeline import gaps, review, reviewable_files, total_usage
+
+from .conftest import CONFIG, KEY
+from .factories import finding, result, run
+from .fake_engine import VERSION, report
+
+PATH = "shop/pricing.py"
+FILES = [{"path": PATH, "will_review": True}, {"path": "logo.png", "will_review": False}]
+BUG = {"path": PATH, "content": "Division by zero", "start_line": 10, "end_line": 10}
+
+
+def judge(request):
+    """An adjudicator that confirms everything and finds nothing new."""
+    system = json.loads(request.content)["messages"][0]["content"]
+    if "Write a short summary" in system:
+        answer = {"summary": "Adds average."}
+    elif "Look for important defects they missed" in system:
+        answer = {"findings": []}
+    else:
+        decision = {
+            "id": "C1", "status": "confirmed", "severity": "high", "title": "Crashes", "problem": "p",
+            "impact": "i", "reason": "r", "path": PATH, "code": "    return total(items) / len(items)",
+        }  # fmt: skip
+        answer = {"decisions": [decision]}
+    call = {"id": "1", "function": {"name": "submit", "arguments": json.dumps(answer)}}
+    usage = {"prompt_tokens": 10, "completion_tokens": 1, "cost": 0.01}
+    body = {"choices": [{"message": {"tool_calls": [call]}}], "usage": usage}
+    return httpx.Response(200, json=body)
+
+
+@pytest.fixture
+def go(repo, pr, fake_engine):
+    def run_review(files=FILES, extra="", **reviews):
+        fake_engine.play(files, **reviews)
+        config = parse_config(CONFIG.format(port=1) + extra)
+        client = httpx.Client(transport=httpx.MockTransport(judge))
+        with Gateway(config, {"FAKE_API_KEY": KEY}, client) as gateway:
+            return review(repo, config, fake_engine.load(), gateway, pr)
+
+    return run_review
+
+
+def test_a_whole_review(go, repo, pr):
+    clean, bug = report(head=repo.head), report(BUG, head=repo.head)
+    outcome = go(alpha=bug, beta=clean, gamma=clean)
+    assert (outcome.complete, outcome.verdict) == (True, Verdict.request_changes)
+    assert [(f.status, f.reviewers) for f in outcome.findings] == [(Status.confirmed, ["Alpha"])]
+    assert [(r.name, r.state, len(r.findings)) for r in outcome.reviewers] == [
+        ("Alpha", ReviewerState.complete, 1),
+        ("Beta", ReviewerState.complete, 0),
+        ("Gamma", ReviewerState.complete, 0),
+    ]
+    first = outcome.reviewers[0]
+    assert (first.provider, first.model, first.attempts) == ("fake", "lab/alpha", 1)
+    assert (first.files_selected, first.files_completed) == (1, 1)
+    assert (outcome.files_reviewed, outcome.files_excluded) == ([PATH], ["logo.png"])
+    assert (outcome.pr, outcome.merge_base, outcome.engine_version) == (pr, repo.base, VERSION)
+    assert (outcome.total.calls, outcome.total.input_tokens) == (3, 30)
+    assert outcome.total.cost_usd == pytest.approx(0.03)
+    assert outcome.budget_usd == 5
+    assert outcome.summary == "Adds average."
+
+
+def test_reviewers_are_told_the_description_is_untrusted(go, repo, fake_engine):
+    clean = report(head=repo.head)
+    go(alpha=clean, beta=clean, gamma=clean)
+    told = [c["background"] for c in fake_engine.calls]
+    assert len(told) == 3
+    assert all("untrusted" in t and "Title: Add average\n\nSimplify" in t for t in told)
+
+
+def test_the_description_can_be_left_out(go, repo, fake_engine):
+    clean = report(head=repo.head)
+    go(alpha=clean, beta=clean, gamma=clean, extra="[review]\ninclude_pr_description = false\n")
+    assert not any("background" in c for c in fake_engine.calls)
+
+
+def test_one_reviewer_failing_leaves_the_others(go, repo):
+    clean = report(head=repo.head)
+    outcome = go(alpha={"exit": 1}, beta=clean, gamma=clean)
+    assert [r.state for r in outcome.reviewers].count(ReviewerState.complete) == 2
+    assert (outcome.complete, outcome.verdict) == (True, Verdict.approve)
+
+
+def test_too_few_reviewers_never_approves(go, repo):
+    outcome = go(alpha={"exit": 1}, beta={"exit": 1}, gamma=report(head=repo.head))
+    assert not outcome.complete
+    assert outcome.incomplete_reasons == ["only 1 of 3 reviewers finished (2 required)"]
+    assert outcome.verdict is Verdict.comment
+
+
+def test_a_failed_reviewer_is_tried_again(monkeypatch, repo, pr, fake_engine):
+    waits = []
+    clock = SimpleNamespace(sleep=waits.append, monotonic=time.monotonic)
+    monkeypatch.setattr("wisdom.panel.time", clock)
+    clean = report(head=repo.head)
+    fake_engine.play(FILES, alpha={"exit": 1}, beta=clean, gamma=clean)
+    config = parse_config(CONFIG.format(port=1).replace("attempts = 1", "attempts = 3"))
+    client = httpx.Client(transport=httpx.MockTransport(judge))
+    with Gateway(config, {"FAKE_API_KEY": KEY}, client) as gateway:
+        outcome = review(repo, config, fake_engine.load(), gateway, pr)
+    assert [r.attempts for r in outcome.reviewers] == [3, 1, 1]
+    assert waits == [5, 10]
+
+
+def test_a_reviewer_that_crashes_or_runs_out_of_money_says_so(monkeypatch, go, repo):
+    real = Engine.review
+
+    def play(self, *args):
+        *_, reviewer, lane, _ = args
+        if reviewer.name == "Alpha":
+            raise KeyError("secret detail")
+        lane.usage.refused_calls = 1
+        return real(self, *args)
+
+    monkeypatch.setattr(Engine, "review", play)
+    alpha, beta, gamma = go(beta={"exit": 1}, gamma=report(head=repo.head)).reviewers
+    assert (alpha.state, alpha.error) == (ReviewerState.failed, "internal error: KeyError")
+    assert beta.error.startswith("reached its spending or call limit; ")
+    assert beta.usage.refused_calls == 1
+    # Reaching the limit does not matter to a reviewer that finished anyway.
+    assert (gamma.state, gamma.error) == (ReviewerState.complete, "")
+
+
+def test_nothing_reviewable_is_not_a_clean_result(go):
+    outcome = go(files=FILES[1:])
+    assert (outcome.reviewers, outcome.findings, outcome.total.calls) == ([], [], 0)
+    assert outcome.incomplete_reasons == ["nothing was reviewed"]
+    assert outcome.verdict is Verdict.comment
+
+
+def test_a_file_too_large_to_review_blocks_approval(go, repo):
+    clean = report(head=repo.head)
+    big = {"path": "big.py", "will_review": False, "exclude_reason": "too_large"}
+    outcome = go(files=[*FILES, big], alpha=clean, beta=clean, gamma=clean)
+    assert outcome.incomplete_reasons == ["1 changed file(s) too large to review"]
+    assert outcome.verdict is Verdict.comment
+
+
+def test_preview_without_files(fake_engine, repo, config):
+    fake_engine.play_preview(text='{"files": null}')
+    assert reviewable_files(fake_engine.load(), repo, config) == ([], [], [])
+
+
+def test_every_gap_is_reported(config):
+    record = result().adjudication
+    assert gaps([run("Alpha"), run("Beta")], record, config) == []
+    unfinished = record.model_copy(update={"verified": False, "swept": False, "error": "timed out"})
+    assert gaps([run("Alpha"), run("Beta", state="partial")], unfinished, config) == [
+        "only 1 of 2 reviewers finished (2 required)",
+        "not every finding could be adjudicated",
+        "the search for missed defects did not finish",
+        "adjudication stopped: timed out",
+    ]
+    # Only the summary failed: the review itself is complete.
+    late = record.model_copy(update={"error": "timed out"})
+    assert gaps([run("Alpha"), run("Beta")], late, config) == []
+
+
+def test_one_reviewer_listed_twice_counts_once(config):
+    twice = [run("Alpha"), run("Alpha")]
+    assert "only 1 of 2" in gaps(twice, result(finding()).adjudication, config)[0]
+
+
+def test_usage_adds_up():
+    one = Usage(
+        calls=1, failed_calls=2, refused_calls=3, input_tokens=4, output_tokens=5, cost_usd=6
+    )
+    both = total_usage([one, one.model_copy(update={"cost_estimated": True}), one])
+    assert both == Usage(
+        calls=3, failed_calls=6, refused_calls=9, input_tokens=12, output_tokens=15, cost_usd=18,
+        cost_estimated=True,
+    )  # fmt: skip

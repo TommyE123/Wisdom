@@ -1,4 +1,5 @@
 import json
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -20,6 +21,7 @@ class FakeGitHub:
         self.comments = state.get("comments", [])
         self.permission = state.get("permission", "read")
         self.reject = state.get("reject", 0)
+        self.body = state.get("body")
         self.writes = []
 
     def __call__(self, request):
@@ -37,7 +39,7 @@ class FakeGitHub:
             pull = {
                 "state": "open",
                 "title": "T",
-                "body": None,
+                "body": self.body,
                 "head": {"sha": self.head, "repo": head_repo},
                 "base": {"sha": "b" * 40, "repo": repo},
             }
@@ -72,7 +74,9 @@ def test_one_review_with_inline_comments():
     [(method, path, body)] = fake.writes
     assert (method, path) == ("POST", "pulls/7/reviews")
     assert (body["event"], body["commit_id"]) == ("REQUEST_CHANGES", HEAD)
-    assert len(body["comments"]) == 1
+    [comment] = body["comments"]
+    assert "Crashes on an empty list" in comment["body"]
+    assert "Alpha" in comment["body"]
     assert "Elsewhere" in body["body"]
 
 
@@ -229,3 +233,115 @@ def test_repository_and_user_names_are_checked():
     with pytest.raises(GitHubError):
         GitHub("../evil", "t")
     assert not FakeGitHub(permission="admin").github.can_write("a/../b")
+
+
+def test_resolve_pins_the_commits_and_keeps_the_text():
+    pr, _ = resolve(FakeGitHub().github, 7, "pull_request", "someone")
+    assert pr
+    assert (pr.repo, pr.number, pr.title, pr.body) == ("acme/shop", 7, "T", "")
+    assert (pr.base_sha, pr.head_sha) == ("b" * 40, HEAD)
+    described, _ = resolve(FakeGitHub(body="Why").github, 7, "pull_request", "someone")
+    assert described
+    assert described.body == "Why"
+
+
+def test_write_access_is_never_assumed():
+    def client(handler):
+        return httpx.Client(transport=httpx.MockTransport(handler))
+
+    refused = client(lambda _: httpx.Response(403, json={"message": "no"}))
+    assert not GitHub("acme/shop", "t", client=refused).can_write("someone")
+    for permission, allowed in [("admin", True), ("write", True), ("read", False), (None, False)]:
+        fake = FakeGitHub(permission=permission)
+        assert fake.github.can_write("Someone-1") is allowed
+
+
+def test_two_findings_on_the_same_code_become_one_comment():
+    twins = [finding("C1", fingerprint="1" * 16), finding("C2", fingerprint="1" * 16)]
+    fake = FakeGitHub()
+    publish(fake.github, result(*twins), Config())
+    body = fake.writes[0][2]
+    assert len(body["comments"]) == 1
+    # The one without its own comment is explained in the body instead of being dropped.
+    assert body["body"].count("**Impact:** Checkout fails") == 1
+
+
+def test_reviewers_stay_hidden_when_asked():
+    fake = FakeGitHub()
+    policy = Publish(show_reviewers=False)
+    assert publish(fake.github, result(finding()), Config(publish=policy)) == "https://github.com/r"
+    assert "Alpha" not in json.dumps(fake.writes)
+
+
+def test_every_old_request_for_changes_is_dismissed_even_if_one_fails():
+    old = [mine("COMMENTED"), mine("CHANGES_REQUESTED", id=8), mine("CHANGES_REQUESTED", id=9)]
+    fake = FakeGitHub(reviews=old)
+
+    def flaky(request):
+        if request.url.path.endswith("/8/dismissals"):
+            fake.writes.append(("PUT", "failed", {}))
+            return httpx.Response(403, json={})
+        return fake(request)
+
+    client = httpx.Client(transport=httpx.MockTransport(flaky))
+    publish(GitHub("acme/shop", "t", client=client), result(), Config())
+    [_, failed, (method, path, body)] = fake.writes
+    assert failed[1] == "failed"
+    assert (method, path) == ("PUT", "pulls/7/reviews/9/dismissals")
+    assert body == {
+        "message": f"Superseded: Wisdom no longer finds a blocking problem at {HEAD[:12]}."
+    }
+
+
+def test_a_refused_approval_becomes_a_comment():
+    fake = FakeGitHub(reject=1)
+    publish(fake.github, result(), Config(publish=Publish(approve=True)))
+    assert [w[2]["event"] for w in fake.writes] == ["APPROVE", "COMMENT"]
+
+
+def test_configuration_comes_from_the_given_commit():
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, text="[limits]\nmax_usd = 1.5")
+
+    github = GitHub("acme/shop", "t", client=httpx.Client(transport=httpx.MockTransport(handler)))
+    assert github.config_at("b" * 40).limits.max_usd == 1.5
+    assert seen[0].url.path == "/repos/acme/shop/contents/.github/wisdom.toml"
+    assert seen[0].url.params["ref"] == "b" * 40
+    assert seen[0].headers["accept"] == "application/vnd.github.raw+json"
+    assert seen[0].headers["authorization"] == "Bearer t"
+
+
+def test_only_a_missing_configuration_means_defaults(monkeypatch):
+    monkeypatch.setattr("wisdom.github.time", SimpleNamespace(sleep=lambda _: None))
+    assert FakeGitHub().github.config_at("b" * 40) == Config()
+    down = httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(500, json={})))
+    with pytest.raises(GitHubError, match="HTTP 500"):
+        GitHub("acme/shop", "t", client=down).config_at("b" * 40)
+
+
+def test_reads_are_retried_only_when_that_can_help(monkeypatch):
+    waits, replies = [], []
+    monkeypatch.setattr("wisdom.github.time", SimpleNamespace(sleep=waits.append))
+
+    def handler(_request):
+        answer = replies.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return httpx.Response(answer, json={"message": "why"})
+
+    github = GitHub("acme/shop", "t", client=httpx.Client(transport=httpx.MockTransport(handler)))
+    replies[:] = [httpx.ReadTimeout("slow"), 429, 200]
+    assert github.request("GET", "x").status_code == 200
+    assert waits == [2, 4]
+    replies[:] = [404, 200]
+    with pytest.raises(GitHubError, match="GET x: HTTP 404 why") as error:
+        github.request("GET", "x")
+    assert (error.value.status, replies) == (404, [200])
+
+
+def test_every_page_is_read():
+    fake = FakeGitHub(reviews=[{"id": i} for i in range(250)])
+    assert [r["id"] for r in fake.github.pages("pulls/7/reviews")] == list(range(250))
