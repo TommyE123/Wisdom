@@ -11,7 +11,7 @@ from urllib.parse import quote
 
 import httpx
 
-from .config import DEFAULT_PATH, Config, ConfigError, parse_config
+from .config import DEFAULT_PATH, Config, ConfigError, Publish, parse_config
 from .models import PullRequest, ReviewResult, Verdict
 from .pipeline import decide, gaps
 from .report import (
@@ -229,6 +229,25 @@ def _open_comments(github: GitHub, number: int) -> dict[str, str]:
     }
 
 
+def _event(
+    github: GitHub, result: ReviewResult, policy: Publish, trusted_base: bool
+) -> tuple[Verdict, list[str], bool]:
+    """What to post, what to say about it, and whether the result still speaks for the pull request."""
+    pull = github.pull(result.pr.number)
+    if pull["head"]["sha"] != result.pr.head_sha:
+        moved = f"The branch has moved on; this review covers {result.pr.head_sha[:12]}."
+        return Verdict.comment, [moved], False
+    base = pull["base"]  # it can be changed while the review runs
+    trusted_base = trusted_base and base["ref"] == base["repo"]["default_branch"]
+    allowed = {Verdict.approve: policy.approve, Verdict.request_changes: policy.request_changes}
+    if not allowed.get(result.verdict, True):
+        return Verdict.comment, [], trusted_base
+    if result.verdict is Verdict.approve and not trusted_base:
+        note = "Wisdom approves only pull requests into the default branch."
+        return Verdict.comment, [note], False
+    return result.verdict, [], trusted_base
+
+
 def publish(
     github: GitHub, result: ReviewResult, config: Config, *, trusted_base: bool = False
 ) -> str:
@@ -261,19 +280,7 @@ def publish(
             "incomplete_reasons": result.incomplete_reasons or missing,
         }
     )
-    event, notes = verdict, []
-    current = github.pull(number)
-    base = current["base"]  # it can be changed while the review runs
-    trusted_base = trusted_base and base["ref"] == base["repo"]["default_branch"]
-    stale = current["head"]["sha"] != result.pr.head_sha
-    if stale:
-        notes.append(f"The branch has moved on; this review covers {result.pr.head_sha[:12]}.")
-    allowed = {Verdict.approve: policy.approve, Verdict.request_changes: policy.request_changes}
-    if stale or not allowed.get(verdict, True):
-        event = Verdict.comment
-    elif verdict is Verdict.approve and not trusted_base:
-        event = Verdict.comment
-        notes.append("Wisdom approves only pull requests into the default branch.")
+    event, notes, current = _event(github, result, policy, trusted_base)
 
     open_comments = _open_comments(github, number)
     seen = set(open_comments)
@@ -315,7 +322,7 @@ def publish(
             log.warning("GitHub rejected the review (%s); posting a simpler one", exc)
             attempt = simpler.pop(0)
 
-    if complete and not stale and trusted_base and verdict is not Verdict.request_changes:
+    if complete and current and verdict is not Verdict.request_changes:
         _supersede(github, number, own, result.pr.head_sha)
     return str(review["html_url"])
 
