@@ -192,7 +192,7 @@ class Repo:
             hunks.append(Hunk(start, length, "\n".join(body)))
         return FileDiff(new, old, status, hunks, frozenset(added), tuple(removed))
 
-    @lru_cache(maxsize=512)  # noqa: B019 - one Repo per process
+    @lru_cache(maxsize=512)  # noqa: B019 - few and short-lived Repos per process
     def read(self, path: str, ref: str = "head") -> str | None:
         """File content at head or at the merge base; None if missing or binary."""
         sha = self.head if ref == "head" else self.merge_base

@@ -1,0 +1,19 @@
+# frozen_string_literal: true
+
+require_relative 'refunds'
+
+# POST /payments/:id/refunds, open to every shop that uses the API.
+class RefundsEndpoint
+  def initialize(payments, refunds)
+    @payments = payments
+    @refunds = refunds
+  end
+
+  def call(shop, params)
+    payment = @payments.find(shop.id, params.fetch('payment_id'))
+    @refunds.create(payment, Integer(params.fetch('amount_pence')), params['reason'])
+    [201, 'refunded']
+  rescue Refunds::Invalid, ArgumentError, KeyError => e
+    [422, e.message]
+  end
+end

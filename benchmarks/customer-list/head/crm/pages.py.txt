@@ -1,0 +1,11 @@
+"""HTML pages."""
+
+from html import escape
+
+from crm.customers import list_customers
+
+
+def customers_page(request, db) -> str:
+    rows = list_customers(db, request.session.team_id, request.query.get("sort", "name"))
+    items = "".join(f"<li>{escape(name)}, {escape(city)}</li>" for _, name, city, _ in rows)
+    return f"<ul>{items}</ul>"

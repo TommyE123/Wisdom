@@ -1,0 +1,21 @@
+import { createServer } from "node:http";
+import { HttpProfileApi } from "./api";
+import { ProfileCache } from "./profiles";
+
+// One cache for the life of the process. Profiles are forgotten when the user edits them.
+const profiles = new ProfileCache(new HttpProfileApi("https://profiles.internal.example"));
+
+export const server = createServer(async (request, response) => {
+  const userId = new URL(request.url ?? "/", "http://localhost").searchParams.get("user") ?? "";
+  if (request.method === "DELETE") {
+    profiles.forget(userId);
+    response.writeHead(204).end();
+    return;
+  }
+  try {
+    const profile = await profiles.get(userId);
+    response.writeHead(200, { "content-type": "text/plain" }).end(profile.displayName);
+  } catch {
+    response.writeHead(502).end("profile unavailable, try again");
+  }
+});

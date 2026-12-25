@@ -8,11 +8,13 @@ import logging
 import os
 import subprocess
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 
 from pydantic import ValidationError
 
 from . import __version__
+from .bench import load_cases, markdown, run_cases
 from .config import DEFAULT_PATH, Config, ConfigError, load_config
 from .engine import Engine, EngineError
 from .gateway import Gateway
@@ -177,6 +179,31 @@ def cmd_stats(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_bench(args: argparse.Namespace) -> int:
+    """Score the models on planted bugs. Says what it could cost, and stops there without --yes."""
+    config = load_config(args.config or Path(DEFAULT_PATH), required=bool(args.config))
+    cases = load_cases(args.cases, args.case)
+    engine = Engine.load(args.engine)
+    each = config.limits.max_usd
+    if not args.max_usd >= each:
+        raise ConfigError(f"--max-usd must cover at least one review, capped at ${each:.2f}")
+    out = args.out or Path(f"wisdom-out/bench-{datetime.now(UTC):%Y%m%d-%H%M%S}")
+    if out.exists():
+        raise ConfigError(f"{out} already exists")
+    most = min(args.max_usd, each * len(cases))
+    print(f"wisdom: {len(cases)} review(s) by {len(config.panel)} reviewers and the adjudicator")
+    print(f"wisdom: this can cost up to ${most:.2f}, at most ${each:.2f} for each review")
+    if most < each * len(cases):
+        print("wisdom: a review starts only if its whole cap still fits, so some may not run")
+    if not args.yes:
+        print("wisdom: nothing was run; add --yes to spend that")
+        return 0
+    report = run_cases(cases, config, engine, most, out)
+    print(markdown(report))
+    log.info("written to %s", out)
+    return 3 if report.not_run or any(c.incomplete_reasons for c in report.cases) else 0
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="wisdom", description="Many minds. One considered verdict."
@@ -239,6 +266,16 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--dir", type=Path, default=Path("history"))
     p.add_argument("--json", action="store_true")
     p.set_defaults(run=cmd_stats)
+
+    p = commands.add_parser("bench", help="score the models on planted bugs; needs --yes to spend")
+    p.add_argument("--cases", type=Path, default=Path("benchmarks"), help="directory of cases")
+    p.add_argument("--case", action="append", default=[], help="run only this case; repeatable")
+    p.add_argument("--config", type=Path, help=f"default: {DEFAULT_PATH} here, or the defaults")
+    p.add_argument("--engine", type=Path, default=Path(engine))
+    p.add_argument("--max-usd", type=float, default=20.0, help="cap on the whole run (default: 20)")
+    p.add_argument("--yes", action="store_true", help="really call the models and spend money")
+    p.add_argument("--out", type=Path, help="a new directory; default: wisdom-out/bench-<time>")
+    p.set_defaults(run=cmd_bench)
     return parser
 
 

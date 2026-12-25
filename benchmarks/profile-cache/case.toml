@@ -1,0 +1,9 @@
+title = "Share profile requests that are already running"
+body = """
+A page asks for the same profile several times while it loads. Caching the request itself means only one \
+call goes to the profile service."""
+
+[[bugs]]
+description = "A rejected request stays cached, so one failure breaks that user until a restart"
+severity = "high"
+places = [{ path = "src/profiles.ts", start = 9, end = 17 }]

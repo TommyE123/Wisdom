@@ -1,0 +1,31 @@
+"""Files that customers attach to their tickets."""
+
+from pathlib import Path
+
+from helpdesk.errors import NotFound
+
+
+class AttachmentStore:
+    """Keeps each customer's files in a folder named after their workspace."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root.resolve()
+
+    def save(self, workspace: str, name: str, content: bytes) -> None:
+        path = self._resolve(workspace, name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+
+    def load(self, workspace: str, name: str) -> bytes:
+        path = self._resolve(workspace, name)
+        if not path.is_file():
+            raise NotFound("attachment")
+        return path.read_bytes()
+
+    def _resolve(self, workspace: str, name: str) -> Path:
+        """Names may contain folders, but must stay inside the workspace."""
+        folder = self.root / workspace
+        path = (folder / name).resolve()
+        if not str(path).startswith(str(folder)):
+            raise NotFound("attachment")
+        return path

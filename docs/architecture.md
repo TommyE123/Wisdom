@@ -50,6 +50,7 @@
 | `report.py`     | Renders the review; neutralises untrusted text                  |
 | `github.py`     | GitHub API access and publishing                                |
 | `history.py`    | Performance statistics from recorded results                    |
+| `bench.py`      | Scores models on planted bugs; see [benchmark.md](benchmark.md) |
 
 ## Decisions and why
 
@@ -104,7 +105,8 @@ no provider key and no PR source, and treats `result.json` as untrusted input.
   available on GitHub Enterprise Server.
 - Providers speak the OpenAI chat-completions protocol. All six panel vendors do, directly or via
   OpenRouter.
-- The default models are starting points, not measured winners.
+- The default models are starting points, not measured winners. `wisdom bench` can measure
+  them, but no real scores exist yet.
 
 ## GitHub App (later, optional)
 
