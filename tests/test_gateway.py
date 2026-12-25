@@ -200,3 +200,33 @@ def test_a_trickled_reply_is_cut_off_and_charged():
         assert time.monotonic() - started < 2
         assert answer.status == 504
         assert g.adjudicator.recorded().cost_estimated
+
+
+@pytest.mark.parametrize(
+    ("answer", "status"),
+    [
+        (httpx.Response(529, json={}), 529),
+        (httpx.Response(200, content=b'{"usage": {"prompt_tokens": Infinity}}'), 200),
+    ],
+)
+def test_odd_replies_release_their_reservation(answer, status):
+    with gateway(lambda _: answer) as g:
+        assert g.adjudicator.call({"messages": [], "max_tokens": 10}).status == status
+        assert g.total.reserved == 0
+
+
+def test_overlapping_calls_leave_an_exact_cost():
+    barrier = threading.Barrier(3)
+
+    def handler(_request):
+        barrier.wait(5)
+        return reply(cost=0.001)
+
+    with gateway(handler) as g:
+        payloads = [{"messages": [], "max_tokens": n} for n in (11, 23, 37)]
+        threads = [threading.Thread(target=g.adjudicator.call, args=(p,)) for p in payloads]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        assert not g.adjudicator.recorded().cost_estimated

@@ -388,6 +388,11 @@ def verify_quote(repo: Repo, decision: Decision, near: int) -> tuple[Anchor | No
     )
 
 
+def _near(decision: Decision, candidate: Candidate) -> int:
+    """The candidate's line, which means nothing in any other file."""
+    return candidate.start_line if decision.path == candidate.path else 0
+
+
 class Adjudicator:
     """Runs verification, the sweep and composition for one pull request."""
 
@@ -512,7 +517,7 @@ class Adjudicator:
         found = next((text for text, wrong in problems.items() if wrong), "")
         if found or not confirmed:
             return found
-        return verify_quote(self.repo, d, candidate.start_line)[1]
+        return verify_quote(self.repo, d, _near(d, candidate))[1]
 
     def _duplicate_problem(self, d: Decision, by_id: dict[str, Decision]) -> str:
         target = by_id.get(d.duplicate_of or "")
@@ -527,7 +532,7 @@ class Adjudicator:
         status, reason = d.status, d.reason.strip()
         anchor, issue = None, ""
         if status in (Status.confirmed, Status.needs_human):
-            anchor, issue = verify_quote(self.repo, d, candidate.start_line)
+            anchor, issue = verify_quote(self.repo, d, _near(d, candidate))
         if status is Status.confirmed and issue:
             status = Status.needs_human
             reason = (
@@ -537,7 +542,7 @@ class Adjudicator:
             d, candidate, {}
         ):
             return _unverified(candidate)
-        whole = anchor and self.repo.locate(d.path, d.code, candidate.start_line)
+        whole = anchor and self.repo.locate(d.path, d.code, _near(d, candidate))
         return Finding(
             id=candidate.id,
             status=status,

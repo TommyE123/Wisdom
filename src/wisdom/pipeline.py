@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import time
 from datetime import UTC, datetime
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
 from . import __version__
@@ -32,6 +33,33 @@ if TYPE_CHECKING:
     from .repo import Repo
 
 log = logging.getLogger("wisdom")
+# Files that are binary by nature. Any other file the engine calls binary may be source with a NUL byte.
+ASSETS = frozenset(
+    [
+        ".avif",
+        ".bmp",
+        ".eot",
+        ".gif",
+        ".gz",
+        ".ico",
+        ".jpeg",
+        ".jpg",
+        ".mo",
+        ".mp3",
+        ".mp4",
+        ".otf",
+        ".pdf",
+        ".png",
+        ".tiff",
+        ".ttf",
+        ".wav",
+        ".webm",
+        ".webp",
+        ".woff",
+        ".woff2",
+        ".zip",
+    ]
+)
 
 
 def decide(findings: Iterable[Finding], complete: bool, policy: Publish) -> Verdict:
@@ -65,12 +93,20 @@ def gaps(runs: list[ReviewerRun], adjudication: Adjudication, config: Config) ->
 def reviewable_files(
     engine: Engine, repo: Repo, config: Config
 ) -> tuple[list[str], list[str], list[str]]:
-    """What the engine will review, what it leaves out, and which of those are only too large."""
+    """What the engine will review, what it leaves out, and which of those could hide code."""
     entries = engine.preview(repo, config).get("files") or []
     reviewed = [str(e["path"]) for e in entries if e.get("will_review")]
     excluded = [str(e["path"]) for e in entries if not e.get("will_review")]
-    too_large = [str(e["path"]) for e in entries if e.get("exclude_reason") == "too_large"]
-    return reviewed, excluded, too_large
+    hidden = [
+        str(e["path"])
+        for e in entries
+        if e.get("exclude_reason") == "too_large"
+        or (
+            e.get("exclude_reason") == "binary"
+            and PurePosixPath(str(e["path"])).suffix.lower() not in ASSETS
+        )
+    ]
+    return reviewed, excluded, hidden
 
 
 def total_usage(parts: Iterable[Usage]) -> Usage:
@@ -95,10 +131,10 @@ def review(
 ) -> ReviewResult:
     """Run every stage and return the result. Nothing is published here."""
     started, clock = datetime.now(UTC), time.monotonic()
-    reviewed, excluded, too_large = reviewable_files(engine, repo, config)
+    reviewed, excluded, hidden = reviewable_files(engine, repo, config)
     log.info("%d file(s) to review, %d excluded by the engine", len(reviewed), len(excluded))
-    # Otherwise padding a file would be enough to hide it.
-    reasons = [f"{len(too_large)} changed file(s) too large to review"] if too_large else []
+    # Otherwise padding a file, or adding a NUL byte, would be enough to hide it.
+    reasons = [f"{len(hidden)} changed file(s) too large or unreadable"] if hidden else []
     if reviewed:
         runs = run_panel(repo, config, engine, gateway, pr)
         candidates = cluster([f for run in runs for f in run.findings], repo)

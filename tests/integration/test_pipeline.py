@@ -166,15 +166,17 @@ def test_head_rules_do_not_apply(repo, config, engine):
     assert PATH in reviewed
 
 
-def test_a_file_padded_past_the_size_limit_blocks_approval(tmp_path, config, pr, engine):
+def test_files_the_engine_cannot_read_block_approval(tmp_path, pr, engine):
     path = tmp_path / "padded"
     path.mkdir()
     git(path, "init", "-q", "-b", "main")
-    base = commit(path, {"a.py": "x = 1\n", "big.py": "y = 1\n"})
-    head = commit(path, {"a.py": "x = 2\n", "big.py": "y = 'pad pad pad pad pad'\n" * 30_000})
+    base = commit(path, {"a.py": "x = 1\n", "big.py": "y = 1\n", "nul.js": "f()\n"})
+    big = "y = 'pad pad pad pad pad'\n" * 30_000
+    changed = {"a.py": "x = 2\n", "big.py": big, "nul.js": "// \0\nevil()\n", "a.png": "\0"}
+    head = commit(path, changed)
     repo = Repo(path, base, head)
     pr = pr.model_copy(update={"base_sha": base, "head_sha": head})
     result, _ = run(repo, pr, engine, {"lab/alpha": [], "lab/beta": [], "lab/gamma": []})
-    assert "big.py" in result.files_excluded
-    assert result.incomplete_reasons == ["1 changed file(s) too large to review"]
+    assert sorted(result.files_excluded) == ["a.png", "big.py", "nul.js"]
+    assert result.incomplete_reasons == ["2 changed file(s) too large or unreadable"]
     assert result.verdict is Verdict.comment
