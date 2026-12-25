@@ -116,8 +116,8 @@ GitHub App. You don't need another account, and nothing has to be hosted.
    **Active**.
 3. Under **Repository permissions**, set **Pull requests** to **Read and write**. It needs nothing
    else. Keep **Only on this account**, and create it.
-4. On the app's page, note the **Client ID**, upload a picture under **Display information**, and
-   generate a **private key**. A `.pem` file downloads.
+4. On the app's page, note the **Client ID** and generate a **private key**. A `.pem` file downloads.
+   Under **Display information**, upload a picture. [This owl](images/app-icon.png) is ready to use.
 5. Choose **Install App** and pick the repositories Wisdom reviews.
 6. In the repository or organisation, under **Settings > Secrets and variables > Actions**, add:
 

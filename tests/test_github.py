@@ -351,11 +351,12 @@ def test_repository_and_user_names_are_checked():
 
 
 def test_resolve_pins_the_commits_and_keeps_the_text():
-    pr, _ = resolve(FakeGitHub().github, 7, "pull_request", "someone")
+    trigger = Trigger("pull_request", "someone")
+    pr, _ = resolve(FakeGitHub().github, 7, trigger)
     assert pr
     assert (pr.repo, pr.number, pr.title, pr.body) == ("acme/shop", 7, "T", "")
     assert (pr.base_sha, pr.head_sha) == ("b" * 40, HEAD)
-    described, _ = resolve(FakeGitHub(body="Why").github, 7, "pull_request", "someone")
+    described, _ = resolve(FakeGitHub(body="Why").github, 7, trigger)
     assert described
     assert described.body == "Why"
 
