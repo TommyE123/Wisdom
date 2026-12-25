@@ -58,7 +58,7 @@ def test_review_writes_the_result_and_prints_it(wisdom, local, tmp_path, capsys,
     written = ReviewResult.model_validate_json(out.read_text())
     assert (written.pr.base_sha, written.pr.head_sha) == checkout[1:]
     assert (written.pr.repo, written.pr.number) == ("local", 0)
-    assert "## Wisdom: Request changes" in capsys.readouterr().out
+    assert "## 🦉 Wisdom: 🛑 Request changes" in capsys.readouterr().out
     assert "FAKE_API_KEY" not in cli.os.environ
 
 
@@ -66,7 +66,7 @@ def test_the_summary_goes_to_the_workflow_page(wisdom, local, tmp_path, capsys, 
     page = tmp_path / "summary.md"
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(page))
     assert wisdom("review", *local, "--out", tmp_path / "r.json") == 0
-    assert "## Wisdom: Request changes" in page.read_text()
+    assert "## 🦉 Wisdom: 🛑 Request changes" in page.read_text()
     assert capsys.readouterr().out == ""
 
 

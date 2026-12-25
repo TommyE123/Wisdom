@@ -18,9 +18,15 @@ REVIEW_MARK = "<!-- wisdom:review:"
 _FINDING_MARK = re.compile(r"<!-- wisdom:finding:([0-9a-f]{16}) -->")
 
 HEADLINE = {
-    Verdict.approve: "Approve",
-    Verdict.comment: "Comment",
-    Verdict.request_changes: "Request changes",
+    Verdict.approve: "✅ Approve",
+    Verdict.comment: "💬 Comment",
+    Verdict.request_changes: "🛑 Request changes",
+}
+SEVERITY = {
+    Severity.critical: "🔴 Critical",
+    Severity.high: "🟠 High",
+    Severity.medium: "🟡 Medium",
+    Severity.low: "🔵 Low",
 }
 
 
@@ -113,7 +119,7 @@ def inline_comment(finding: Finding, show_reviewers: bool) -> dict[str, Any]:
     if finding.anchor is None:
         raise ValueError("finding has no anchor")
     a = finding.anchor
-    title = f"**{finding.severity.value.capitalize()}: {line(finding.title)}**"
+    title = f"**{SEVERITY[finding.severity]}: {line(finding.title)}**"
     comment: dict[str, Any] = {
         "path": a.path,
         "line": a.end_line,
@@ -179,7 +185,7 @@ def _confirmed(
             f for f in result.findings if f.status is Status.confirmed and f.severity is severity
         ]
         if group:
-            parts.append(f"### {severity.value.capitalize()}")
+            parts.append(f"### {SEVERITY[severity]}")
         for f in group:
             head = f"**{line(f.title)}** ({_where(f)})"
             if f.id in inline:
@@ -197,7 +203,7 @@ def _unsettled(result: ReviewResult, show_reviewers: bool) -> list[str]:
     parts = []
     human = [f for f in result.findings if f.status is Status.needs_human]
     if human:
-        parts.append("### Needs human judgement")
+        parts.append("### 🤔 Needs human judgement")
         parts += [
             f"**{line(f.title)}** ({_where(f)}, {f.severity.value})\n\n"
             f"{_detail(f, show_reviewers, suggest=False)}"
@@ -215,7 +221,7 @@ def _unsettled(result: ReviewResult, show_reviewers: bool) -> list[str]:
 def _footer(result: ReviewResult, show_reviewers: bool) -> str:
     parts = []
     if show_reviewers and result.reviewers:
-        parts.append(_details("Reviewers and cost", _reviewer_table(result)))
+        parts.append(_details("📊 Reviewers and cost", _reviewer_table(result)))
     if result.files_excluded:
         listed = "\n".join(f"- {code_span(p)}" for p in result.files_excluded[:100])
         parts.append(_details(f"{len(result.files_excluded)} changed file(s) not reviewed", listed))
@@ -240,11 +246,11 @@ def render(
     notes: list[str] | None = None,
 ) -> str:
     """The review body."""
-    parts = [f"## Wisdom: {HEADLINE[result.verdict]}", _counts(result)]
+    parts = [f"## 🦉 Wisdom: {HEADLINE[result.verdict]}", _counts(result)]
     if not result.complete:
         reasons = "; ".join(line(r, 300) for r in result.incomplete_reasons)
         parts.append(
-            f"> **This review is incomplete:** {reasons}. Do not read it as a clean result."
+            f"> ⚠️ **This review is incomplete:** {reasons}. Do not read it as a clean result."
         )
     parts += [f"> {line(n, 400)}" for n in notes or []]
     if result.files_excluded:

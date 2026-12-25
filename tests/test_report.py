@@ -79,7 +79,9 @@ def test_body_groups_by_severity_and_separates_uncertain_findings():
             finding("C4", status="rejected", title="Wrong thing"),
         ),
     )
-    assert body.index("### Critical") < body.index("### Low") < body.index("### Needs human")
+    assert (
+        body.index("### 🔴 Critical") < body.index("### 🔵 Low") < body.index("### 🤔 Needs human")
+    )
     assert "2 confirmed · 1 for human judgement · 1 rejected" in body
     assert "Ask the owner" in body
     assert "Wrong thing" not in body
