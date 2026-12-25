@@ -10,4 +10,5 @@ dist/
 .env.*
 megalinter-reports/
 .coverage
+/mutants/
 coverage.xml
