@@ -1,12 +1,13 @@
 # Docker
 
 The image contains Wisdom, git and the pinned OpenCodeReview engine, and runs as an ordinary user. It
-is for local reviews. The GitHub workflow doesn't need it, and no image is published yet, so build it
-yourself:
+is for local reviews; the GitHub workflow doesn't need it. Build it yourself:
 
 ```bash
 docker build --tag wisdom .
 ```
+
+Each [release](releasing.md) also publishes it as `ghcr.io/tommye123/wisdom`. There are none yet.
 
 Mount the repository to review at `/repo`. This checks the setup and costs nothing:
 

@@ -129,6 +129,7 @@ You pay the model providers directly. Wisdom adds nothing.
 | [Security](docs/security.md)                   | [Upgrading OpenCodeReview](docs/upgrading-engine.md) |
 | [Troubleshooting](docs/troubleshooting.md)     | [Mutation testing](docs/mutation-testing.md)         |
 | [Docker](docs/docker.md)                       | [Benchmark](docs/benchmark.md)                       |
+|                                                | [Releasing](docs/releasing.md)                       |
 
 ## Thanks
 
