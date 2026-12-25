@@ -23,17 +23,18 @@ read several reviews. Wisdom does the reading:
 - **Honest about gaps.** An incomplete review says so and never approves.
 - **A spending cap** on every review, enforced before each model call.
 
-> **Status: early.** Wisdom is tested with the real review engine and simulated models. It has not
-> yet been run with real, paid ones ([#6][issue-6]). Expect rough edges, and treat it as an extra
-> reviewer, not a gate.
+> **Status: early.** Wisdom is tested with the real review engine, simulated models and a simulated
+> GitHub. It has not yet been run with real, paid models, or posted a review on a real pull request
+> ([#6][issue-6]). Expect rough edges, and treat it as an extra reviewer, not a gate.
 
 ## What you get
 
 ![A simulated review: two confirmed bugs, one drawn as a diagram, and a question for a person][sample]
 
-*A simulated example. Wisdom's own code wrote the layout; the pull request, findings, costs and times
-are made up. Findings on changed lines become comments on the diff, with a suggested fix that you can
-apply when there is one. Serious bugs get a diagram when a sequence of steps explains them best.*
+*A simulated example. Wisdom's own code wrote the layout; the pull request and findings are made up,
+and the line with the cost and time is left out. Findings on changed lines become comments on the
+diff, with a suggested fix that you can apply when there is one. Serious bugs get a diagram when a
+sequence of steps explains them best.*
 
 ## Quick start
 
@@ -48,7 +49,7 @@ credit. One OpenRouter key covers every default model.
 4. **Check it for free.** Open **Actions > Wisdom > Run workflow**, enter a pull request number and
    tick **Only check the setup**. No model is called.
 
-From then on Wisdom reviews every push to a pull request. You can also comment `/wisdom review` on one.
+Every push to a pull request should then start a review, and so should commenting `/wisdom review`.
 
 - **Prefer fewer reviews?** Set it to review
   [once for each pull request, or only when asked](docs/github-setup.md#choosing-how-often-it-runs).
@@ -58,7 +59,7 @@ From then on Wisdom reviews every push to a pull request. You can also comment `
 
 ### On your own computer
 
-This needs [uv](https://docs.astral.sh/uv/), Node.js and git, on Linux or macOS:
+This needs [uv](https://docs.astral.sh/uv/), Node.js and git. It is tested on Linux only:
 
 ```bash
 git clone https://github.com/TommyE123/wisdom && cd wisdom
@@ -104,13 +105,14 @@ flowchart TB
 
 You pay the model providers directly. Wisdom adds nothing.
 
-- One review may spend **$5 at most** by default (`limits.max_usd`). Wisdom reserves the worst-case
-  cost of a call before making it, and refuses a call that could cross the cap.
+- Each review has a **spending cap, $5 by default** (`limits.max_usd`). Wisdom reserves the worst-case
+  cost of a call before making it, and refuses a call that could cross the cap. This relies on the
+  prices being right.
 - 40% is kept back for checking findings, so the reviewers can't use it all.
 - The published review shows what each model cost.
 - The cap is for each review, and every push starts another. Set a credit limit on the key as well.
 
-[Configuration](docs/configuration.md#controlling-cost) covers cheaper setups.
+[Configuration](docs/configuration.md#controlling-cost) covers ways to spend less.
 
 ## Security in short
 

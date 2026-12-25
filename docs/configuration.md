@@ -165,12 +165,9 @@ To spend less, in rough order of effect:
 4. **Turn off `sweep`.** You lose the search for bugs that everyone missed.
 5. **Review only when asked.** Delete the `pull_request` trigger from your workflow file.
 
-A cheap setup might be:
+For example, two reviewers and no sweep:
 
 ```toml
-[limits]
-max_usd = 1.0
-
 [adjudicator]
 sweep = false
 
