@@ -8,15 +8,17 @@ import logging
 import os
 import subprocess
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 
 from pydantic import ValidationError
 
 from . import __version__
-from .config import DEFAULT_PATH, Config, ConfigError, load_config
+from .bench import load_cases, markdown, run_cases
+from .config import DEFAULT_PATH, OVERLAY_ENV, Config, ConfigError, load_config
 from .engine import Engine, EngineError
 from .gateway import Gateway
-from .github import BOT, GitHub, GitHubError, publish, resolve
+from .github import GitHub, GitHubError, Trigger, publish, resolve
 from .history import collect, load, missed_by_all, statistics, table
 from .models import PullRequest, ReviewResult
 from .pipeline import review, reviewable_files
@@ -26,23 +28,37 @@ from .report import render, without_diagrams
 log = logging.getLogger("wisdom")
 
 
-def _token() -> str:
-    token = os.environ.get("GITHUB_TOKEN", "")
+def _github(args: argparse.Namespace, token: str = "") -> GitHub:
+    token = token or os.environ.get("GITHUB_TOKEN", "")
     if not token:
         raise ConfigError("GITHUB_TOKEN is not set")
-    return token
+    api = os.environ.get("GITHUB_API_URL", "https://api.github.com")
+    github = GitHub(args.github_repo, token, api)
+    if args.app_slug:
+        github.trust_app(args.app_slug)
+    return github
 
 
-def _github(args: argparse.Namespace) -> GitHub:
-    return GitHub(
-        args.github_repo, _token(), os.environ.get("GITHUB_API_URL", "https://api.github.com")
-    )
+def _check_app(args: argparse.Namespace) -> None:
+    """Refuse a half-configured app now, not after paying for a review it cannot post."""
+    settings = {
+        "app-client-id": args.app_client_id,
+        "app-slug": args.app_slug,
+        # The workflow says only whether this is set. The key itself never reaches this job's steps.
+        "WISDOM_APP_PRIVATE_KEY": os.environ.get("WISDOM_APP_PRIVATE_KEY"),
+    }
+    missing = [name for name, value in settings.items() if not value]
+    if missing and len(missing) < len(settings):
+        raise ConfigError(f"the GitHub App is only partly set up; missing: {', '.join(missing)}")
+
+
+def _overlay() -> str:
+    return os.environ.get(OVERLAY_ENV, "")
 
 
 def _config(args: argparse.Namespace) -> Config:
-    if args.config:
-        return load_config(args.config, required=True)
-    return load_config(args.repo / DEFAULT_PATH)
+    path = args.config or args.repo / DEFAULT_PATH
+    return load_config(path, required=bool(args.config), overlay=_overlay())
 
 
 def _commit(repo: Path, ref: str) -> str:
@@ -78,12 +94,16 @@ def _pull_request(args: argparse.Namespace) -> PullRequest:
 
 def cmd_resolve(args: argparse.Namespace) -> int:
     """Find the commits to review, or say why there is nothing to do."""
-    pr, reason = resolve(_github(args), args.pr, args.event, args.actor)
+    trigger = Trigger(args.event, args.actor, args.action, args.preflight)
+    pr, reason = resolve(_github(args), args.pr, trigger, args.config_path, _overlay())
     if pr:
+        _check_app(args)
         args.out.write_text(pr.model_dump_json(indent=2), encoding="utf-8")
         log.info("reviewing #%d at %s against %s", pr.number, pr.head_sha, pr.base_sha)
     else:
         log.info("not reviewing: %s", reason)
+        if path := os.environ.get("GITHUB_STEP_SUMMARY"):
+            Path(path).write_text(f"Wisdom did not review this: {reason}.\n", encoding="utf-8")
     outputs = {"proceed": str(bool(pr)).lower()}
     if pr:
         outputs |= {"base": pr.base_sha, "head": pr.head_sha}
@@ -153,9 +173,14 @@ def cmd_publish(args: argparse.Namespace) -> int:
     expected = (args.github_repo.lower(), args.pr, args.head)
     if (result.pr.repo.lower(), result.pr.number, result.pr.head_sha) != expected:
         raise ConfigError("the result belongs to a different pull request or commit")
-    github = _github(args)
-    config = github.config_at(args.base, args.config_path)
-    url = publish(github, result, config, args.login)
+    # The configuration is read with the job's token, so an app needs no access to the code.
+    config = _github(args).config_at(args.base, args.config_path, _overlay())
+    if config.sha256() != result.config_sha256:
+        # Re-running only this job picks up an edited variable, which would change the verdict.
+        raise ConfigError(
+            f"{OVERLAY_ENV} has changed since the review; restore it or start a new review"
+        )
+    url = publish(_github(args, os.environ.get("WISDOM_APP_TOKEN", "")), result, config)
     if url:
         log.info("published %s", url)
     return 0
@@ -163,7 +188,7 @@ def cmd_publish(args: argparse.Namespace) -> int:
 
 def cmd_collect(args: argparse.Namespace) -> int:
     """Download results and reactions."""
-    log.info("%d new result(s)", collect(_github(args), args.dir, args.login))
+    log.info("%d new result(s)", collect(_github(args), args.dir))
     return 0
 
 
@@ -176,6 +201,45 @@ def cmd_stats(args: argparse.Namespace) -> int:
     else:
         print(table(stats, missed_by_all(results)))
     return 0
+
+
+def cmd_bench(args: argparse.Namespace) -> int:
+    """Score the models on planted bugs. Says what it could cost, and stops there without --yes."""
+    path = args.config or Path(DEFAULT_PATH)
+    config = load_config(path, required=bool(args.config), overlay=_overlay())
+    cases = load_cases(args.cases, args.case)
+    engine = Engine.load(args.engine)
+    each = config.limits.max_usd
+    if not args.max_usd >= each:
+        raise ConfigError(f"--max-usd must cover at least one review, capped at ${each:.2f}")
+    out = args.out or Path(f"wisdom-out/bench-{datetime.now(UTC):%Y%m%d-%H%M%S}")
+    if out.exists():
+        raise ConfigError(f"{out} already exists")
+    most = min(args.max_usd, each * len(cases))
+    print(f"wisdom: {len(cases)} review(s) by {len(config.panel)} reviewers and the adjudicator")
+    print(
+        f"wisdom: this can cost up to ${most:.2f}, at most ${each:.2f} for each review", flush=True
+    )
+    if most < each * len(cases):
+        print("wisdom: a review starts only if its whole cap still fits, so some may not run")
+    if not args.yes:
+        print("wisdom: nothing was run; add --yes to spend that")
+        return 0
+    report = run_cases(cases, config, engine, most, out)
+    print(markdown(report))
+    log.info("written to %s", out)
+    return 3 if report.not_run or any(c.incomplete_reasons for c in report.cases) else 0
+
+
+def _bench_arguments(p: argparse.ArgumentParser, engine: Path) -> None:
+    p.add_argument("--cases", type=Path, default=Path("benchmarks"), help="directory of cases")
+    p.add_argument("--case", action="append", default=[], help="run only this case; repeatable")
+    p.add_argument("--config", type=Path, help=f"default: {DEFAULT_PATH} here, or the defaults")
+    p.add_argument("--engine", type=Path, default=engine)
+    p.add_argument("--max-usd", type=float, default=20.0, help="cap on the whole run (default: 20)")
+    p.add_argument("--yes", action="store_true", help="really call the models and spend money")
+    p.add_argument("--out", type=Path, help="a new directory; default: wisdom-out/bench-<time>")
+    p.set_defaults(run=cmd_bench)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -200,6 +264,7 @@ def _parser() -> argparse.ArgumentParser:
 
     remote = argparse.ArgumentParser(add_help=False)
     remote.add_argument("--github-repo", required=True, metavar="OWNER/NAME")
+    remote.add_argument("--app-slug", default="", help="the GitHub App Wisdom posts as, if any")
 
     p = commands.add_parser("review", parents=[local], help="run the panel and the adjudicator")
     p.add_argument("--out", type=Path, default=Path("wisdom-out/result.json"))
@@ -216,7 +281,11 @@ def _parser() -> argparse.ArgumentParser:
     p = commands.add_parser("resolve", parents=[remote], help="find the commits of a pull request")
     p.add_argument("--pr", type=int, required=True)
     p.add_argument("--event", default="workflow_dispatch")
+    p.add_argument("--action", default="", help="the pull_request event's action")
     p.add_argument("--actor", default="")
+    p.add_argument("--config-path", default=DEFAULT_PATH)
+    p.add_argument("--app-client-id", default="")
+    p.add_argument("--preflight", action="store_true", help="ignore the review.when setting")
     p.add_argument("--out", type=Path, default=Path("pr.json"))
     p.set_defaults(run=cmd_resolve)
 
@@ -228,18 +297,19 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--head", required=True, help="the commit that was reviewed")
     p.add_argument("--base", required=True, help="the commit to read the configuration from")
     p.add_argument("--config-path", default=DEFAULT_PATH)
-    p.add_argument("--login", default=BOT, help="account the token posts as")
     p.set_defaults(run=cmd_publish)
 
     p = commands.add_parser("collect", parents=[remote], help="download results and reactions")
     p.add_argument("--dir", type=Path, default=Path("history"))
-    p.add_argument("--login", default=BOT)
     p.set_defaults(run=cmd_collect)
 
     p = commands.add_parser("stats", help="compare reviewers across collected results")
     p.add_argument("--dir", type=Path, default=Path("history"))
     p.add_argument("--json", action="store_true")
     p.set_defaults(run=cmd_stats)
+
+    p = commands.add_parser("bench", help="score the models on planted bugs; needs --yes to spend")
+    _bench_arguments(p, Path(engine))
     return parser
 
 
@@ -257,4 +327,8 @@ def main() -> None:
             else str(exc)
         )
         print(f"wisdom: error: {text}", file=sys.stderr)
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            # Shown on the run's summary page. Escaped so that the text cannot start a new command.
+            escaped = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+            print(f"::error title=Wisdom::{escaped}")
         sys.exit(2)

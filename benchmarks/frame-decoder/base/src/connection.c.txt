@@ -1,0 +1,33 @@
+#include "connection.h"
+
+#include <string.h>
+#include <unistd.h>
+
+#include "frame.h"
+
+/* Reads what is available and hands every whole frame to the handler. Returns -1 to disconnect. */
+int connection_read(struct connection *c, frame_handler handle)
+{
+    ssize_t got = read(c->fd, c->buffer + c->filled, sizeof c->buffer - c->filled);
+    if (got <= 0) {
+        return -1;
+    }
+    c->filled += (size_t)got;
+
+    size_t used = 0;
+    for (;;) {
+        struct frame frame;
+        int n = frame_decode(c->buffer + used, c->filled - used, &frame);
+        if (n < 0) {
+            return -1;
+        }
+        if (n == 0) {
+            break;
+        }
+        handle(c, &frame);
+        used += (size_t)n;
+    }
+    memmove(c->buffer, c->buffer + used, c->filled - used);
+    c->filled -= used;
+    return 0;
+}

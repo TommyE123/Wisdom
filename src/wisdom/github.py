@@ -6,11 +6,11 @@ import logging
 import re
 import time
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import httpx
 
-from .config import DEFAULT_PATH, Config, parse_config
+from .config import DEFAULT_PATH, Config, ConfigError, parse_config
 from .models import PullRequest, ReviewResult, Verdict
 from .pipeline import decide, gaps
 from .report import (
@@ -30,6 +30,7 @@ log = logging.getLogger("wisdom")
 PAGE = 100
 BOT = "github-actions[bot]"
 type Attempt = tuple[Verdict, set[str], list[dict[str, Any]]]
+_SLUG = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?")
 _REPO = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$")
 
 
@@ -54,6 +55,8 @@ class GitHub:
         if not _REPO.match(repo):
             raise GitHubError(f"invalid repository '{repo}'")
         self.repo = repo
+        # Accounts whose reviews and comments count as Wisdom's own. Anyone can copy a marker.
+        self.accounts = {BOT}
         self.client = client or httpx.Client()
         self.client.base_url = httpx.URL(api)
         self.client.timeout = httpx.Timeout(30)
@@ -64,6 +67,12 @@ class GitHub:
                 "X-GitHub-Api-Version": "2022-11-28",
             }
         )
+
+    def trust_app(self, slug: str) -> None:
+        """Also count the owner's app. The default account stays, for reviews from before the app."""
+        if not _SLUG.fullmatch(slug):
+            raise ConfigError("app-slug must be the last part of https://github.com/apps/...")
+        self.accounts = {BOT, f"{slug}[bot]"}
 
     def request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
         """Reads are retried. Writes are not, because a lost reply does not mean a lost write."""
@@ -111,7 +120,7 @@ class GitHub:
             return False
         return data.get("permission") in ("admin", "write")
 
-    def config_at(self, sha: str, path: str = DEFAULT_PATH) -> Config:
+    def config_at(self, sha: str, path: str = DEFAULT_PATH, overlay: str = "") -> Config:
         try:
             reply = self.request(
                 "GET",
@@ -121,13 +130,45 @@ class GitHub:
             )
         except GitHubError as exc:
             if exc.status == HTTPStatus.NOT_FOUND:
-                return Config()
+                if path != DEFAULT_PATH:
+                    raise ConfigError(f"{path} not found at {sha[:12]}") from exc
+                return parse_config("", overlay)
             raise
-        return parse_config(reply.text)
+        return parse_config(reply.text, overlay)
 
 
-def resolve(github: GitHub, number: int, event: str, actor: str) -> tuple[PullRequest | None, str]:
+class Trigger(NamedTuple):
+    """The GitHub event that started the workflow."""
+
+    event: str
+    actor: str = ""
+    action: str = ""
+    preflight: bool = False
+
+
+def _skip_automatic(github: GitHub, number: int, action: str, config: Config) -> str:
+    """Why this pull request event should not start a paid review; empty if it should."""
+    when = config.review.when
+    if when == "manual":
+        return "reviews run only when asked (review.when is 'manual')"
+    if when == "first":
+        # Not `synchronize`: a push while the first review runs would cancel it and pay again.
+        if action not in ("opened", "reopened", "ready_for_review"):
+            return "only the first version is reviewed automatically (review.when is 'first')"
+        if _own_reviews(github, number):
+            return "Wisdom has already reviewed this pull request (review.when is 'first')"
+    return ""
+
+
+def resolve(
+    github: GitHub,
+    number: int,
+    trigger: Trigger,
+    config_path: str = DEFAULT_PATH,
+    overlay: str = "",
+) -> tuple[PullRequest | None, str]:
     """The commits to review, or the reason not to."""
+    event = trigger.event
     if event not in ("pull_request", "workflow_dispatch", "issue_comment"):
         return None, f"Wisdom does not run on '{event}' events"
     data = github.pull(number)
@@ -136,8 +177,15 @@ def resolve(github: GitHub, number: int, event: str, actor: str) -> tuple[PullRe
     head_repo = (data["head"].get("repo") or {}).get("full_name")
     if event == "pull_request" and head_repo != data["base"]["repo"]["full_name"]:
         return None, "pull requests from forks are reviewed only when a maintainer asks"
-    if event == "issue_comment" and not github.can_write(actor):
+    if event == "issue_comment" and not github.can_write(trigger.actor):
         return None, "only people with write access can request a review"
+    if not trigger.preflight:
+        # An unreadable configuration raises, so it never leads to a review nobody wanted.
+        config = github.config_at(data["base"]["sha"], config_path, overlay)
+        if event == "pull_request" and (
+            reason := _skip_automatic(github, number, trigger.action, config)
+        ):
+            return None, reason
     return (
         PullRequest(
             repo=github.repo,
@@ -151,34 +199,35 @@ def resolve(github: GitHub, number: int, event: str, actor: str) -> tuple[PullRe
     )
 
 
-def _own_reviews(github: GitHub, number: int, login: str) -> list[dict[str, Any]]:
-    """Reviews Wisdom posted. Markers count only from our account: anyone can type one."""
+def _own_reviews(github: GitHub, number: int) -> list[dict[str, Any]]:
+    """Reviews Wisdom posted. Markers count only from our accounts: anyone can type one."""
     return [
         r
         for r in github.pages(f"pulls/{number}/reviews")
-        if (r.get("user") or {}).get("login") == login and REVIEW_MARK in (r.get("body") or "")
+        if (r.get("user") or {}).get("login") in github.accounts
+        and REVIEW_MARK in (r.get("body") or "")
     ]
 
 
-def _open_comments(github: GitHub, number: int, login: str) -> dict[str, str]:
+def _open_comments(github: GitHub, number: int) -> dict[str, str]:
     """Fingerprint to URL of our comments that still sit on the current diff."""
     return {
         mark: str(c["html_url"])
         for c in github.pages(f"pulls/{number}/comments")
-        if (c.get("user") or {}).get("login") == login
+        if (c.get("user") or {}).get("login") in github.accounts
         and c.get("line") is not None  # null once GitHub considers the comment outdated
         and (mark := marked_fingerprint(c.get("body") or ""))
     }
 
 
-def publish(github: GitHub, result: ReviewResult, config: Config, login: str = BOT) -> str:
+def publish(github: GitHub, result: ReviewResult, config: Config) -> str:
     """Publish one review and return its URL. Safe to run again for the same result."""
     number, policy = result.pr.number, config.publish
     if not result.files_reviewed:
         log.info("nothing was reviewed; not publishing")
         return ""
     identifier = f"{REVIEW_MARK}{run_id(result)} -->"
-    own = _own_reviews(github, number, login)
+    own = _own_reviews(github, number)
     for previous in own:
         if identifier in previous["body"]:
             log.info("this result is already published")
@@ -206,7 +255,7 @@ def publish(github: GitHub, result: ReviewResult, config: Config, login: str = B
     if stale or not allowed.get(verdict, True):
         event = Verdict.comment
 
-    open_comments = _open_comments(github, number, login)
+    open_comments = _open_comments(github, number)
     seen = set(open_comments)
     comments, inline = [], set()
     for finding in result.findings:

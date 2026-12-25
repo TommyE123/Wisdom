@@ -1,0 +1,23 @@
+# frozen_string_literal: true
+
+# Returns money for a payment, in full or in part.
+class Refunds
+  Invalid = Class.new(StandardError)
+
+  def initialize(ledger)
+    @ledger = ledger
+  end
+
+  def create(payment, amount_pence, reason)
+    raise Invalid, 'payment is not settled' unless payment.settled?
+    raise Invalid, 'reason is missing' if reason.to_s.strip.empty?
+    raise Invalid, 'amount must be positive' unless amount_pence.positive?
+    raise Invalid, 'amount is more than what is left' if amount_pence > refundable(payment)
+
+    @ledger.record(payment.id, -amount_pence, reason)
+  end
+
+  def refundable(payment)
+    payment.amount_pence + @ledger.total(payment.id)
+  end
+end

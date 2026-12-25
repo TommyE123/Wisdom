@@ -5,11 +5,14 @@
 ## Flow
 
 ```text
- PR event / manual run
+ PR event / manual run / comment
         |
- [review job: read-only token, provider key]
+ [resolve job: read-only token, no provider key]
         |
-  resolve PR -> base SHA, head SHA (pinned once, used everywhere)
+  may this run, and is a review due? -> base SHA, head SHA (pinned once, used everywhere)
+        |
+ [review job: read-only token, provider key in one step]
+        |
   check out BASE commit; fetch HEAD objects only (PR files never hit the disk)
         |
    +----+----+----+----+----+        one OpenCodeReview process per reviewer,
@@ -50,6 +53,7 @@
 | `report.py`     | Renders the review; neutralises untrusted text                  |
 | `github.py`     | GitHub API access and publishing                                |
 | `history.py`    | Performance statistics from recorded results                    |
+| `bench.py`      | Scores models on planted bugs; see [benchmark.md](benchmark.md) |
 
 ## Decisions and why
 
@@ -63,6 +67,12 @@ from the working tree. With the PR head checked out, a PR can add an `exclude` r
 files from review; this was reproduced. In range mode OCR reads file contents from the `--to` commit
 through git, so reviewing the head does not need it on disk. Wisdom's own configuration is read from
 base for the same reason.
+
+**Settings can also come from a variable.** `WISDOM_CONFIG` is laid over the file, and the merged
+result goes through the same strict validation. It travels through the workflow's `secrets`, although
+it isn't one, because GitHub prints a step's environment in the log and masks only secrets. Each job
+applies it, and `publish` refuses if its configuration differs from the one recorded in the result,
+which can happen when one job is re-run after an edit.
 
 **A file OCR can't read makes the review incomplete.** That means one that is too large, or that OCR
 takes for binary without an image, font, archive or similar extension. Otherwise padding a file or
@@ -97,8 +107,10 @@ don't act on. Unusable steps are dropped without a retry, and never affect the f
 configured severity; `APPROVE` only if nothing was found *and* the review was complete; otherwise
 `COMMENT`. An incomplete review never approves.
 
-**Two jobs.** The job that talks to models cannot write to GitHub. The job that writes to GitHub has
-no provider key and no PR source, and treats `result.json` as untrusted input.
+**Three jobs.** The first checks access and pins the commits before anything can be spent, so an
+outsider's comment cannot cancel or replace a running review. The job that talks to models cannot
+write to GitHub. The job that writes to GitHub has no provider key and no PR source, and treats
+`result.json` as untrusted input.
 
 **No server, no database.** Every run's `result.json` is a workflow artifact; `wisdom collect` and
 `wisdom stats` aggregate them.
@@ -109,13 +121,20 @@ no provider key and no PR source, and treats `result.json` as untrusted input.
   available on GitHub Enterprise Server.
 - Providers speak the OpenAI chat-completions protocol. All six panel vendors do, directly or via
   OpenRouter.
-- The default models are starting points, not measured winners.
+- The default models are starting points, not measured winners. `wisdom bench` can measure
+  them, but no real scores exist yet.
 
-## GitHub App (later, optional)
+## GitHub App (optional)
 
-An App could own a check run with up to three buttons (for example "Re-run Wisdom") shown after the
-check completes, and give reviews their own identity. Only GitHub Apps can create check runs with
-actions, and a click arrives as a `check_run.requested_action` webhook, so **something must be
-hosted to receive it**. GitHub offers no way to add an arbitrary button beside Checks. v1 therefore
-uses what needs no server: the Actions "Re-run" button, a manual "Run workflow" button and a
-`/wisdom review` comment.
+With the owner's own GitHub App, `publish` posts under the app's name and picture. It uses the app's
+token only to post, and reads the configuration with the job's own token, so the app needs just one
+permission. `resolve` has no app key, which is why the app's name is a setting of its own: `"first"`
+mode has to recognise the app's earlier reviews.
+
+### Buttons (later)
+
+An App could also own a check run with up to three buttons (for example "Re-run Wisdom") shown after
+the check completes. Only GitHub Apps can create check runs with actions, and a click arrives as a
+`check_run.requested_action` webhook, so **something must be hosted to receive it**. GitHub offers
+no way to add an arbitrary button beside Checks. v1 therefore uses what needs no server: the Actions
+"Re-run" button, a manual "Run workflow" button and a `/wisdom review` comment.
