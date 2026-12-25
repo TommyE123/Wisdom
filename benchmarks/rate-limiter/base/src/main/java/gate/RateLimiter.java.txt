@@ -1,0 +1,29 @@
+package gate;
+
+import java.util.HashMap;
+import java.util.Map;
+
+/** Allows each client a fixed number of requests per window. Shared by every request thread. */
+public final class RateLimiter {
+    private final int limit;
+    private final Map<String, Integer> used = new HashMap<>();
+
+    public RateLimiter(int limit) {
+        this.limit = limit;
+    }
+
+    /** Counts the request and says whether it may go ahead. */
+    public synchronized boolean tryAcquire(String client) {
+        int count = used.getOrDefault(client, 0);
+        if (count >= limit) {
+            return false;
+        }
+        used.put(client, count + 1);
+        return true;
+    }
+
+    /** Called by a timer when a new window starts. */
+    public synchronized void reset() {
+        used.clear();
+    }
+}

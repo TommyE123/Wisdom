@@ -1,0 +1,22 @@
+package post;
+
+import java.util.Map;
+
+/** Builds an address from the checkout form. */
+public final class AddressForm {
+    private AddressForm() {
+    }
+
+    public static Address read(Map<String, String> form) {
+        return new Address(
+            required(form, "name"), required(form, "line1"), form.get("line2"), required(form, "postcode"));
+    }
+
+    private static String required(Map<String, String> form, String field) {
+        String value = form.get(field);
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException(field + " is required");
+        }
+        return value.strip();
+    }
+}

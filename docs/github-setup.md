@@ -1,0 +1,148 @@
+# Add Wisdom to a repository
+
+This takes about five minutes. You need admin access to the repository and an
+[OpenRouter](https://openrouter.ai) account with some credit.
+
+## What you create
+
+1. **A provider key.** Create one in OpenRouter just for Wisdom, and set a credit limit on it. The
+   limit is a second safeguard: Wisdom's own cap applies to each review, not to each month.
+2. **A repository secret.** Under **Settings > Secrets and variables > Actions**, add
+   `OPENROUTER_API_KEY`.
+3. **A workflow file.** Copy [`examples/wisdom.yml`](../examples/wisdom.yml) to
+   `.github/workflows/wisdom.yml`. Replace `@main` with a full commit SHA from this repository,
+   because the workflow is given your key.
+
+Merge that to your default branch. The comment and the button work only from there.
+
+If your repository restricts which actions may run (**Settings > Actions > General**), allow
+`TommyE123/wisdom`, `astral-sh/setup-uv` and GitHub's own actions.
+
+## Check it for free
+
+Open **Actions > Wisdom > Run workflow**, enter the number of an open pull request, tick **Only check
+the setup** and run it. The run's summary shows the models, the spending cap, which keys are set and
+which files would be reviewed. No model is called and nothing is published.
+
+## When it runs
+
+| Event                                    | What happens                                         |
+|------------------------------------------|------------------------------------------------------|
+| Pull request opened, updated or reopened | Reviewed, unless it is a draft or `when` says not to |
+| Draft marked ready for review            | Reviewed, unless `when` says not to                  |
+| Pull request from a fork or Dependabot   | Not reviewed until someone with write access asks    |
+| Comment starting `/wisdom review`        | Reviewed, if the commenter has write access          |
+| **Run workflow** button                  | Reviewed, or only checked if you tick the box        |
+
+The run's summary shows the review and what it cost. An incomplete review, for example when a
+provider was down, is still published. It says what is missing and never approves.
+
+### Choosing how often it runs
+
+Set `when` under `[review]` in the [configuration](#configuration):
+
+| `when`                   | What starts a review automatically                                           |
+|--------------------------|------------------------------------------------------------------------------|
+| `"every_push"` (default) | Opening the pull request, and every push. Each one is a new, paid review     |
+| `"first"`                | Opening the pull request, until Wisdom has reviewed it once. Pushes never do |
+| `"manual"`               | Nothing                                                                      |
+
+A `/wisdom review` comment and the **Run workflow** button work in every mode. With `"every_push"`,
+a push cancels a review that is still running.
+
+With `"first"`, opening includes reopening and marking a draft ready. A review counts, even one you
+asked for, once it is published. Reopening or marking ready before then cancels the running review
+and starts another. If the first review fails, or GitHub couldn't start it because of a merge
+conflict, ask for one with a comment.
+
+## Configuration
+
+Wisdom works without a configuration file. To change something, copy
+[`examples/wisdom.toml`](../examples/wisdom.toml) to `.github/wisdom.toml`. It is read from the pull
+request's base commit, so a change counts only once it is merged.
+
+### Changing models without editing a file
+
+You can put the same settings in an Actions variable called `WISDOM_CONFIG`, under **Settings >
+Secrets and variables > Actions > Variables**. The next review uses it, with nothing to merge. An
+organisation variable covers every repository you share it with.
+
+The variable is laid over the configuration file and wins where both set something:
+
+- Tables merge setting by setting, so this changes only the adjudicator's model:
+
+  ```toml
+  [adjudicator]
+  model = "vendor/model-name"
+  ```
+
+- Lists are replaced whole. To change one reviewer, include every `[[reviewers]]` entry you want.
+- Changing a model drops the file's `input_price` and `output_price` for it, because they belonged to
+  the old model. Changing a provider's `base_url` doesn't, so set the prices again if they differ.
+
+An invalid value starts no review, and the error names `WISDOM_CONFIG`. GitHub hides each line of
+the value in the logs, but the models and the spending cap are still shown. If a change reaches a
+run partway through, publishing stops instead of mixing old and new settings.
+
+The variable reaches Wisdom through the `WISDOM_CONFIG` line in
+[`examples/wisdom.yml`](../examples/wisdom.yml). Workflow files copied before that line existed need
+it added.
+
+### Workflow inputs
+
+| Input           | Default               | Meaning                                    |
+|-----------------|-----------------------|--------------------------------------------|
+| `pr-number`     | required              | The pull request to review                 |
+| `config-path`   | `.github/wisdom.toml` | Where the configuration file is            |
+| `preflight`     | `false`               | Only check the setup                       |
+| `app-client-id` | none                  | Your GitHub App's client ID                |
+| `app-slug`      | none                  | The last part of your GitHub App's address |
+
+### Using a provider directly
+
+The workflow also accepts `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`, `GEMINI_API_KEY`,
+`MOONSHOT_API_KEY`, `OPENAI_API_KEY`, `XAI_API_KEY` and `ZAI_API_KEY`. Add the secret, pass it under
+`secrets:` in your workflow file, and use the same name for `api_key_env` in your configuration. Pass
+only the keys you use. Don't use `secrets: inherit`, which hands over every secret you have.
+
+### Posting under its own name and picture
+
+Reviews normally come from `github-actions`. To give Wisdom its own name and picture, register a
+GitHub App. You don't need another account, and nothing has to be hosted.
+
+1. Under your account's or organisation's **Settings > Developer settings > GitHub Apps**, choose
+   **New GitHub App**.
+2. Give it a name and any homepage address, such as your repository's. Under **Webhook**, untick
+   **Active**.
+3. Under **Repository permissions**, set **Pull requests** to **Read and write**. It needs nothing
+   else. Keep **Only on this account**, and create it.
+4. On the app's page, note the **Client ID** and generate a **private key**. A `.pem` file downloads.
+   Under **Display information**, upload a picture. [This owl](images/app-icon.png) is ready to use.
+5. Choose **Install App** and pick the repositories Wisdom reviews.
+6. In the repository or organisation, under **Settings > Secrets and variables > Actions**, add:
+
+| Kind     | Name                     | Value                                                     |
+|----------|--------------------------|-----------------------------------------------------------|
+| Variable | `WISDOM_APP_CLIENT_ID`   | The client ID                                             |
+| Variable | `WISDOM_APP_SLUG`        | The last part of the app's address, `github.com/apps/...` |
+| Secret   | `WISDOM_APP_PRIVATE_KEY` | Everything in the `.pem` file. Delete the file afterwards |
+
+The example workflow already passes these on. With only some of them set, a run stops before any
+review is paid for. The setup check catches that too, but can't tell whether the key works.
+
+You can switch while pull requests are open: Wisdom still recognises what it posted as
+`github-actions`. Going back isn't as tidy. Without the app's name, it no longer recognises the app's
+reviews, so dismiss any of its requests for changes by hand.
+
+If you gather statistics with `wisdom collect`, add `--app-slug` with the app's name, or people's
+reactions to its comments are missed.
+
+### Letting Wisdom approve
+
+Approvals are off by default. To allow them, set `approve = true` under `[publish]`. If you post as
+`github-actions`, also tick **Allow GitHub Actions to create and approve pull requests** under
+**Settings > Actions > General**. With your own GitHub App, `approve = true` is the only switch. A
+bot's approval can satisfy a branch protection rule that was meant for people.
+
+If something doesn't work, see [troubleshooting](troubleshooting.md). For what Wisdom can and can't
+access, see [security](security.md).
