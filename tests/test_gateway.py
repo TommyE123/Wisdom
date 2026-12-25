@@ -207,6 +207,8 @@ def test_a_trickled_reply_is_cut_off_and_charged():
     [
         (httpx.Response(529, json={}), 529),
         (httpx.Response(200, content=b'{"usage": {"prompt_tokens": Infinity}}'), 200),
+        (httpx.Response(200, content=b"[" * 200_000), 200),
+        (reply(cost=10**400), 200),
     ],
 )
 def test_odd_replies_release_their_reservation(answer, status):

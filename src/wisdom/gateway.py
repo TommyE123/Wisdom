@@ -201,11 +201,12 @@ class Lane:
         try:
             usage = json.loads(body)["usage"]
             tokens = int(usage["prompt_tokens"]), int(usage["completion_tokens"])
-        except (ValueError, KeyError, TypeError, OverflowError):
+            reported = usage.get("cost")
+            valid = isinstance(reported, int | float) and math.isfinite(reported) and reported >= 0
+            cost = float(reported) if valid else self._price.cost(*tokens)
+        except (ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError):
             return None
-        reported = usage.get("cost")
-        valid = isinstance(reported, int | float) and math.isfinite(reported) and reported >= 0
-        return *tokens, float(reported) if valid else self._price.cost(*tokens)
+        return *tokens, cost
 
 
 class Gateway:

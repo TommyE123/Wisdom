@@ -6,7 +6,7 @@ import logging
 import time
 from datetime import UTC, datetime
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from . import __version__
 from .adjudicate import Adjudicator
@@ -90,6 +90,16 @@ def gaps(runs: list[ReviewerRun], adjudication: Adjudication, config: Config) ->
     return reasons
 
 
+def _could_hide_code(entry: dict[str, Any], repo: Repo) -> bool:
+    path = str(entry["path"])
+    reason = entry.get("exclude_reason")
+    if reason == "binary":
+        changed = repo.files.get(path)
+        deleted = changed is not None and changed.status == "D"
+        return not deleted and PurePosixPath(path).suffix.lower() not in ASSETS
+    return bool(reason == "too_large")
+
+
 def reviewable_files(
     engine: Engine, repo: Repo, config: Config
 ) -> tuple[list[str], list[str], list[str]]:
@@ -97,15 +107,7 @@ def reviewable_files(
     entries = engine.preview(repo, config).get("files") or []
     reviewed = [str(e["path"]) for e in entries if e.get("will_review")]
     excluded = [str(e["path"]) for e in entries if not e.get("will_review")]
-    hidden = [
-        str(e["path"])
-        for e in entries
-        if e.get("exclude_reason") == "too_large"
-        or (
-            e.get("exclude_reason") == "binary"
-            and PurePosixPath(str(e["path"])).suffix.lower() not in ASSETS
-        )
-    ]
+    hidden = [str(e["path"]) for e in entries if _could_hide_code(e, repo)]
     return reviewed, excluded, hidden
 
 

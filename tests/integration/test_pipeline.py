@@ -170,13 +170,15 @@ def test_files_the_engine_cannot_read_block_approval(tmp_path, pr, engine):
     path = tmp_path / "padded"
     path.mkdir()
     git(path, "init", "-q", "-b", "main")
-    base = commit(path, {"a.py": "x = 1\n", "big.py": "y = 1\n", "nul.js": "f()\n"})
+    base = commit(
+        path, {"a.py": "x = 1\n", "big.py": "y = 1\n", "nul.js": "f()\n", "old.jar": "\0old"}
+    )
     big = "y = 'pad pad pad pad pad'\n" * 30_000
     changed = {"a.py": "x = 2\n", "big.py": big, "nul.js": "// \0\nevil()\n", "a.png": "\0"}
-    head = commit(path, changed)
+    head = commit(path, changed, remove=("old.jar",))
     repo = Repo(path, base, head)
     pr = pr.model_copy(update={"base_sha": base, "head_sha": head})
     result, _ = run(repo, pr, engine, {"lab/alpha": [], "lab/beta": [], "lab/gamma": []})
-    assert sorted(result.files_excluded) == ["a.png", "big.py", "nul.js"]
+    assert sorted(result.files_excluded) == ["a.png", "big.py", "nul.js", "old.jar"]
     assert result.incomplete_reasons == ["2 changed file(s) too large or unreadable"]
     assert result.verdict is Verdict.comment
