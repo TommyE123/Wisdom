@@ -99,6 +99,7 @@ takes these settings, and all but `name` and `enabled` also work under `[adjudic
 - **Models need tool calling.** Reviewers and the adjudicator work by calling tools.
 
 The default models are starting points. They have not been measured against each other yet.
+The [benchmark](benchmark.md) can compare models on planted bugs, but there are no real scores yet.
 
 Once Wisdom has run for a while, `wisdom collect` downloads past results and `wisdom stats` compares
 the reviewers: what each found, what was rejected and what a confirmed bug cost. Drop those that
