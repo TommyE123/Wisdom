@@ -14,7 +14,7 @@ import secrets
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import TYPE_CHECKING, Any, NamedTuple, Self, override
+from typing import TYPE_CHECKING, Any, NamedTuple, Self, TypeGuard, override
 
 import httpx
 
@@ -26,22 +26,27 @@ if TYPE_CHECKING:
 
 MAX_BODY = 32 * 1024 * 1024
 DEFAULT_MAX_OUTPUT = 16384
+# With little money left, a call may still write this much. With less than that left, it is refused.
+MIN_OUTPUT = 4096
 CATALOGUE_ATTEMPTS = 3
 
 
 class Price(NamedTuple):
-    """USD per token, with an optional surcharge for long prompts."""
+    """USD per token, with optional surcharges for long prompts: (from, input, output)."""
 
     input: float
     output: float
-    long_from: int = 0
-    long_input: float = 0.0
-    long_output: float = 0.0
+    tiers: tuple[tuple[int, float, float], ...] = ()
+
+    def rates(self, input_tokens: int) -> tuple[float, float]:
+        """The highest prices that could apply to a prompt of this length."""
+        applicable = [t[1:] for t in self.tiers if input_tokens >= t[0]]
+        inputs, outputs = zip((self.input, self.output), *applicable, strict=True)
+        return max(inputs), max(outputs)
 
     def cost(self, input_tokens: int, output_tokens: int) -> float:
-        if self.long_from and input_tokens >= self.long_from:
-            return input_tokens * self.long_input + output_tokens * self.long_output
-        return input_tokens * self.input + output_tokens * self.output
+        rates = self.rates(input_tokens)
+        return input_tokens * rates[0] + output_tokens * rates[1]
 
 
 class Response(NamedTuple):
@@ -77,11 +82,13 @@ class Lane:
         self.ref = ref
         self.token = secrets.token_urlsafe(32)
         self.usage = Usage()
+        self.cut_short = False  # an answer hit an output limit lowered to fit the budget
         self._gateway = gateway
         self._budgets = budgets
         self._max_calls = max_calls
         self._closed = False
         self._in_flight: list[float] = []
+        self._reasoning: dict[str, Any] = {}
         provider = gateway.config.provider(ref.provider)
         self._url = f"{provider.base_url}/chat/completions"
         self._key = gateway.keys[provider.api_key_env]
@@ -106,30 +113,71 @@ class Lane:
         if payload.get("stream"):
             return _error(400, "streaming is not supported")
         payload = {**payload, **self._extra, "model": self.ref.model}
+        if "max_completion_tokens" in payload:
+            payload.pop("max_tokens", None)  # providers accept only one of them
         cap_key = "max_completion_tokens" if "max_completion_tokens" in payload else "max_tokens"
         max_output = payload.setdefault(cap_key, DEFAULT_MAX_OUTPUT)
         if not isinstance(max_output, int) or max_output < 1:
             return _error(400, f"invalid {cap_key}")
-        content = json.dumps(payload).encode()
+        self._restore_reasoning(payload)
         # Source code averages well over three bytes per token, so this errs towards overestimating.
-        estimate = self._price.cost(math.ceil(len(content) / 3), max_output)
-        return self._reserve(estimate) or self._send(content, estimate, timeout)
+        prompt_tokens = math.ceil(len(json.dumps(payload).encode()) / 3)
+        granted = self._reserve(prompt_tokens, max_output)
+        if isinstance(granted, Response):
+            return granted
+        payload[cap_key] = granted
+        prompt_cost = self._price.cost(prompt_tokens, 0)
+        reply = self._send(
+            json.dumps(payload).encode(),
+            self._price.cost(prompt_tokens, granted),
+            prompt_cost,
+            timeout,
+        )
+        choice = _choice(reply.body)
+        self._remember_reasoning(choice.get("message"))
+        self.cut_short |= granted < max_output and choice.get("finish_reason") == "length"
+        return reply
 
-    def _send(self, content: bytes, estimate: float, timeout: float | None) -> Response:
+    def _remember_reasoning(self, message: Any) -> None:
+        """Keep what OpenCodeReview drops: some models refuse a tool's result without it."""
+        if not isinstance(message, dict):
+            return
+        key, details = _calls_key(message), message.get("reasoning_details")
+        if key and details:
+            self._reasoning[key] = details
+
+    def _restore_reasoning(self, payload: dict[str, Any]) -> None:
+        messages = payload.get("messages")
+        if not self._reasoning or not isinstance(messages, list):
+            return
+        payload["messages"] = [
+            {**m, "reasoning_details": self._reasoning[_calls_key(m)]}
+            if isinstance(m, dict) and "reasoning_details" not in m and _calls_key(m) in self._reasoning
+            else m
+            for m in messages
+        ]  # fmt: skip
+
+    def _send(
+        self, content: bytes, estimate: float, prompt_cost: float, timeout: float | None
+    ) -> Response:
         try:
             reply = self._post(content, timeout)
         except httpx.ConnectError:
-            self._settle(estimate, None, charge=False)
+            self._settle(estimate, None, charge=0.0)
             return _error(502, "could not connect to the provider")
         except httpx.HTTPError as exc:
             # The provider may have done, and billed, the work: charge the reservation.
-            self._settle(estimate, None, charge=True)
+            self._settle(estimate, None, charge=estimate)
             return _error(504, f"provider request failed: {type(exc).__name__}")
         except BaseException:
-            self._settle(estimate, None, charge=True)
+            self._settle(estimate, None, charge=estimate)
             raise
         ok = httpx.codes.is_success(reply.status)  # HTTPStatus() rejects codes such as 529
-        self._settle(estimate, reply.body if ok else None, charge=ok)
+        if ok and _only_an_error(reply.body):
+            # It failed after it started, so the prompt may have been billed.
+            self._settle(estimate, None, charge=prompt_cost)
+            return _error(502, "the provider reported an error")
+        self._settle(estimate, reply.body if ok else None, charge=estimate if ok else 0.0)
         return reply._replace(retry_after="") if ok else reply
 
     def _post(self, content: bytes, timeout: float | None) -> Response:
@@ -156,7 +204,19 @@ class Lane:
                 usage.cost_estimated = True
             return usage
 
-    def _reserve(self, estimate: float) -> Response | None:
+    def _affordable(self, prompt_tokens: int, max_output: int) -> int:
+        """How many output tokens the rest of the budget covers, up to what was asked for."""
+        if all(
+            b.spent + self._price.cost(prompt_tokens, max_output) <= b.limit for b in self._budgets
+        ):
+            return max_output
+        left = min(b.limit - b.spent for b in self._budgets) - self._price.cost(prompt_tokens, 0)
+        rate = self._price.rates(prompt_tokens)[1]
+        # One token less than fits, so that rounding can't push the reservation over the limit.
+        return min(max_output, int(left / rate) - 1) if rate and left > 0 else 0
+
+    def _reserve(self, prompt_tokens: int, max_output: int) -> Response | int:
+        """Reserve the most the call can cost. Returns the output tokens it may use."""
         with self._gateway.settled:
             while True:
                 if self._closed:
@@ -164,9 +224,11 @@ class Lane:
                 if self.usage.calls >= self._max_calls:
                     self.usage.refused_calls += 1
                     return _error(402, "call limit reached")
-                if any(b.spent + estimate > b.limit for b in self._budgets):
+                granted = self._affordable(prompt_tokens, max_output)
+                if granted < min(max_output, MIN_OUTPUT):
                     self.usage.refused_calls += 1
                     return _error(402, "spending limit reached")
+                estimate = self._price.cost(prompt_tokens, granted)
                 if all(b.spent + b.reserved + estimate <= b.limit for b in self._budgets):
                     break
                 # It fits once calls in flight settle for less than they reserved.
@@ -175,9 +237,10 @@ class Lane:
             self._in_flight.append(estimate)
             for budget in self._budgets:
                 budget.reserved += estimate
-            return None
+            return granted
 
-    def _settle(self, estimate: float, body: bytes | None, *, charge: bool) -> None:
+    def _settle(self, estimate: float, body: bytes | None, *, charge: float) -> None:
+        """`charge` is what the call counts as when the provider doesn't say what it used."""
         parsed = self._parse(body) if body is not None else None
         with self._gateway.settled:
             if parsed:
@@ -185,8 +248,8 @@ class Lane:
                 self.usage.input_tokens += input_tokens
                 self.usage.output_tokens += output_tokens
             else:
-                cost = estimate if charge else 0.0
-                self.usage.cost_estimated |= charge
+                cost = charge
+                self.usage.cost_estimated |= charge > 0
             if body is None:
                 self.usage.failed_calls += 1
             self.usage.cost_usd += cost
@@ -202,11 +265,53 @@ class Lane:
             usage = json.loads(body)["usage"]
             tokens = int(usage["prompt_tokens"]), int(usage["completion_tokens"])
             reported = usage.get("cost")
-            valid = isinstance(reported, int | float) and math.isfinite(reported) and reported >= 0
-            cost = float(reported) if valid else self._price.cost(*tokens)
+            cost = _bill(usage, reported) if _is_cost(reported) else self._price.cost(*tokens)
         except (ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError):
             return None
         return *tokens, cost
+
+
+def _is_cost(value: Any) -> TypeGuard[float]:
+    return isinstance(value, int | float) and math.isfinite(value) and value >= 0
+
+
+def _bill(usage: dict[str, Any], reported: float) -> float:
+    """With your own provider key, OpenRouter's cost is only its fee; the provider bills the rest."""
+    upstream = (usage.get("cost_details") or {}).get("upstream_inference_cost")
+    if not _is_cost(upstream):
+        return float(reported)
+    return float(reported + upstream if usage.get("is_byok", upstream > reported) else reported)
+
+
+def _only_an_error(body: bytes) -> bool:
+    """OpenRouter answers 200 when a model fails after it started."""
+    try:
+        data = json.loads(body)
+    except (ValueError, RecursionError):
+        return False
+    return (
+        isinstance(data, dict)
+        and bool(data.get("error"))
+        and not (data.get("usage") or data.get("choices"))
+    )
+
+
+def _choice(body: bytes) -> dict[str, Any]:
+    try:
+        choice = json.loads(body)["choices"][0]
+    except (ValueError, KeyError, IndexError, TypeError, RecursionError):
+        return {}
+    return choice if isinstance(choice, dict) else {}
+
+
+def _calls_key(message: dict[str, Any]) -> str:
+    """What identifies a message with tool calls. Some providers reuse the calls' ids."""
+    try:
+        calls = [(c["id"], c["function"]["name"], c["function"]["arguments"])
+                 for c in message["tool_calls"]]  # fmt: skip
+    except (KeyError, TypeError):
+        return ""
+    return json.dumps(calls) if calls else ""
 
 
 class Gateway:
@@ -311,13 +416,19 @@ class Gateway:
 def parse_price(model: str, entry: Any) -> Price:
     """Read one entry of an OpenRouter-style price catalogue."""
     try:
-        price = Price(float(entry["prompt"]), float(entry["completion"]))
-        for tier in entry.get("overrides") or []:
-            price = price._replace(
-                long_from=int(tier["min_prompt_tokens"]),
-                long_input=float(tier["prompt"]),
-                long_output=float(tier["completion"]),
-            )
+        base = float(entry["prompt"]), float(entry["completion"])
+        # Other conditions, such as the time of day, are ignored: the highest price is assumed.
+        price = Price(
+            *base,
+            tuple(
+                (
+                    int(tier.get("min_prompt_tokens") or 0),
+                    float(tier.get("prompt", base[0])),
+                    float(tier.get("completion", base[1])),
+                )
+                for tier in entry.get("overrides") or []
+            ),
+        )
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
         raise ConfigError(
             f"model '{model}' has no usable price; set input_price and output_price"

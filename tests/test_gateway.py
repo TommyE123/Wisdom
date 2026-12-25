@@ -94,7 +94,8 @@ def test_call_is_refused_before_it_can_cross_the_cap():
         return reply(cost=0.0)
 
     with gateway(handler) as g:
-        response = g.reviewers["Alpha"].call(PROMPT | {"max_tokens": 10_000_000})
+        g.panel_budget.limit = 0.0001
+        response = g.reviewers["Alpha"].call(PROMPT)
         assert response.status == 402
         assert g.reviewers["Alpha"].over_budget
         assert not calls
@@ -250,11 +251,11 @@ def test_a_call_may_use_exactly_what_is_left():
         lane = g.adjudicator
         seen = []
         reserve = lane._reserve
-        lane._reserve = lambda estimate: (seen.append(estimate), reserve(estimate))[1]
+        lane._reserve = lambda *asked: (seen.append(asked), reserve(*asked))[1]
         lane.call(PROMPT)
-        g.total.limit = seen[0]
+        g.total.limit = lane._price.cost(*seen[0])
         assert lane.call(PROMPT).status == 200
-        g.total.limit = seen[0] * 0.999
+        g.total.limit *= 0.999
         assert lane.call(PROMPT).status == 402
 
 
@@ -399,3 +400,140 @@ def test_overlapping_calls_leave_an_exact_cost():
         for thread in threads:
             thread.join()
         assert not g.adjudicator.recorded().cost_estimated
+
+
+def alpha(gateway, limit):
+    """A reviewer charged $1 per million tokens in and $2 out, with this much to spend."""
+    lane = gateway.reviewers["Alpha"]
+    lane._budgets[0].limit = limit
+    return lane
+
+
+def test_a_tight_budget_shortens_the_answer_instead_of_refusing():
+    sent = []
+
+    def handler(request):
+        sent.append(json.loads(request.content)["max_tokens"])
+        return reply(cost=0.0)
+
+    with gateway(handler) as g:
+        payload = PROMPT | {"max_tokens": 16384}
+        assert alpha(g, 0.02).call(payload).status == 200
+        assert 9_000 < sent[0] < 10_000
+        assert g.reviewers["Alpha"].usage.refused_calls == 0
+        # Too little for a useful answer.
+        assert alpha(g, 0.008).call(payload).status == 402
+        assert not g.reviewers["Alpha"].cut_short
+
+
+def test_shortened_calls_never_overshoot_together():
+    def handler(request):
+        time.sleep(0.005)
+        return reply(cost=json.loads(request.content)["max_tokens"] * 2e-6)
+
+    with gateway(handler) as g:
+        lane = alpha(g, 0.05)
+        payload = PROMPT | {"max_tokens": 16384}
+        threads = [threading.Thread(target=lane.call, args=(payload,)) for _ in range(8)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=10)
+        assert not any(t.is_alive() for t in threads)
+        assert 0.04 < lane.usage.cost_usd <= 0.05
+        assert g.total.reserved == pytest.approx(0)
+
+
+@pytest.mark.parametrize(("limit", "cut"), [(0.02, True), (1.0, False)])
+def test_an_answer_that_hits_a_lowered_limit_is_noted(limit, cut):
+    body = {"choices": [{"finish_reason": "length", "message": {}}], "usage": {}}
+    with gateway(lambda _: httpx.Response(200, json=body)) as g:
+        lane = alpha(g, limit)
+        lane.call(PROMPT | {"max_tokens": 16384})
+        assert lane.cut_short is cut
+
+
+def test_an_error_sent_as_a_success_costs_only_the_prompt():
+    body = {"error": {"code": 502, "message": "provider down"}}
+    with gateway(lambda _: httpx.Response(200, json=body)) as g:
+        answer = g.adjudicator.call(PROMPT | {"max_tokens": 16384})
+        assert refusal(answer) == (502, "the provider reported an error")
+        usage = g.adjudicator.usage
+        assert 0 < usage.cost_usd < 0.001
+        assert (usage.failed_calls, usage.cost_estimated) == (1, True)
+        assert g.total.reserved == 0
+
+
+@pytest.mark.parametrize(
+    ("usage", "cost"),
+    [
+        ({"cost": 0, "cost_details": {"upstream_inference_cost": 0.2}}, 0.2),
+        ({"cost": 0.01, "cost_details": {"upstream_inference_cost": 0.2}}, 0.21),
+        ({"cost": 0.2, "is_byok": True, "cost_details": {"upstream_inference_cost": 0.1}}, 0.3),
+        ({"cost": 0.2, "cost_details": {"upstream_inference_cost": 0.2}}, 0.2),
+        ({"cost": 0.2, "is_byok": False, "cost_details": {"upstream_inference_cost": 0.3}}, 0.2),
+        ({"cost": 0.2, "cost_details": {"upstream_inference_cost": None}}, 0.2),
+        ({"cost": 0.2, "cost_details": None}, 0.2),
+    ],
+)
+def test_what_your_own_provider_key_pays_is_counted(usage, cost):
+    tokens = {"prompt_tokens": 1, "completion_tokens": 1}
+    with gateway(lambda _: httpx.Response(200, json={"usage": tokens | usage})) as g:
+        g.adjudicator.call(PROMPT)
+        assert g.adjudicator.usage.cost_usd == pytest.approx(cost)
+
+
+def test_every_price_condition_is_covered_by_the_highest_price():
+    price = parse_price(
+        "m",
+        {
+            "prompt": "1",
+            "completion": "2",
+            "overrides": [
+                {"min_prompt_tokens": 200, "prompt": "2", "completion": "4"},
+                {"min_prompt_tokens": 100, "prompt": "1.5"},
+                {"utc_start": "08:00", "utc_end": "16:00", "completion": "3"},
+            ],
+        },
+    )
+    assert [price.rates(n) for n in (99, 100, 200)] == [(1, 3), (1.5, 3), (2, 4)]
+
+
+def test_only_one_output_limit_is_sent():
+    sent = []
+
+    def handler(request):
+        sent.append(json.loads(request.content))
+        return reply(cost=0.0)
+
+    config = CONFIG.format(port=1).replace(
+        'model = "lab/judge"',
+        'model = "lab/judge"\nextra_body = { max_completion_tokens = 500 }',
+    )
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    with Gateway(parse_config(config), ENV, client) as g:
+        g.adjudicator.call(PROMPT)
+    assert sent[0]["max_completion_tokens"] == 500
+    assert "max_tokens" not in sent[0]
+
+
+def test_dropped_reasoning_is_put_back_where_it_belongs():
+    def turn(name, **extra):
+        function = {"name": name, "arguments": "{}"}
+        return {"role": "assistant", "tool_calls": [{"id": "1", "function": function}]} | extra
+
+    sent = []
+    answers = [turn("read", reasoning_details=[{"data": "a"}]), {"content": "x"}, {"content": "x"}]
+
+    def handler(request):
+        sent.append(json.loads(request.content)["messages"])
+        return httpx.Response(200, json={"choices": [{"message": answers.pop(0)}]})
+
+    with gateway(handler) as g:
+        plain = {"role": "assistant", "content": "x"}
+        kept = turn("read", reasoning_details=[{"data": "own"}])
+        g.adjudicator.call({"messages": []})
+        g.adjudicator.call({"messages": [turn("read"), turn("search"), plain, kept]})
+        g.reviewers["Alpha"].call({"messages": [turn("read")]})
+    assert sent[1] == [turn("read", reasoning_details=[{"data": "a"}]), turn("search"), plain, kept]
+    assert sent[2] == [turn("read")]  # nothing crosses from one participant to another

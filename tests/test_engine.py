@@ -150,7 +150,7 @@ def test_engine_gets_a_throwaway_token_and_nothing_secret(monkeypatch, fake_engi
     assert call["background"] == "context"
     provider = call["config"]["custom_providers"]["wisdom"]
     assert (provider["url"], provider["api_key"]) == (LANE.url, LANE.token)
-    assert (provider["model"], provider["max_retries"]) == ("lab/alpha", 0)
+    assert provider["model"] == "lab/alpha"
     options = dict(zip(call["args"], call["args"][1:], strict=False))
     assert (options["--from"], options["--to"]) == (repo.base, repo.head)
     assert options["--repo"] == str(repo.path)

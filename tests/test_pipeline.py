@@ -133,6 +133,21 @@ def test_a_reviewer_that_crashes_or_runs_out_of_money_says_so(monkeypatch, go, r
     assert (gamma.state, gamma.error) == (ReviewerState.complete, "")
 
 
+def test_an_answer_cut_short_to_save_money_is_not_a_full_review(monkeypatch, go, repo):
+    real = Engine.review
+
+    def play(self, *args):
+        *_, reviewer, lane, _ = args
+        lane.cut_short = reviewer.name == "Alpha"
+        return real(self, *args)
+
+    monkeypatch.setattr(Engine, "review", play)
+    clean = report(head=repo.head)
+    alpha, beta, _ = go(alpha=clean, beta=clean, gamma=clean).reviewers
+    assert (alpha.state, beta.state) == (ReviewerState.partial, ReviewerState.complete)
+    assert alpha.error == "an answer was cut short to stay within its spending limit"
+
+
 def test_nothing_reviewable_is_not_a_clean_result(go):
     outcome = go(files=FILES[1:])
     assert (outcome.reviewers, outcome.findings, outcome.total.calls) == ([], [], 0)

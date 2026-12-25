@@ -137,7 +137,6 @@ class Engine:
                         "protocol": "openai",
                         "api_key": lane.token,
                         "model": reviewer.model,
-                        "max_retries": limits.request_retries,
                         "timeout_sec": limits.request_timeout_seconds + 10,
                     }
                 },

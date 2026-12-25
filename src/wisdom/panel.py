@@ -56,6 +56,9 @@ def run_panel(
             log.info("%s: %s; retrying", reviewer.name, outcome.error)
             time.sleep(min(30, 5 * attempts))
         lane.close()
+        if lane.cut_short and outcome.state is ReviewerState.complete:
+            outcome.state = ReviewerState.partial
+            outcome.error = "an answer was cut short to stay within its spending limit"
         if lane.over_budget and outcome.state is not ReviewerState.complete:
             outcome.error = f"reached its spending or call limit; {outcome.error}".rstrip("; ")
         run = ReviewerRun(

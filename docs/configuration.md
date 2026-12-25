@@ -26,7 +26,7 @@ reviewer_attempts = 2          # tries for a reviewer that fails outright, 1-5
 reviewer_timeout_minutes = 20  # for each try
 max_calls_per_reviewer = 300   # model calls
 request_timeout_seconds = 300  # for one model call
-request_retries = 2            # retries of one failed model call, 0-10
+request_retries = 2            # retries of one failed adjudicator call, 0-10
 
 [engine]                       # how OpenCodeReview runs
 effort = "low"                 # low, medium or high: 1, 2 or 3 rounds, so also what it costs
@@ -143,14 +143,21 @@ The prices above are examples; use your provider's. They are required unless the
 own, because without them the spending cap can't be enforced. On GitHub, also
 [pass the key to the workflow](github-setup.md#using-a-provider-directly).
 
+Some providers refuse `max_tokens` for some models. Set
+`extra_body = { max_completion_tokens = 16384 }` and Wisdom sends that instead.
+
 `openrouter` is built in. Define `[providers.openrouter]` yourself to add to it, for example to use
 only hosts that don't train on your code: [`examples/wisdom.toml`](../examples/wisdom.toml) shows how.
 
 ## Controlling cost
 
 `limits.max_usd` is a hard cap on one review. Before each call Wisdom reserves the most that call could
-cost, and refuses it if that would cross the cap. A reviewer that runs out stops there. If too few
-finish, the review is marked incomplete.
+cost. When the money left doesn't cover a long answer, Wisdom asks for a shorter one, and refuses the
+call if even that would cross the cap. A reviewer that runs out stops there. If too few finish, the
+review is marked incomplete.
+
+OpenCodeReview retries a failed call up to five times. That isn't configurable, and each attempt that
+times out counts at the most it could have cost.
 
 The cap relies on the prices being right. It also covers one review, not a month, so set a credit
 limit on the key itself.

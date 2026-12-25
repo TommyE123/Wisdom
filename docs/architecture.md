@@ -83,7 +83,12 @@ type it doesn't support) don't: the review says how many there were and lists th
 budget is counted in tokens. The gateway gives each OCR process a throwaway token, so the real key
 never enters its environment or configuration. It pins the model, records the provider-reported cost
 and refuses calls that could cross a cap. Before each call it reserves a worst-case estimate;
-concurrent calls wait for reservations to settle instead of overshooting together.
+concurrent calls wait for reservations to settle instead of overshooting together. When the full
+estimate no longer fits, the gateway lowers the call's output limit, down to 4,096 tokens, rather than
+stop a reviewer that has spent little. A reviewer whose answer hits a lowered limit counts as partial.
+
+The gateway also puts back `reasoning_details`, which OCR drops between tool calls. OpenRouter's
+documentation says to return them unmodified, and some models may refuse the request otherwise.
 
 **Part of the budget is reserved for adjudication**, because unverified findings are worthless to
 Wisdom.

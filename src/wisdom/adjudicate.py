@@ -62,6 +62,10 @@ class AdjudicationError(Exception):
     """Adjudication cannot continue."""
 
 
+class NoAnswerError(AdjudicationError):
+    """One conversation ended without an answer. Others may still succeed."""
+
+
 class Submission(BaseModel):
     """Base for what the adjudicator submits; unknown fields are ignored."""
 
@@ -219,6 +223,7 @@ class Session:
         self.config = config
         self.lane = lane
         self.deadline = deadline
+        self.stuck = 0
 
     def run[T: Submission](
         self, system: str, user: str, result: type[T], check: Callable[[T], list[str]] | None = None
@@ -241,19 +246,23 @@ class Session:
         for step in range(steps + MAX_CORRECTIONS + 1):
             closing = step >= steps - 1
             message = self._complete(messages, tools)
-            messages.append(
-                {k: message[k] for k in _KEEP if message.get(k) is not None} | {"role": "assistant"}
-            )
             calls = message.get("tool_calls") or []
+            cut_off = [_mend(call) for call in calls]
+            echo = {k: message[k] for k in _KEEP if message.get(k) is not None}
+            if not calls and not echo.get("content"):
+                echo["content"] = "(no answer)"  # providers refuse an empty message
+            messages.append(echo | {"role": "assistant"})
             if not calls:
                 messages.append(
                     {"role": "user", "content": "Use the tools. Finish by calling submit."}
                 )
                 continue
             answer: T | None = None
-            for call in calls:
+            for call, broken in zip(calls, cut_off, strict=True):
                 name, arguments = _arguments(call)
-                if name == "submit":
+                if broken:
+                    output = "Error: the arguments were cut off or not valid JSON. Send them again, shorter."
+                elif name == "submit":
                     try:
                         parsed = result.model_validate(arguments)
                     except ValidationError as exc:
@@ -280,7 +289,10 @@ class Session:
                 )
             if answer is not None:
                 return answer
-        raise AdjudicationError("the adjudicator did not submit a usable answer")
+        self.stuck += 1
+        # The second time, the model is the likely cause, and trying on would only spend money.
+        error = NoAnswerError if self.stuck == 1 else AdjudicationError
+        raise error("the adjudicator did not submit a usable answer")
 
     def _complete(
         self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]
@@ -352,6 +364,18 @@ class Session:
         return "Error: unknown tool"
 
 
+def _mend(call: dict[str, Any]) -> bool:
+    """Replace arguments that aren't JSON, which providers refuse to be sent back. True if it did."""
+    try:
+        json.loads(call["function"].get("arguments") or "{}")
+    except ValueError:
+        call["function"]["arguments"] = "{}"
+        return True
+    except (KeyError, TypeError, AttributeError):
+        pass
+    return False
+
+
 def _arguments(call: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     try:
         function = call["function"]
@@ -418,17 +442,13 @@ class Adjudicator:
             self._verify(candidates)
             self.record.verified = True
             if self.config.adjudicator.sweep:
-                self._sweep(candidates)
-                self.record.swept = True
+                self.record.swept = self._sweep(candidates)
             summary = self._compose()
         except AdjudicationError as exc:
             self.record.error = str(exc)
         except Exception as exc:  # whatever was already verified must still be reported
             log.exception("adjudication failed")
             self.record.error = f"internal error: {type(exc).__name__}"
-        for candidate in candidates:
-            if candidate.id not in self.findings:
-                self.findings[candidate.id] = _unverified(candidate)
         if any(f.status is Status.unverified for f in self.findings.values()):
             self.record.verified = False
         self._credit_duplicates()
@@ -440,16 +460,28 @@ class Adjudicator:
     # Verification
 
     def _verify(self, candidates: list[Candidate]) -> None:
+        """Decide every candidate. Any that couldn't be decided stay, as unverified."""
+        try:
+            self._verify_batches(candidates)
+        finally:
+            for candidate in candidates:
+                self.findings.setdefault(candidate.id, _unverified(candidate))
+
+    def _verify_batches(self, candidates: list[Candidate]) -> None:
         size = self.config.adjudicator.batch_size
         for i in range(0, len(candidates), size):
             batch = candidates[i : i + size]
             log.info("adjudicating %s", ", ".join(c.id for c in batch))
-            answer = self.session.run(
-                VERIFY,
-                self._verify_prompt(batch),
-                Decisions,
-                partial(self._problems, batch),
-            )
+            try:
+                answer = self.session.run(
+                    VERIFY,
+                    self._verify_prompt(batch),
+                    Decisions,
+                    partial(self._problems, batch),
+                )
+            except NoAnswerError as exc:  # one stuck conversation says nothing about the next
+                self.record.error = str(exc)
+                continue
             decided = {d.id: d for d in answer.decisions}
             for candidate in batch:
                 decision = decided.get(candidate.id)
@@ -582,7 +614,9 @@ class Adjudicator:
 
     # Sweep
 
-    def _sweep(self, candidates: list[Candidate]) -> None:
+    def _sweep(self, candidates: list[Candidate]) -> bool:
+        """Look for what everyone missed. False if part of the diff wasn't searched."""
+        failure: AdjudicationError | None = None
         known = "\n".join(
             f"- {c.path}:{c.start_line}: {c.reports[0].message[:200]}" for c in candidates
         )
@@ -591,7 +625,14 @@ class Adjudicator:
         for number, part in enumerate(parts, 1):
             log.info("sweeping for missed defects (%d of %d)", number, len(parts))
             prompt = f"{self._context()}\n\nAlready known, do not repeat:\n{known or '(nothing)'}\n\nDiff:\n{part}"
-            for item in self.session.run(SWEEP_PROMPT, prompt, Sweep).findings:
+            try:
+                found_here = self.session.run(SWEEP_PROMPT, prompt, Sweep).findings
+            except AdjudicationError as exc:
+                failure = exc
+                if isinstance(exc, NoAnswerError):
+                    continue
+                break  # what earlier parts found still has to be checked, or at least reported
+            for item in found_here:
                 found = self.repo.locate(item.path, item.code)
                 missed.append(
                     RawFinding(
@@ -606,6 +647,12 @@ class Adjudicator:
             for i, c in enumerate(cluster(missed, self.repo), 1)
         ]
         self._verify(extra)
+        if failure is None:
+            return True
+        self.record.error = str(failure)
+        if not isinstance(failure, NoAnswerError):
+            raise failure
+        return False
 
     def _sweep_parts(self) -> list[str]:
         """The reviewable diff in prompt-sized parts, split between hunks, nothing dropped."""

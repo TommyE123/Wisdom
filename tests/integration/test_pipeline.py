@@ -182,3 +182,33 @@ def test_files_the_engine_cannot_read_block_approval(tmp_path, pr, engine):
     assert sorted(result.files_excluded) == ["a.png", "big.py", "nul.js", "old.jar"]
     assert result.incomplete_reasons == ["2 changed file(s) too large or unreadable"]
     assert result.verdict is Verdict.comment
+
+
+def test_reasoning_dropped_by_the_engine_reaches_the_provider(checkout):
+    """OpenCodeReview doesn't return `reasoning_details`, so the gateway does."""
+    path, base, head = checkout
+    details = [{"type": "reasoning.encrypted", "data": "signature"}]
+
+    def think(body):
+        names = {t["function"]["name"] for t in body.get("tools") or []}
+        if "code_comment" not in names:
+            return []
+        if any(m["role"] == "tool" for m in body["messages"]):
+            return {"tool_calls": [tool("task_done", {"state": "DONE"})]}
+        call = tool("code_comment", {"comments": [comment("Division by zero")]})
+        return {"tool_calls": [call], "reasoning_details": details}
+
+    with FakeModels({"lab/alpha": think, "lab/beta": [], "lab/gamma": []}, judge) as models:
+        config = parse_config(CONFIG.format(port=models.port))
+        with Gateway(config, {"FAKE_API_KEY": KEY}) as gateway:
+            Engine.load(ENGINE).review(
+                Repo(path, base, head), config, config.panel[0], gateway.reviewers["Alpha"], ""
+            )
+        turns = [
+            m
+            for request in models.asked("lab/alpha")
+            for m in request["body"]["messages"]
+            if m.get("tool_calls")
+        ]
+    assert turns
+    assert all(m.get("reasoning_details") == details for m in turns)

@@ -401,7 +401,7 @@ def test_an_adjudicator_that_never_submits_is_stopped(repo, config, pr):
     config = config.model_copy(update={"adjudicator": short})
     lane = FakeLane(*[tool_call("list_files")] * 50)
     findings, record, _ = Adjudicator(repo, config, lane, pr, [PATH]).run(cluster(ONE, repo))
-    assert len(lane.payloads) == 6
+    assert len(lane.payloads) == 12  # one conversation may be bad luck, a second is not
     assert "Call submit now" in told(lane, 3)
     assert record.error == "the adjudicator did not submit a usable answer"
     assert findings[0].status is Status.unverified
@@ -492,3 +492,53 @@ def test_a_line_number_does_not_carry_over_to_another_file(tmp_path):
     assert problem == ""
     assert anchor
     assert anchor.start_line == 1
+
+
+def test_one_stuck_batch_does_not_stop_the_others(repo, config, pr):
+    judge = config.adjudicator.model_copy(update={"batch_size": 1, "max_steps": 3})
+    raws = [raw("Alpha", "Division by zero"), raw("Beta", "Blows up without any products")]
+    silent = [{"role": "assistant", "content": "hm"}]
+    lane = FakeLane(*[silent] * 6, submit(confirmed("C2")), EMPTY_SWEEP, SUMMARY)
+    findings, record, summary = Adjudicator(
+        repo, config.model_copy(update={"adjudicator": judge}), lane, pr, [PATH]
+    ).run(cluster(raws, repo))
+    assert {f.id: f.status for f in findings} == {
+        "C1": Status.unverified,
+        "C2": Status.confirmed,
+    }
+    assert (record.verified, record.swept, summary) == (False, True, "Adds average.")
+    assert record.error == "the adjudicator did not submit a usable answer"
+
+
+MISSED = tool_call(
+    "submit",
+    findings=[{"path": PATH, "code": DIVISION, "severity": "critical", "message": "By zero"}],
+)
+
+
+def test_a_sweep_finding_that_cannot_be_checked_is_still_reported(judge):
+    findings, record, *_ = judge([], MISSED, Response(402, b"{}"))
+    assert (findings["S1"].status, findings["S1"].severity) == (Status.unverified, "critical")
+    assert not record.verified
+
+
+def test_what_the_sweep_found_before_it_failed_is_still_checked(judge, monkeypatch):
+    monkeypatch.setattr("wisdom.adjudicate.DIFF_CHARS", 120)
+    findings, record, *_ = judge([], MISSED, Response(503, b""), submit(confirmed("S1")), SUMMARY)
+    assert findings["S1"].status is Status.confirmed
+    assert not record.swept
+    assert "503" in record.error
+
+
+def test_an_empty_answer_is_sent_back_in_a_valid_form(judge):
+    *_, lane = judge(ONE, [{"content": None}], submit(confirmed()), EMPTY_SWEEP, SUMMARY)
+    assert lane.payloads[1]["messages"][-2] == {"role": "assistant", "content": "(no answer)"}
+
+
+def test_cut_off_arguments_are_sent_back_as_valid_json(judge):
+    cut = {"id": "t", "type": "function", "function": {"name": "submit", "arguments": '{"deci'}}
+    findings, *_, lane = judge(ONE, cut, submit(confirmed()), EMPTY_SWEEP, SUMMARY)
+    [*_, echoed, answer] = lane.payloads[1]["messages"]
+    assert echoed["tool_calls"][0]["function"]["arguments"] == "{}"
+    assert "cut off" in answer["content"]
+    assert findings["C1"].status is Status.confirmed

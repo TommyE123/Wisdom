@@ -54,7 +54,7 @@ class FakeModels:
         script = self.reviewers[model]
         if callable(script):
             script = script(body)
-        if isinstance(script, int):
+        if isinstance(script, int | dict):
             return script
         names = {t["function"]["name"] for t in body.get("tools") or []}
         if "code_comment" not in names:
