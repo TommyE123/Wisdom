@@ -4,8 +4,8 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from wisdom.config import Config, Publish
-from wisdom.github import BOT, GitHub, GitHubError, publish, resolve
+from wisdom.config import DEFAULT_PATH, Config, ConfigError, Publish
+from wisdom.github import BOT, GitHub, GitHubError, Trigger, publish, resolve
 from wisdom.report import REVIEW_MARK, finding_mark
 
 from .factories import HEAD, finding, result, run
@@ -22,6 +22,8 @@ class FakeGitHub:
         self.permission = state.get("permission", "read")
         self.reject = state.get("reject", 0)
         self.body = state.get("body")
+        self.files = state.get("files", {})
+        self.app = state.get("app", "")
         self.writes = []
 
     def __call__(self, request):
@@ -47,16 +49,20 @@ class FakeGitHub:
         if path.startswith("collaborators/"):
             return httpx.Response(200, json={"permission": self.permission})
         if path.startswith("contents/"):
-            return httpx.Response(404, json={"message": "Not Found"})
+            text = self.files.get((path.removeprefix("contents/"), request.url.params["ref"]))
+            return httpx.Response(404 if text is None else 200, text=text or "{}")
         page = int(request.url.params["page"])
         items = {"pulls/7/reviews": self.reviews, "pulls/7/comments": self.comments}[path]
         return httpx.Response(200, json=items[(page - 1) * 100 : page * 100])
 
     @property
     def github(self):
-        return GitHub(
+        github = GitHub(
             "acme/shop", "token", client=httpx.Client(transport=httpx.MockTransport(self))
         )
+        if self.app:
+            github.trust_app(self.app)
+        return github
 
 
 def mine(state="COMMENTED", mark="0", **kw):
@@ -224,9 +230,118 @@ def test_nothing_reviewed_publishes_nothing():
 )
 def test_who_may_start_a_review(event, fork, permission, allowed):
     fake = FakeGitHub(fork=fork, permission=permission)
-    pr, reason = resolve(fake.github, 7, event, "someone")
+    pr, reason = resolve(fake.github, 7, Trigger(event, "someone"))
     assert (pr is not None) is allowed
     assert bool(reason) is not allowed
+
+
+def test_switching_to_an_app_keeps_earlier_reviews():
+    """Old comments are linked, and the old account's block is lifted."""
+    f = finding(severity="low")
+    comment = {"body": finding_mark(f), "line": 10, "html_url": "https://old"}
+    fake = FakeGitHub(
+        app="my-wisdom",
+        reviews=[
+            mine("CHANGES_REQUESTED"),
+            mine("CHANGES_REQUESTED", login="my-wisdom[bot]", id=6),
+        ],
+        comments=[comment | {"user": {"login": BOT}}],
+    )
+    publish(fake.github, result(f), Config())
+    assert fake.writes[0][2]["comments"] == []
+    assert [w[1] for w in fake.writes[1:]] == [
+        "pulls/7/reviews/5/dismissals",
+        "pulls/7/reviews/6/dismissals",
+    ]
+
+
+def test_only_the_named_app_is_trusted():
+    trigger = Trigger("pull_request", action="reopened")
+    for app, login, repeats in [
+        ("my-wisdom", "my-wisdom[bot]", False),
+        ("my-wisdom", BOT, False),
+        ("my-wisdom", "my-wisdom", True),
+        ("my-wisdom", "other[bot]", True),
+        ("", "my-wisdom[bot]", True),
+    ]:
+        fake = FakeGitHub(app=app, files=when("first"), reviews=[mine(login=login)])
+        assert (resolve(fake.github, 7, trigger)[0] is not None) is repeats
+
+
+@pytest.mark.parametrize(
+    "slug", ["My App", "my-wisdom[bot]", "https://github.com/apps/x", "-x", "x\n"]
+)
+def test_a_malformed_app_slug_is_refused(slug):
+    with pytest.raises(ConfigError, match="app-slug"):
+        FakeGitHub(app=slug).github  # noqa: B018 - building the client is the test
+
+
+def when(mode, path=DEFAULT_PATH):
+    return {(path, "b" * 40): f'[review]\nwhen = "{mode}"'}
+
+
+@pytest.mark.parametrize(
+    ("mode", "action", "reviews", "allowed"),
+    [
+        ("every_push", "opened", [], True),
+        ("every_push", "synchronize", [mine()], True),
+        ("first", "opened", [], True),
+        ("first", "reopened", [], True),
+        ("first", "ready_for_review", [], True),
+        ("first", "synchronize", [], False),
+        ("first", "", [], False),
+        ("first", "reopened", [mine()], False),
+        ("first", "reopened", [mine(login="mallory")], True),
+        ("manual", "opened", [], False),
+        ("manual", "synchronize", [], False),
+    ],
+)
+def test_when_automatic_reviews_run(mode, action, reviews, allowed):
+    fake = FakeGitHub(files=when(mode), reviews=reviews)
+    pr, reason = resolve(fake.github, 7, Trigger("pull_request", action=action))
+    assert (pr is not None) is allowed
+    assert (f"'{mode}'" in reason) is not allowed
+
+
+@pytest.mark.parametrize("mode", ["first", "manual"])
+@pytest.mark.parametrize("event", ["workflow_dispatch", "issue_comment"])
+def test_requests_by_hand_work_in_every_mode(mode, event):
+    fake = FakeGitHub(files=when(mode), reviews=[mine()], permission="write")
+    assert resolve(fake.github, 7, Trigger(event, "someone", "created"))[0]
+
+
+def test_preflight_ignores_when_but_not_the_fork_rule():
+    trigger = Trigger("pull_request", preflight=True)
+    assert resolve(FakeGitHub(files=when("manual")).github, 7, trigger)[0]
+    fork = FakeGitHub(files=when("manual"), fork=True)
+    assert not resolve(fork.github, 7, trigger)[0]
+
+
+def test_when_is_read_from_the_chosen_path():
+    fake = FakeGitHub(files=when("manual", "ci/wisdom.toml"))
+    trigger = Trigger("pull_request", action="opened")
+    assert resolve(fake.github, 7, trigger)[0]
+    assert not resolve(fake.github, 7, trigger, "ci/wisdom.toml")[0]
+    with pytest.raises(ConfigError, match="not found"):
+        resolve(fake.github, 7, trigger, "ci/typo.toml")
+
+
+@pytest.mark.parametrize("text", ['[review]\nwhen = "never"', "[review"])
+@pytest.mark.parametrize("event", ["pull_request", "issue_comment", "workflow_dispatch"])
+def test_an_invalid_configuration_starts_no_review(text, event):
+    trigger = Trigger(event, "someone", "opened")
+    fake = FakeGitHub(files={(DEFAULT_PATH, "b" * 40): text}, permission="write")
+    with pytest.raises(ConfigError):
+        resolve(fake.github, 7, trigger)
+    with pytest.raises(ConfigError, match="WISDOM_CONFIG"):
+        resolve(FakeGitHub(permission="write").github, 7, trigger, overlay=text)
+
+
+def test_the_overlay_decides_when_with_or_without_a_file():
+    trigger = Trigger("pull_request", action="opened")
+    manual = '[review]\nwhen = "manual"'
+    assert not resolve(FakeGitHub().github, 7, trigger, overlay=manual)[0]
+    assert not resolve(FakeGitHub(files=when("every_push")).github, 7, trigger, overlay=manual)[0]
 
 
 def test_repository_and_user_names_are_checked():

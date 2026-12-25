@@ -11,13 +11,14 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ValidationError
 
-from .github import BOT, GitHub
 from .models import ReviewerState, ReviewResult, Status
 from .report import marked_fingerprint
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
     from pathlib import Path
+
+    from .github import GitHub
 
 log = logging.getLogger("wisdom")
 ARTIFACT = "wisdom-result"
@@ -111,7 +112,7 @@ def load(directory: Path) -> tuple[list[ReviewResult], Feedback]:
     return list(results.values()), feedback
 
 
-def collect(github: GitHub, directory: Path, login: str = BOT) -> int:
+def collect(github: GitHub, directory: Path) -> int:
     """Download new results before GitHub expires them, and refresh the reactions people left."""
     directory.mkdir(parents=True, exist_ok=True)
     slug = github.repo.replace("/", "__")
@@ -137,7 +138,7 @@ def collect(github: GitHub, directory: Path, login: str = BOT) -> int:
     votes: dict[str, dict[str, list[int]]] = defaultdict(dict)
     for comment in github.pages("pulls/comments"):
         mark = marked_fingerprint(comment.get("body") or "")
-        if not mark or (comment.get("user") or {}).get("login") != login:
+        if not mark or (comment.get("user") or {}).get("login") not in github.accounts:
             continue
         number = comment["pull_request_url"].rsplit("/", 1)[-1]
         reactions = comment.get("reactions") or {}

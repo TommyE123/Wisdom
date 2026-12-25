@@ -1,4 +1,4 @@
-"""Configuration. Always read from the base commit, never from the pull request."""
+"""Configuration, from the base commit and the owner's overlay. Never from the pull request."""
 
 from __future__ import annotations
 
@@ -14,6 +14,8 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 DEFAULT_PATH = ".github/wisdom.toml"
+# Settings from outside the repository, laid over the file. In GitHub Actions, a variable.
+OVERLAY_ENV = "WISDOM_CONFIG"
 
 
 class ConfigError(Exception):
@@ -96,8 +98,10 @@ class Limits(Section):
 
 
 class Review(Section):
-    """What is reviewed."""
+    """What is reviewed, and when."""
 
+    # Pull request events only: a comment or the "Run workflow" button always works.
+    when: Literal["every_push", "first", "manual"] = "every_push"
     exclude: list[str] = Field(default_factory=list)
     include_pr_description: bool = True
 
@@ -174,21 +178,43 @@ class Config(Section):
         return hashlib.sha256(self.model_dump_json().encode()).hexdigest()
 
 
-def parse_config(text: str) -> Config:
-    """Parse and validate TOML text."""
+def _merge(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
+    """Tables merge key by key; anything else, lists included, is replaced."""
+    merged = dict(base)
+    if {"model", "provider"} & over.keys():
+        # Prices describe one model. Keeping them for another would break the spending cap.
+        merged = {k: v for k, v in base.items() if k not in ("input_price", "output_price")}
+    for key, value in over.items():
+        old = merged.get(key)
+        if isinstance(old, dict) and isinstance(value, dict):
+            merged[key] = _merge(old, value)
+        else:
+            merged[key] = value
+    return merged
+
+
+def _toml(text: str, source: str = "") -> dict[str, Any]:
     try:
-        return Config.model_validate(tomllib.loads(text))
+        return tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
-        raise ConfigError(f"invalid TOML: {exc}") from exc
+        raise ConfigError(f"{source}invalid TOML: {exc}") from exc
+
+
+def parse_config(text: str, overlay: str = "") -> Config:
+    """Parse TOML text, lay the overlay over it and validate the result."""
+    data = _merge(_toml(text), _toml(overlay, f"{OVERLAY_ENV}: "))
+    try:
+        return Config.model_validate(data)
     except ValidationError as exc:
         lines = [f"{'.'.join(map(str, e['loc'])) or 'config'}: {e['msg']}" for e in exc.errors()]
-        raise ConfigError("; ".join(lines)) from exc
+        source = f" (from the configuration file and {OVERLAY_ENV})" if overlay.strip() else ""
+        raise ConfigError("; ".join(lines) + source) from exc
 
 
-def load_config(path: Path, *, required: bool = False) -> Config:
-    """Load a file, or the defaults if it does not exist."""
-    if not path.is_file():
-        if required:
-            raise ConfigError(f"{path} not found")
-        return Config()
-    return parse_config(path.read_text(encoding="utf-8"))
+def load_config(path: Path, *, required: bool = False, overlay: str = "") -> Config:
+    """Load a file, or the defaults if it does not exist, and apply the overlay."""
+    if path.is_file():
+        return parse_config(path.read_text(encoding="utf-8"), overlay)
+    if required:
+        raise ConfigError(f"{path} not found")
+    return parse_config("", overlay)
