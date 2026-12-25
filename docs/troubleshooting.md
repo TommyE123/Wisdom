@@ -43,7 +43,8 @@ each model.
 
 ## The review was cancelled
 
-A new push replaces a review that is still running, and so does reopening the pull request or marking
-it ready. With `when` set to `"first"` a push doesn't, and with `"manual"` none of them do. While one runs, only the newest further request
-waits, so an older waiting one is cancelled. If neither explains it, remove any `concurrency` setting
-from your own workflow file. Wisdom has its own.
+A new push replaces a review that is still running, and so does reopening the pull request or
+marking it ready. With `when` set to `"first"` a push doesn't, and with `"manual"` none of them do.
+While one runs, only the newest further request waits, so an older waiting one is cancelled. If
+neither explains it, remove any `concurrency` setting from your own workflow file. Wisdom has its
+own.
