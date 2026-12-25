@@ -87,7 +87,8 @@ people. When they are off, a clean review is posted as a comment.
 
 ## Choosing models
 
-Listing any `[[reviewers]]` replaces the whole default panel, so list every reviewer you want. Each
+Listing any `[[reviewers]]` replaces the whole default panel, so list every reviewer you want. One is
+enough if you also set `min_reviewers = 1` under `[limits]`; otherwise Wisdom needs at least two. Each
 takes these settings, and all but `name` and `enabled` also work under `[adjudicator]`:
 
 | Setting        | Default        | Meaning                                                              |
