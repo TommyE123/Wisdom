@@ -30,7 +30,7 @@ def judge(request):
     else:
         decision = {
             "id": "C1", "status": "confirmed", "severity": "high", "title": "Crashes", "problem": "p",
-            "impact": "i", "reason": "r", "path": PATH, "code": "    return total(items) / len(items)",
+            "impact": "i", "steps": [{"source": "a", "target": "b", "text": "c"}] * 2, "reason": "r", "path": PATH, "code": "    return total(items) / len(items)",
         }  # fmt: skip
         answer = {"decisions": [decision]}
     call = {"id": "1", "function": {"name": "submit", "arguments": json.dumps(answer)}}

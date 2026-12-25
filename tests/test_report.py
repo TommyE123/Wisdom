@@ -273,8 +273,13 @@ def test_model_text_is_only_ever_a_label(hostile):
         entry.split(": " if "p2: " in entry or "p4: " in entry else " as ", 1)[1]
         for entry in lines[2:]
     ]
-    assert not re.search(r"[<>%:;#@`$&{}\[\]|~^\\\"\u202e\u2028]", "".join(labels))
+    assert not re.search(r"[\n<>%:;#@`$&{}\[\]|~^\\\"\u202e\u2028]", "".join(labels))
     assert body.count("```") == 2
+
+
+def test_labels_keep_the_signs_that_carry_meaning():
+    text = "doesn\u2019t \u2192 total \u2265 \u22121 \u2026 \u20ac5 e\u0301"
+    assert f": {text}\n" in render(result(finding(steps=[step(text=text), step()])))
 
 
 def test_steps_that_cannot_be_drawn_leave_only_the_words():

@@ -167,8 +167,9 @@ Decide every id, then call submit."""
 
 DIAGRAM = """
 
-For a confirmed critical or high finding, also give `steps` if a sequence of 2-8 events between parts of the \
-system shows how it goes wrong better than the prose does. Otherwise leave `steps` out."""
+For a confirmed critical or high finding, also give `steps` if a sequence of 2-8 events shows how it goes wrong \
+better than the prose does. Use at most 6 parts of the system, with names of at most 40 characters. \
+Otherwise leave `steps` out."""
 
 SWEEP_PROMPT = (
     RULES

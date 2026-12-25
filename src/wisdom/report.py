@@ -9,12 +9,15 @@ from __future__ import annotations
 import hashlib
 import html
 import re
+import unicodedata
 from typing import Any
 
 from .models import Finding, ReviewerState, ReviewResult, Severity, Status, Verdict
 
 BODY_LIMIT = 60_000
 MAX_PARTICIPANTS = 6
+# Unicode categories: accents, mathematical and currency signs, dashes and quotation marks.
+_MEANINGFUL = {"Mn", "Mc", "Sm", "Sc", "Pd", "Pi", "Pf"}
 ZW = "\u200b"
 REVIEW_MARK = "<!-- wisdom:review:"
 _FINDING_MARK = re.compile(r"<!-- wisdom:finding:([0-9a-f]{16}) -->")
@@ -96,9 +99,12 @@ def _label(text: str) -> str:
     """Text that Mermaid, HTML and Markdown can't act on: other ASCII becomes its full-width twin."""
 
     def safe(c: str) -> str:
-        if c.isalnum() or c in " .,_-+*/=()'?!":
+        if c.isalnum() or c in " .,_-+*/=()'?!…":
             return c
-        return chr(ord(c) + 0xFEE0) if "!" <= c <= "~" else " "
+        if "!" <= c <= "~":
+            return chr(ord(c) + 0xFEE0)
+        # Losing an accent, a quote or a sign such as ≥ could change what the step says.
+        return c if unicodedata.category(c) in _MEANINGFUL else " "
 
     return " ".join("".join(map(safe, text.replace("`", ""))).split())
 
