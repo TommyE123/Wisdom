@@ -4,7 +4,7 @@ import zipfile
 
 import httpx
 
-from wisdom.github import BOT, GitHub
+from wisdom.github import GitHub
 from wisdom.history import collect, load, missed_by_all, statistics, table
 from wisdom.report import finding_mark
 
@@ -58,7 +58,7 @@ def test_collect_and_load(tmp_path):
             return httpx.Response(200, content=archive.getvalue())
         comment = {
             "body": finding_mark(r.findings[0]),
-            "user": {"login": BOT},
+            "user": {"login": "my-wisdom[bot]"},
             "pull_request_url": "https://api.github.com/repos/acme/shop/pulls/7",
             "reactions": {"+1": 1, "-1": 0},
         }
@@ -67,6 +67,7 @@ def test_collect_and_load(tmp_path):
         )
 
     github = GitHub("acme/shop", "t", client=httpx.Client(transport=httpx.MockTransport(handler)))
+    github.trust_app("my-wisdom")
     assert collect(github, tmp_path) == 1
     assert collect(github, tmp_path) == 0  # already saved
     (tmp_path / "junk.json").write_text("{}")

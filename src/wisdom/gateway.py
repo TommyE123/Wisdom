@@ -225,7 +225,10 @@ class Gateway:
             name = config.provider(ref.provider).api_key_env
             value = env.get(name, "").strip()
             if not value:
-                raise ConfigError(f"{name} is not set (needed by provider '{ref.provider}')")
+                raise ConfigError(
+                    f"{name} is not set (needed by provider '{ref.provider}'). In GitHub Actions, add "
+                    "it as a repository secret and pass it under `secrets:` in the calling workflow"
+                )
             self.keys[name] = value
         self.prices = self._load_prices(refs)
 

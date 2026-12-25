@@ -46,7 +46,7 @@ jobs:
 
       # Unit tests, and integration tests with the real engine and simulated models.
       - name: Run the tests
-        run: uv run --locked pytest --cov --cov-report=term-missing --cov-report=xml --junitxml=junit.xml -o junit_family=legacy
+        run: uv run --locked pytest -rs --cov --cov-report=term-missing --cov-report=xml --junitxml=junit.xml -o junit_family=legacy
 
       # Tokenless, so the job that runs pull request code holds no credential. Informational: a
       # Codecov problem never fails the tests.

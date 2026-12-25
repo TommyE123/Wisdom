@@ -48,8 +48,13 @@ credit. One OpenRouter key covers every default model.
 4. **Check it for free.** Open **Actions > Wisdom > Run workflow**, enter a pull request number and
    tick **Only check the setup**. No model is called.
 
-From then on Wisdom reviews each pull request. You can also comment `/wisdom review` on one.
-[Add Wisdom to a repository](docs/github-setup.md) has the details.
+From then on Wisdom reviews every push to a pull request. You can also comment `/wisdom review` on one.
+
+- **Prefer fewer reviews?** Set it to review
+  [once for each pull request, or only when asked](docs/github-setup.md#choosing-how-often-it-runs).
+- **Other models?** Change them in
+  [a GitHub setting](docs/github-setup.md#changing-models-without-editing-a-file), with no code to edit.
+- **Its own name and owl?** Post as [your own GitHub App](docs/github-setup.md#posting-under-its-own-name-and-picture).
 
 ### On your own computer
 
@@ -109,8 +114,8 @@ You pay the model providers directly. Wisdom adds nothing.
 
 ## Security in short
 
-- Pull request code is never checked out or run, and Wisdom's configuration is read from the base
-  commit, so a pull request can't change how it is reviewed.
+- Pull request code is never checked out or run, and Wisdom's configuration never comes from the pull
+  request, so it can't change how it is reviewed.
 - The step that talks to models can't write to GitHub. The job that publishes has no provider key.
 - The review engine never sees your key. It gets a throwaway token for a local gateway.
 - Pull requests from forks are reviewed only when someone with write access asks.

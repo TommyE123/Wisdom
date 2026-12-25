@@ -9,6 +9,7 @@ import httpx
 import pytest
 
 from wisdom import cli
+from wisdom.config import Config, parse_config
 from wisdom.gateway import Gateway
 from wisdom.models import PullRequest, ReviewResult
 
@@ -27,7 +28,13 @@ def wisdom(monkeypatch):
             cli.main()
         return stop.value.code
 
-    for name in ("GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY", "GITHUB_TOKEN", "WISDOM_ENGINE_DIR"):
+    for name in (
+        "GITHUB_OUTPUT",
+        "GITHUB_STEP_SUMMARY",
+        "GITHUB_TOKEN",
+        "WISDOM_CONFIG",
+        "WISDOM_ENGINE_DIR",
+    ):
         monkeypatch.delenv(name, raising=False)
     return call
 
@@ -58,7 +65,7 @@ def test_review_writes_the_result_and_prints_it(wisdom, local, tmp_path, capsys,
     written = ReviewResult.model_validate_json(out.read_text())
     assert (written.pr.base_sha, written.pr.head_sha) == checkout[1:]
     assert (written.pr.repo, written.pr.number) == ("local", 0)
-    assert "## Wisdom: Request changes" in capsys.readouterr().out
+    assert "## 🦉 Wisdom: 🛑 Request changes" in capsys.readouterr().out
     assert "FAKE_API_KEY" not in cli.os.environ
 
 
@@ -66,7 +73,7 @@ def test_the_summary_goes_to_the_workflow_page(wisdom, local, tmp_path, capsys, 
     page = tmp_path / "summary.md"
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(page))
     assert wisdom("review", *local, "--out", tmp_path / "r.json") == 0
-    assert "## Wisdom: Request changes" in page.read_text()
+    assert "## 🦉 Wisdom: 🛑 Request changes" in page.read_text()
     assert capsys.readouterr().out == ""
 
 
@@ -175,9 +182,9 @@ def test_resolve_hands_the_commits_to_the_next_job(wisdom, monkeypatch, tmp_path
 @pytest.mark.parametrize("change", [("--pr", 8), ("--head", "c" * 40), ("--github-repo", "a/b")])
 def test_publish_checks_whose_result_it_is(wisdom, monkeypatch, tmp_path, change):
     fake = FakeGitHub()
-    monkeypatch.setattr(cli, "_github", lambda _: fake.github)
+    monkeypatch.setattr(cli, "_github", lambda *_: fake.github)
     path = tmp_path / "r.json"
-    path.write_text(result(finding()).model_dump_json())
+    path.write_text(result(finding(), config_sha256=Config().sha256()).model_dump_json())
     args = ["publish", "--result", path, "--base", "b" * 40, "--github-repo", "Acme/Shop"]
     args += ["--pr", 7, "--head", HEAD]
     assert wisdom(*args, *change) == 2
@@ -186,23 +193,31 @@ def test_publish_checks_whose_result_it_is(wisdom, monkeypatch, tmp_path, change
     assert len(fake.writes) == 1
 
 
-def test_publish_uses_the_base_configuration_and_the_given_account(wisdom, monkeypatch, tmp_path):
+def test_publish_reads_the_base_configuration_and_posts_as_the_app(wisdom, monkeypatch, tmp_path):
+    policy = parse_config("[publish]\napprove = true")
     path = tmp_path / "r.json"
-    path.write_text(result(finding()).model_dump_json())
+    path.write_text(result(finding(), config_sha256=policy.sha256()).model_dump_json())
     asked, used = [], []
-    github = SimpleNamespace(config_at=lambda *where: asked.append(where) or "the policy")
-    monkeypatch.setattr(cli, "_github", lambda _: github)
-    monkeypatch.setattr(cli, "publish", lambda *args: used.append(args[2:]))
+
+    def client(_args, token=""):
+        read = lambda *where: asked.append((token, *where)) or policy  # noqa: E731
+        return SimpleNamespace(config_at=read, token=token)
+
+    monkeypatch.setattr(cli, "_github", client)
+    monkeypatch.setattr(cli, "publish", lambda *args: used.append((args[0].token, args[2])))
+    monkeypatch.setenv("WISDOM_APP_TOKEN", "app-token")
+    monkeypatch.setenv("WISDOM_CONFIG", "the overlay")
     args = ["publish", "--result", path, "--base", "b" * 40, "--github-repo", "acme/shop"]
-    args += ["--pr", 7, "--head", HEAD, "--config-path", "w.toml", "--login", "bot"]
+    args += ["--pr", 7, "--head", HEAD, "--config-path", "w.toml"]
     assert wisdom(*args) == 0
-    assert asked == [("b" * 40, "w.toml")]
-    assert used == [("the policy", "bot")]
+    # The app may post, but has no access to the code, so the job's own token reads the file.
+    assert asked == [("", "b" * 40, "w.toml", "the overlay")]
+    assert used == [("app-token", policy)]
 
 
 def test_the_client_uses_the_token_and_api_of_the_workflow(monkeypatch):
     monkeypatch.setenv("GITHUB_TOKEN", "ghs")
-    args = argparse.Namespace(github_repo="acme/shop")
+    args = argparse.Namespace(github_repo="acme/shop", app_slug="")
     monkeypatch.delenv("GITHUB_API_URL", raising=False)
     client = cli._github(args).client
     assert (client.base_url.host, client.headers["authorization"]) == (
@@ -218,7 +233,7 @@ def test_collected_results_become_statistics(wisdom, monkeypatch, tmp_path, caps
     monkeypatch.setattr(cli, "_github", lambda _: "client")
     monkeypatch.setattr(cli, "collect", lambda *args: asked.append(args) or 1)
     assert wisdom("collect", "--github-repo", "acme/shop", "--dir", tmp_path) == 0
-    assert asked == [("client", tmp_path, "github-actions[bot]")]
+    assert asked == [("client", tmp_path)]
     (tmp_path / "one.json").write_text(result(finding()).model_dump_json())
     assert wisdom("stats", "--dir", tmp_path) == 0
     assert "| Alpha | lab/alpha | 1 |" in capsys.readouterr().out

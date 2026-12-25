@@ -1,0 +1,21 @@
+"""How much each account may store."""
+
+
+class QuotaExceeded(Exception):
+    """The account has no space left."""
+
+
+class Quota:
+    def __init__(self, limits: dict[str, int], used: dict[str, int]) -> None:
+        self.limits = limits
+        self.used = used
+
+    def remaining(self, account: str) -> int:
+        """Bytes left. Raises QuotaExceeded when there are none."""
+        left = self.limits[account] - self.used.get(account, 0)
+        if left <= 0:
+            raise QuotaExceeded(account)
+        return left
+
+    def add(self, account: str, size: int) -> None:
+        self.used[account] = self.used.get(account, 0) + size

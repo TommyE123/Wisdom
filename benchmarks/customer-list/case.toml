@@ -1,0 +1,2 @@
+title = "Sort the customer list"
+body = "Adds a `sort` parameter to the customer page: by name, by city or newest first."

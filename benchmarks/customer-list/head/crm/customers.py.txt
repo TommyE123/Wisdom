@@ -1,0 +1,17 @@
+"""The customer list."""
+
+import sqlite3
+
+SORTS = {
+    "name": "name, id",
+    "city": "city, name, id",
+    "newest": "created_at DESC, id DESC",
+}
+
+
+def list_customers(db: sqlite3.Connection, team_id: int, sort: str = "name") -> list[tuple]:
+    order = SORTS.get(sort, SORTS["name"])
+    return db.execute(
+        f"SELECT id, name, city, created_at FROM customers WHERE team_id = ? ORDER BY {order}",
+        (team_id,),
+    ).fetchall()

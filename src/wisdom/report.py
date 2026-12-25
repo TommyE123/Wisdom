@@ -7,6 +7,7 @@ no mentions, no raw HTML, no images or disguised links, no hidden comments.
 from __future__ import annotations
 
 import hashlib
+import html
 import re
 from typing import Any
 
@@ -18,9 +19,15 @@ REVIEW_MARK = "<!-- wisdom:review:"
 _FINDING_MARK = re.compile(r"<!-- wisdom:finding:([0-9a-f]{16}) -->")
 
 HEADLINE = {
-    Verdict.approve: "Approve",
-    Verdict.comment: "Comment",
-    Verdict.request_changes: "Request changes",
+    Verdict.approve: "✅ Approve",
+    Verdict.comment: "💬 Comment",
+    Verdict.request_changes: "🛑 Request changes",
+}
+SEVERITY = {
+    Severity.critical: "🔴 Critical",
+    Severity.high: "🟠 High",
+    Severity.medium: "🟡 Medium",
+    Severity.low: "🔵 Low",
 }
 
 
@@ -113,7 +120,7 @@ def inline_comment(finding: Finding, show_reviewers: bool) -> dict[str, Any]:
     if finding.anchor is None:
         raise ValueError("finding has no anchor")
     a = finding.anchor
-    title = f"**{finding.severity.value.capitalize()}: {line(finding.title)}**"
+    title = f"**{SEVERITY[finding.severity]}: {line(finding.title)}**"
     comment: dict[str, Any] = {
         "path": a.path,
         "line": a.end_line,
@@ -169,53 +176,43 @@ def _counts(result: ReviewResult) -> str:
     )
 
 
-def _confirmed(
+def _heading(finding: Finding) -> str:
+    """One line that says what a finding is, in HTML because `<summary>` ignores Markdown."""
+    human = finding.status is Status.needs_human
+    label = "🤔 Needs human judgement" if human else SEVERITY[finding.severity]
+    title = re.sub(r"`([^`]+)`", r"<code>\1</code>", html.escape(line(finding.title)))
+    where = html.escape(_where(finding).strip("`"))
+    severity = f", {finding.severity.value}" if human else ""
+    heading = f"<b>{label}:</b> {title} (<code>{where}</code>{severity})"
+    # Outside `<summary>` Markdown still applies, even inside `<code>`: __init__.py would turn bold.
+    return re.sub(r"[\\`*_~\[\]]", lambda c: f"&#{ord(c[0])};", heading)
+
+
+def _entries(
     result: ReviewResult, inline: set[str], already_open: dict[str, str], show_reviewers: bool
-) -> list[str]:
-    """Confirmed findings by severity. Those in `inline` have their detail on the diff."""
-    parts = []
-    for severity in Severity:
-        group = [
-            f for f in result.findings if f.status is Status.confirmed and f.severity is severity
-        ]
-        if group:
-            parts.append(f"### {severity.value.capitalize()}")
-        for f in group:
-            head = f"**{line(f.title)}** ({_where(f)})"
-            if f.id in inline:
-                parts.append(f"- {head}")
-            elif f.fingerprint in already_open:
-                link = f"[see the earlier comment]({already_open[f.fingerprint]})"
-                # The code is the same but the defect may not be, so say what this one is.
-                parts.append(f"- {head}: {line(f.problem, 300)} Raised before, {link}.")
-            else:
-                parts.append(f"{head}\n\n{_detail(f, show_reviewers, suggest=False)}")
-    return parts
-
-
-def _unsettled(result: ReviewResult, show_reviewers: bool) -> list[str]:
-    parts = []
+) -> list[tuple[str, str]]:
+    """Each finding a person should see, worst first: in full, and as one line for a long review."""
+    confirmed = [f for f in result.findings if f.status is Status.confirmed]
     human = [f for f in result.findings if f.status is Status.needs_human]
-    if human:
-        parts.append("### Needs human judgement")
-        parts += [
-            f"**{line(f.title)}** ({_where(f)}, {f.severity.value})\n\n"
-            f"{_detail(f, show_reviewers, suggest=False)}"
-            for f in human
-        ]
-    unverified = sum(f.status is Status.unverified for f in result.findings)
-    if unverified:
-        parts.append(
-            f"{unverified} finding(s) were raised but never verified, so they are not shown here. "
-            "They are in the run's `result.json` artifact."
-        )
-    return parts
+    entries = []
+    for f in [*sorted(confirmed, key=lambda f: f.severity.rank), *human]:
+        head = _heading(f)
+        if f.id in inline:
+            full = f"{head}: see the comment on the code."
+        elif f.status is Status.confirmed and f.fingerprint in already_open:
+            link = f"[see the earlier comment]({already_open[f.fingerprint]})"
+            # The code is the same but the defect may not be, so say what this one is.
+            full = f"{head}: {line(f.problem, 300)} Raised before, {link}."
+        else:
+            full = _details(head, _detail(f, show_reviewers, suggest=False))
+        entries.append((full, head))
+    return entries
 
 
 def _footer(result: ReviewResult, show_reviewers: bool) -> str:
     parts = []
     if show_reviewers and result.reviewers:
-        parts.append(_details("Reviewers and cost", _reviewer_table(result)))
+        parts.append(_details("📊 Reviewers and cost", _reviewer_table(result)))
     if result.files_excluded:
         listed = "\n".join(f"- {code_span(p)}" for p in result.files_excluded[:100])
         parts.append(_details(f"{len(result.files_excluded)} changed file(s) not reviewed", listed))
@@ -240,11 +237,11 @@ def render(
     notes: list[str] | None = None,
 ) -> str:
     """The review body."""
-    parts = [f"## Wisdom: {HEADLINE[result.verdict]}", _counts(result)]
+    parts = [f"## 🦉 Wisdom: {HEADLINE[result.verdict]}", _counts(result)]
     if not result.complete:
         reasons = "; ".join(line(r, 300) for r in result.incomplete_reasons)
         parts.append(
-            f"> **This review is incomplete:** {reasons}. Do not read it as a clean result."
+            f"> ⚠️ **This review is incomplete:** {reasons}. Do not read it as a clean result."
         )
     parts += [f"> {line(n, 400)}" for n in notes or []]
     if result.files_excluded:
@@ -253,12 +250,25 @@ def render(
         )
     if result.summary:
         parts.append(clean(result.summary, 2000))
-    parts += _confirmed(result, inline or set(), already_open or {}, show_reviewers)
-    parts += _unsettled(result, show_reviewers)
+    unverified = sum(f.status is Status.unverified for f in result.findings)
+    if unverified:
+        parts.append(
+            f"{unverified} finding(s) were raised but never verified, so they are not shown here. "
+            "They are in the run's `result.json` artifact."
+        )
+    entries = _entries(result, inline or set(), already_open or {}, show_reviewers)
     tail = _footer(result, show_reviewers)
-    body = "\n\n".join(parts)
-    room = BODY_LIMIT - len(tail)
-    if len(body) > room:
-        note = "*Shortened; the full result is in the run's artifact.*"
-        body = f"{body[:room].rsplit(chr(10) * 2, 1)[0]}\n\n{note}"
-    return f"{body}\n\n{tail}"
+    shown = [full for full, _ in entries]
+    body = "\n\n".join([*parts, *shown, tail])
+    if len(body) > BODY_LIMIT:
+        parts.append("*Shortened; the full result is in the run's artifact.*")
+        # Whole entries only: a cut inside one would swallow the footer. The least serious go first.
+        for i in reversed(range(len(entries))):
+            shown[i] = entries[i][1]
+            body = "\n\n".join([*parts, *shown, tail])
+            if len(body) <= BODY_LIMIT:
+                break
+        while len(body) > BODY_LIMIT and shown:
+            shown.pop()
+            body = "\n\n".join([*parts, *shown, tail])
+    return body
