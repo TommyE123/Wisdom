@@ -67,9 +67,10 @@ files from review; this was reproduced. In range mode OCR reads file contents fr
 through git, so reviewing the head does not need it on disk. Wisdom's own configuration is read from
 base for the same reason.
 
-**A file too large for OCR makes the review incomplete.** Otherwise padding a file would hide it.
-Other files OCR leaves out (deleted, excluded by its rules, or of a type it doesn't support) don't:
-the review says how many there were and lists them.
+**A file OCR can't read makes the review incomplete.** That means one that is too large, or that OCR
+takes for binary without an image, font, archive or similar extension. Otherwise padding a file or
+adding a NUL byte would hide it. Other files OCR leaves out (deleted, excluded by its rules, or of a
+type it doesn't support) don't: the review says how many there were and lists them.
 
 **A metering gateway sits between OCR and the provider.** OCR reports tokens but not money, and its
 budget is counted in tokens. The gateway gives each OCR process a throwaway token, so the real key
