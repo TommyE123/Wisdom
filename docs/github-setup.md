@@ -50,8 +50,9 @@ Set `when` under `[review]` in the [configuration](#configuration):
 A `/wisdom review` comment and the **Run workflow** button work in every mode. With `"every_push"`,
 a push cancels a review that is still running.
 
-With `"first"`, opening includes reopening and marking a draft ready, and a review you asked for
-counts as the first. If the first review fails, or GitHub couldn't start it because of a merge
+With `"first"`, opening includes reopening and marking a draft ready. A review counts, even one you
+asked for, once it is published. Reopening or marking ready before then cancels the running review
+and starts another. If the first review fails, or GitHub couldn't start it because of a merge
 conflict, ask for one with a comment.
 
 ## Configuration
