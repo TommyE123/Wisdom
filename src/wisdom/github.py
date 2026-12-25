@@ -29,7 +29,7 @@ log = logging.getLogger("wisdom")
 PAGE = 100
 BOT = "github-actions[bot]"
 type Attempt = tuple[Verdict, set[str], list[dict[str, Any]]]
-_SLUG = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?$")
+_SLUG = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?")
 _REPO = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$")
 
 
@@ -69,7 +69,7 @@ class GitHub:
 
     def trust_app(self, slug: str) -> None:
         """Also count the owner's app. The default account stays, for reviews from before the app."""
-        if not _SLUG.match(slug):
+        if not _SLUG.fullmatch(slug):
             raise ConfigError("app-slug must be the last part of https://github.com/apps/...")
         self.accounts = {BOT, f"{slug}[bot]"}
 

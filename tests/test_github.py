@@ -264,7 +264,9 @@ def test_only_the_named_app_is_trusted():
         assert (resolve(fake.github, 7, trigger)[0] is not None) is repeats
 
 
-@pytest.mark.parametrize("slug", ["My App", "my-wisdom[bot]", "https://github.com/apps/x", "-x"])
+@pytest.mark.parametrize(
+    "slug", ["My App", "my-wisdom[bot]", "https://github.com/apps/x", "-x", "x\n"]
+)
 def test_a_malformed_app_slug_is_refused(slug):
     with pytest.raises(ConfigError, match="app-slug"):
         FakeGitHub(app=slug).github  # noqa: B018 - building the client is the test

@@ -1,4 +1,4 @@
-"""Configuration. Always read from the base commit, never from the pull request."""
+"""Configuration, from the base commit and the owner's overlay. Never from the pull request."""
 
 from __future__ import annotations
 

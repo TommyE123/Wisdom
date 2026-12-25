@@ -47,12 +47,13 @@ Never call Wisdom from `pull_request_target`. It refuses to run on that event.
   Treat Wisdom as an extra reviewer, not a gate.
 - **Anyone who can push a branch can reach your secrets.** They can edit a workflow file on that
   branch. This is true of every repository secret on GitHub, with or without Wisdom.
-- **`WISDOM_CONFIG` skips code review.** Anyone with write access to an organisation's repository, or
-  any collaborator on a personal one, can edit repository variables. They could raise the spending
-  cap, turn on approvals or send code and the key to another provider, without a pull request. They
-  could already do the same by pushing a workflow file that uses the key, so this trusts nobody new.
-  Only organisation owners, and people they delegate it to, can edit organisation variables. To rule
-  it out, remove the `WISDOM_CONFIG` line from your workflow file.
+- **`WISDOM_CONFIG` skips code review.** Anyone with write access to an organisation's repository,
+  or any collaborator on a personal one, can edit repository variables. They could raise the
+  spending cap, turn on approvals (with an app, nothing else stands in the way) or send code and the
+  key to another provider, without a pull request. They could already do the same by pushing a
+  workflow file that uses the key, so this trusts nobody new. Only organisation owners, and people
+  they delegate it to, can edit organisation variables. To rule it out, remove the `WISDOM_CONFIG`
+  line from your workflow file.
 - **Your GitHub App's private key works everywhere the app is installed.** Anyone who gets it can
   read, comment on and approve pull requests in all of those repositories, though not change their
   code. Install the app only where Wisdom runs, and give it no other permission.

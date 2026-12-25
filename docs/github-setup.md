@@ -78,11 +78,11 @@ The variable is laid over the configuration file and wins where both set somethi
 
 - Lists are replaced whole. To change one reviewer, include every `[[reviewers]]` entry you want.
 - Changing a model drops the file's `input_price` and `output_price` for it, because they belonged to
-  the old model.
+  the old model. Changing a provider's `base_url` doesn't, so set the prices again if they differ.
 
-An invalid value starts no review, and the error names `WISDOM_CONFIG`. GitHub hides each line of the
-value in the logs, but the models and the spending cap are still shown. If you change it while a
-review is running, that review keeps the old value.
+An invalid value starts no review, and the error names `WISDOM_CONFIG`. GitHub hides each line of
+the value in the logs, but the models and the spending cap are still shown. If a change reaches a
+run partway through, publishing stops instead of mixing old and new settings.
 
 The variable reaches Wisdom through the `WISDOM_CONFIG` line in
 [`examples/wisdom.yml`](../examples/wisdom.yml). Workflow files copied before that line existed need
@@ -134,11 +134,15 @@ You can switch while pull requests are open: Wisdom still recognises what it pos
 `github-actions`. Going back isn't as tidy. Without the app's name, it no longer recognises the app's
 reviews, so dismiss any of its requests for changes by hand.
 
+If you gather statistics with `wisdom collect`, add `--app-slug` with the app's name, or people's
+reactions to its comments are missed.
+
 ### Letting Wisdom approve
 
-Approvals are off by default. To allow them, set `approve = true` under `[publish]`, and tick
-**Allow GitHub Actions to create and approve pull requests** under **Settings > Actions > General**.
-A bot's approval can satisfy a branch protection rule that was meant for people.
+Approvals are off by default. To allow them, set `approve = true` under `[publish]`. If you post as
+`github-actions`, also tick **Allow GitHub Actions to create and approve pull requests** under
+**Settings > Actions > General**. With your own GitHub App, `approve = true` is the only switch. A
+bot's approval can satisfy a branch protection rule that was meant for people.
 
 If something doesn't work, see [troubleshooting](troubleshooting.md). For what Wisdom can and can't
 access, see [security](security.md).
