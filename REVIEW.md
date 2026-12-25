@@ -8,9 +8,7 @@ security, maintainability, observability, or production behaviour.
 Do not manufacture findings. If no actionable issue exists, state that clearly.
 
 **Audience:** this document is addressed to the reviewing agent producing a local PR review, and
-applies in full whenever Claude is asked to review a PR itself. CodeRabbit's GitHub review may use a
-different format; assess its findings against the Evidence Threshold and Scope and Noise sections
-rather than assuming it follows the status and verdict format below. When Claude is instead
+applies in full whenever Claude is asked to review a PR itself. When Claude is instead
 _assessing and fixing_ another reviewer's findings, the review status, per-finding tag, and verdict
 formats do not apply to it, and neither does "Review only — do not push commits to the PR."
 
