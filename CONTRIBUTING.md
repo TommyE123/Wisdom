@@ -5,7 +5,7 @@ please open an issue first, so we can agree on the approach.
 
 ## Set up
 
-You need [uv](https://docs.astral.sh/uv/), Node.js and git, on Linux or macOS.
+You need [uv](https://docs.astral.sh/uv/), Node.js and git. The tests run on Linux in CI.
 
 ```bash
 uv sync
