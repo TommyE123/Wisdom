@@ -263,6 +263,8 @@ def publish(
     )
     event, notes = verdict, []
     current = github.pull(number)
+    base = current["base"]  # it can be changed while the review runs
+    trusted_base = trusted_base and base["ref"] == base["repo"]["default_branch"]
     stale = current["head"]["sha"] != result.pr.head_sha
     if stale:
         notes.append(f"The branch has moved on; this review covers {result.pr.head_sha[:12]}.")

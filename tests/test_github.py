@@ -145,6 +145,12 @@ def test_a_review_compares_with_the_tip_of_the_base_branch(base, trusted):
     assert f"git/ref/heads/{base}" in fake.asked
 
 
+def test_a_base_changed_during_the_review_is_not_trusted():
+    fake = FakeGitHub(base="hotfix", reviews=[mine("CHANGES_REQUESTED")])
+    publish(fake.github, result(), Config(publish=Publish(approve=True)), trusted_base=True)
+    assert [body.get("event") for *_, body in fake.writes] == ["COMMENT"]
+
+
 def test_settings_from_another_branch_never_approve_or_unblock():
     policy = Config(publish=Publish(approve=True))
     fake = FakeGitHub(reviews=[mine("CHANGES_REQUESTED")])

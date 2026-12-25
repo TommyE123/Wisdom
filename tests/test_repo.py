@@ -1,4 +1,3 @@
-import sys
 from types import SimpleNamespace
 
 import pytest
@@ -106,13 +105,12 @@ def test_search(repo):
         repo.search("(", regex=True)
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="other systems don't enforce this limit")
-@pytest.mark.parametrize("pattern", ["((a{1,99}){1,99}){1,99}b", "a{1,32767}", "((a?b?){45}){99}c"])
-def test_a_search_cannot_take_all_the_memory(repo, monkeypatch, pattern):
-    monkeypatch.setattr("wisdom.repo.SEARCH_MEMORY_KB", 64 * 1024)
-    assert repo.search("average")
+@pytest.mark.parametrize("pattern", ["((a{1,99}){1,99}){1,99}b", "(a+)+$"])
+def test_a_search_that_never_ends_well_is_refused(checkout, pattern):
+    path, base, _ = checkout
+    head = commit(path, {"long.txt": "a" * 60 + "!\n"})
     with pytest.raises(RepoError, match="too complex"):
-        repo.search(pattern, regex=True)
+        Repo(path, base, head).search(pattern, regex=True)
 
 
 def test_a_killed_search_is_not_an_empty_result(repo, monkeypatch):

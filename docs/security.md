@@ -30,6 +30,8 @@ Its design keeps those three apart.
 - **Only a review against the default branch can approve.** Whoever opens a pull request picks its
   base, so they could pick a branch that hides a change or has lenient settings, and switch
   afterwards. On any other base, Wisdom never approves and never lifts an earlier request for changes.
+  It can't undo an approval if the base changes later, so tick **Dismiss stale pull request approvals
+  when new commits are pushed** in your branch rules, and check the base before you merge.
 
 ## Threats
 
