@@ -29,11 +29,12 @@ read several reviews. Wisdom does the reading:
 
 ## What you get
 
-![A simulated review: two confirmed bugs and one question for a person][sample]
+![A simulated review: two confirmed bugs, one drawn as a diagram, and a question for a person][sample]
 
 *A simulated example. Wisdom's own code wrote the layout; the pull request and findings are made up,
 and the line with the cost and time is left out. Findings on changed lines become comments on the
-diff, with a suggested fix that you can apply when there is one.*
+diff, with a suggested fix that you can apply when there is one. Serious bugs get a diagram when a
+sequence of steps explains them best.*
 
 ## Quick start
 
@@ -135,6 +136,7 @@ You pay the model providers directly. Wisdom adds nothing.
 | [Security](docs/security.md)                   | [Upgrading OpenCodeReview](docs/upgrading-engine.md) |
 | [Troubleshooting](docs/troubleshooting.md)     | [Mutation testing](docs/mutation-testing.md)         |
 | [Docker](docs/docker.md)                       | [Benchmark](docs/benchmark.md)                       |
+|                                                | [Releasing](docs/releasing.md)                       |
 
 ## Thanks
 

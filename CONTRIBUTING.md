@@ -13,6 +13,13 @@ npm ci --ignore-scripts --prefix engine
 uv run pytest
 ```
 
+Or skip that and open the repository in its Dev Container, which has everything installed. In VS
+Code, install the
+[Dev Containers](https://code.visualstudio.com/docs/devcontainers/containers) extension and choose
+**Reopen in Container**. On GitHub, choose **Code > Codespaces**. On macOS, run the
+`npm ci` line above again before going back to working outside it, because it installs the engine for
+Linux.
+
 The tests use simulated models. They need no key and cost nothing.
 
 ## Before opening a pull request
@@ -34,6 +41,7 @@ CI runs the tests on the oldest and newest supported Python versions, and
 - Give it a [Conventional Commits](https://www.conventionalcommits.org) title, such as
   `fix: count refused calls once`.
 - Link an issue if it changes behaviour.
+- Pull requests are squash merged, and the title becomes a line in the release notes.
 - Never include a real key, or a model's reply about private code.
 
 ## What must stay true

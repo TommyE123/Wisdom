@@ -14,7 +14,7 @@ from wisdom.engine import PACKAGE, Engine
 VERSION = "1.2.3"
 
 SCRIPT = """#!{python} -IS
-import json, os, sys, time
+import json, os, signal, sys, time
 args = sys.argv[1:]
 if args == ["version"]:
     print("opencodereview v{version} (fake)")
@@ -36,6 +36,9 @@ if script.get("sleep"):
 if "text" in script:
     with open(args[args.index("--output") + 1], "w") as handle:
         handle.write(script["text"])
+if "hang" in script:
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    time.sleep(script["hang"])
 sys.stderr.write(script.get("stderr", ""))
 sys.exit(script.get("exit", 0))
 """

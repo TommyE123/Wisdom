@@ -119,6 +119,7 @@ class Publish(Section):
     # Off by default: a bot approval can satisfy a branch protection rule meant for people.
     approve: bool = False
     show_reviewers: bool = True
+    diagrams: bool = True
 
 
 OPENROUTER = Provider(

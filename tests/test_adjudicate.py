@@ -3,9 +3,10 @@ import json
 import pytest
 
 from wisdom.adjudicate import Adjudicator, Decision, _near, verify_quote
+from wisdom.config import Publish
 from wisdom.findings import cluster, fingerprint
 from wisdom.gateway import Response
-from wisdom.models import RawFinding, Severity, Status, Usage
+from wisdom.models import Finding, RawFinding, Severity, Status, Usage
 from wisdom.repo import Repo
 
 from .conftest import commit, git
@@ -510,6 +511,36 @@ def test_a_line_number_does_not_carry_over_to_another_file(tmp_path):
     assert problem == ""
     assert anchor
     assert anchor.start_line == 1
+
+
+STEP = {"source": "cart()", "target": "average()", "text": "no items"}
+
+
+def test_steps_are_kept_for_the_diagram(judge):
+    findings, *_, lane = judge(ONE, submit(confirmed(steps=[STEP, STEP])), EMPTY_SWEEP, SUMMARY)
+    assert [s.text for s in findings["C1"].steps] == ["no items", "no items"]
+    assert "also give `steps`" in lane.payloads[0]["messages"][0]["content"]
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [None, "a -> b", [STEP], [STEP] * 9, [STEP, {"source": "x"}], [STEP, STEP | {"text": "x" * 101}]],
+)  # fmt: skip
+def test_unusable_steps_cost_neither_the_finding_nor_a_retry(judge, steps):
+    findings, record, _, lane = judge(ONE, submit(confirmed(steps=steps)), EMPTY_SWEEP, SUMMARY)
+    assert (findings["C1"].status, findings["C1"].steps) == (Status.confirmed, [])
+    assert record.verified
+    assert len(lane.payloads) == 3
+    # The publish job validates again, because the artifact may have been edited.
+    edited = findings["C1"].model_dump() | {"steps": steps}
+    assert Finding.model_validate(edited) == findings["C1"]
+
+
+def test_steps_are_not_asked_for_when_diagrams_are_off(repo, config, pr):
+    config = config.model_copy(update={"publish": Publish(diagrams=False)})
+    lane = FakeLane(submit(confirmed()), EMPTY_SWEEP, SUMMARY)
+    Adjudicator(repo, config, lane, pr, [PATH]).run(cluster(ONE, repo))
+    assert "`steps`" not in lane.payloads[0]["messages"][0]["content"]
 
 
 def test_one_stuck_batch_does_not_stop_the_others(repo, config, pr):

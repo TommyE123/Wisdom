@@ -69,6 +69,14 @@ def test_review_writes_the_result_and_prints_it(wisdom, local, tmp_path, capsys,
     assert "FAKE_API_KEY" not in cli.os.environ
 
 
+@pytest.mark.parametrize("diagrams", ["true", "false"])
+def test_diagrams_follow_the_configuration(wisdom, local, tmp_path, capsys, diagrams):
+    with (tmp_path / "wisdom.toml").open("a") as config:
+        config.write(f"[publish]\ndiagrams = {diagrams}\n")
+    assert wisdom("review", *local, "--out", tmp_path / "r.json") == 0
+    assert ("mermaid" in capsys.readouterr().out) is (diagrams == "true")
+
+
 def test_the_summary_goes_to_the_workflow_page(wisdom, local, tmp_path, capsys, monkeypatch):
     page = tmp_path / "summary.md"
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(page))

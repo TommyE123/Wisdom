@@ -25,6 +25,7 @@ from .models import (
     RawFinding,
     Severity,
     Status,
+    Steps,
     Usage,
 )
 from .repo import Repo, RepoError
@@ -107,6 +108,7 @@ class Decision(Submission):
         "Only when it is a complete and correct fix on its own",
     )
     duplicate_of: str | None = None
+    steps: Steps = Field(default_factory=list, description="Only as the instructions say")
 
 
 class Decisions(Submission):
@@ -166,6 +168,12 @@ loss or outage; high = wrong behaviour in normal use; medium = wrong behaviour i
 Being the only one to notice a defect does not make it less real. Being well written does not make it true.
 Decide every id, then call submit."""
 )
+
+DIAGRAM = """
+
+For a confirmed critical or high finding, also give `steps` if a sequence of 2-8 events shows how it goes wrong \
+better than the prose does. Use at most 6 parts of the system, with names of at most 40 characters. \
+Otherwise leave `steps` out."""
 
 SWEEP_PROMPT = (
     RULES
@@ -477,7 +485,7 @@ class Adjudicator:
             log.info("adjudicating %s", ", ".join(c.id for c in batch))
             try:
                 answer = self.session.run(
-                    VERIFY,
+                    VERIFY + (DIAGRAM if self.config.publish.diagrams else ""),
                     self._verify_prompt(batch),
                     Decisions,
                     partial(self._problems, batch),
@@ -593,6 +601,7 @@ class Adjudicator:
             replacement=d.replacement if whole and whole.whole_lines else None,
             anchor=anchor,
             duplicate_of=d.duplicate_of if status is Status.duplicate else None,
+            steps=d.steps,
             fingerprint=fingerprint(anchor.path, anchor.code) if anchor else "",
         )
 

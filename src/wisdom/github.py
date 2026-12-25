@@ -21,6 +21,7 @@ from .report import (
     marked_fingerprint,
     render,
     run_id,
+    without_diagrams,
 )
 
 if TYPE_CHECKING:
@@ -278,6 +279,8 @@ def publish(
             "incomplete_reasons": result.incomplete_reasons or missing,
         }
     )
+    if not policy.diagrams:
+        result = without_diagrams(result)
     event, notes, current = _event(github, result, policy, trusted_base)
     clean = complete and current and verdict is not Verdict.request_changes
     if published is not None:

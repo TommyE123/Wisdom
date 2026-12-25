@@ -1,4 +1,6 @@
+import os
 import resource
+import subprocess
 import sys
 from types import SimpleNamespace
 
@@ -223,3 +225,24 @@ def test_code_beside_an_added_line_is_not_changed(tmp_path):
     assert not repo.quotes_change("a.py", "before = 1")
     assert repo.quotes_change("a.py", "added = 1")
     assert not repo.quotes_change("a.py", "after = 1")
+
+
+def test_git_gets_no_secrets_and_a_time_limit(monkeypatch, repo):
+    for name in ("FAKE_API_KEY", "GITHUB_TOKEN", "GIT_DIR", "GIT_EXTERNAL_DIFF"):
+        monkeypatch.setenv(name, "secret")
+    monkeypatch.setenv("HOME", "/home/me")
+    calls = []
+    run = subprocess.run
+
+    def spy(cmd, **options):
+        calls.append(options)
+        return run(cmd, **options)
+
+    monkeypatch.setattr("wisdom.repo.subprocess.run", spy)
+    repo.search("discount")
+    [options] = calls
+    assert "secret" not in options["env"].values()
+    assert (options["env"]["PATH"], options["env"]["HOME"]) == (os.environ["PATH"], "/home/me")
+    # A command that waits for a password would hang the whole review.
+    assert options["env"]["GIT_TERMINAL_PROMPT"] == "0"
+    assert options["timeout"] > 0

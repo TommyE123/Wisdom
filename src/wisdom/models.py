@@ -7,8 +7,9 @@ untrusted, so everything here is validated on load.
 from __future__ import annotations
 
 from enum import StrEnum
+from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, TypeAdapter, ValidationError
 
 SCHEMA = "wisdom.result/v1"
 
@@ -104,6 +105,29 @@ class Anchor(Model):
     in_diff: bool  # GitHub accepts an inline comment on this range
 
 
+class Step(BaseModel):
+    """One step of how a bug happens. It comes from a model, so it is only ever drawn as a label."""
+
+    source: str = Field(max_length=40, description="What acts: a function, service or person")
+    target: str = Field(max_length=40, description="What it acts on; may equal source")
+    text: str = Field(max_length=100, description="What happens, in at most 60 characters")
+    fault: bool = Field(default=False, description="true on the one step that goes wrong")
+
+
+_STEPS = TypeAdapter(Annotated[list[Step], Field(min_length=2, max_length=8)])
+
+
+def _steps_or_none(value: Any) -> list[Step]:
+    """A diagram is an extra: bad steps must not cost a valid finding, or a paid retry."""
+    try:
+        return _STEPS.validate_python(value)
+    except ValidationError:
+        return []
+
+
+Steps = Annotated[list[Step], BeforeValidator(_steps_or_none)]
+
+
 class Finding(Model):
     """A candidate after adjudication."""
 
@@ -121,6 +145,7 @@ class Finding(Model):
     replacement: str | None = None  # exact replacement for the anchored lines
     anchor: Anchor | None = None
     duplicate_of: str | None = None
+    steps: Steps = Field(default_factory=list)  # how it happens, for a diagram
     fingerprint: str = Field(default="", pattern=r"^(?:[0-9a-f]{16})?$")
 
 
