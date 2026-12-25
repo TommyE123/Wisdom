@@ -101,7 +101,7 @@ def cmd_check(args: argparse.Namespace) -> int:
     engine = Engine.load(args.engine)
     pr = _pull_request(args)
     repo = Repo(args.repo, pr.base_sha, pr.head_sha)
-    reviewed, excluded, too_large = reviewable_files(engine, repo, config)
+    reviewed, excluded, hidden = reviewable_files(engine, repo, config)
     keys = sorted(
         {config.provider(r.provider).api_key_env for r in (*config.panel, config.adjudicator)}
     )
@@ -115,8 +115,8 @@ def cmd_check(args: argparse.Namespace) -> int:
     for key in keys:
         print(f"wisdom: {key} is {'set' if os.environ.get(key) else 'NOT set'}")
     print(f"wisdom: {len(reviewed)} file(s) to review, {len(excluded)} excluded")
-    if too_large:
-        print(f"wisdom: {len(too_large)} too large to review, so the review would be incomplete")
+    if hidden:
+        print(f"wisdom: {len(hidden)} too large or unreadable, so the review would be incomplete")
     for path in reviewed:
         print(f"wisdom:   {json.dumps(path)}")
     return 0

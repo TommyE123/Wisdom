@@ -13,7 +13,6 @@ import os
 import secrets
 import threading
 import time
-from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import TYPE_CHECKING, Any, NamedTuple, Self, override
 
@@ -82,7 +81,7 @@ class Lane:
         self._budgets = budgets
         self._max_calls = max_calls
         self._closed = False
-        self._in_flight = 0.0
+        self._in_flight: list[float] = []
         provider = gateway.config.provider(ref.provider)
         self._url = f"{provider.base_url}/chat/completions"
         self._key = gateway.keys[provider.api_key_env]
@@ -129,7 +128,7 @@ class Lane:
         except BaseException:
             self._settle(estimate, None, charge=True)
             raise
-        ok = HTTPStatus(reply.status).is_success
+        ok = httpx.codes.is_success(reply.status)  # HTTPStatus() rejects codes such as 529
         self._settle(estimate, reply.body if ok else None, charge=ok)
         return reply._replace(retry_after="") if ok else reply
 
@@ -153,7 +152,7 @@ class Lane:
         with self._gateway.settled:
             usage = self.usage.model_copy()
             if self._in_flight:
-                usage.cost_usd += self._in_flight
+                usage.cost_usd += sum(self._in_flight)
                 usage.cost_estimated = True
             return usage
 
@@ -173,7 +172,7 @@ class Lane:
                 # It fits once calls in flight settle for less than they reserved.
                 self._gateway.settled.wait()
             self.usage.calls += 1
-            self._in_flight += estimate
+            self._in_flight.append(estimate)
             for budget in self._budgets:
                 budget.reserved += estimate
             return None
@@ -191,7 +190,7 @@ class Lane:
             if body is None:
                 self.usage.failed_calls += 1
             self.usage.cost_usd += cost
-            self._in_flight = max(0.0, self._in_flight - estimate)
+            self._in_flight.remove(estimate)
             for budget in self._budgets:
                 budget.reserved = max(0.0, budget.reserved - estimate)
                 budget.spent += cost
@@ -202,11 +201,12 @@ class Lane:
         try:
             usage = json.loads(body)["usage"]
             tokens = int(usage["prompt_tokens"]), int(usage["completion_tokens"])
-        except (ValueError, KeyError, TypeError):
+            reported = usage.get("cost")
+            valid = isinstance(reported, int | float) and math.isfinite(reported) and reported >= 0
+            cost = float(reported) if valid else self._price.cost(*tokens)
+        except (ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError):
             return None
-        reported = usage.get("cost")
-        valid = isinstance(reported, int | float) and math.isfinite(reported) and reported >= 0
-        return *tokens, float(reported) if valid else self._price.cost(*tokens)
+        return *tokens, cost
 
 
 class Gateway:
