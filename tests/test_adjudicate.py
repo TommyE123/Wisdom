@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from wisdom.adjudicate import Adjudicator
+from wisdom.adjudicate import Adjudicator, Decision, _near, verify_quote
 from wisdom.findings import cluster, fingerprint
 from wisdom.gateway import Response
 from wisdom.models import RawFinding, Severity, Status, Usage
@@ -477,3 +477,18 @@ def test_a_long_file_is_read_in_parts(judge, monkeypatch):
     *_, lane = judge([], call, EMPTY_SWEEP, SUMMARY)
     assert told(lane).startswith("[lines 2-401 of 900]\n2: x\n")
     assert told(lane).endswith("\n401: x")
+
+
+def test_a_line_number_does_not_carry_over_to_another_file(tmp_path):
+    git(tmp_path, "init", "-q", "-b", "main")
+    filler = "".join(f"n{i} = {i}\n" for i in range(50))
+    base = commit(tmp_path, {"b.py": filler + "return x.value\n"})
+    head = commit(tmp_path, {"b.py": "return x.value\n" + filler + "return x.value\n"})
+    decision = Decision.model_validate(
+        confirmed(path="b.py", code="return x.value", severity="high")
+    )
+    [candidate] = cluster([raw("Alpha", "Null value", 50)], Repo(tmp_path, base, head))
+    anchor, problem = verify_quote(Repo(tmp_path, base, head), decision, _near(decision, candidate))
+    assert problem == ""
+    assert anchor
+    assert anchor.start_line == 1

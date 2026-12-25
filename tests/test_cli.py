@@ -113,7 +113,7 @@ def test_check_shows_the_setup_without_calling_a_model(
         "spending cap $5.00",
         "FAKE_API_KEY is set",
         "1 file(s) to review, 2 excluded",
-        "1 too large to review",
+        "1 too large or unreadable",
         json.dumps(PATH),
     ):
         assert part in shown

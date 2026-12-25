@@ -140,12 +140,23 @@ def test_nothing_reviewable_is_not_a_clean_result(go):
     assert outcome.verdict is Verdict.comment
 
 
-def test_a_file_too_large_to_review_blocks_approval(go, repo):
+@pytest.mark.parametrize(
+    ("path", "reason", "hides"),
+    [
+        ("big.py", "too_large", True),
+        ("nul.py", "binary", True),
+        ("logo.PNG", "binary", False),
+        ("docs/old.md", "binary", False),  # deleted
+        ("notes.xyz", "unsupported_ext", False),
+    ],
+)
+def test_a_file_that_could_hide_code_blocks_approval(go, repo, path, reason, hides):
     clean = report(head=repo.head)
-    big = {"path": "big.py", "will_review": False, "exclude_reason": "too_large"}
-    outcome = go(files=[*FILES, big], alpha=clean, beta=clean, gamma=clean)
-    assert outcome.incomplete_reasons == ["1 changed file(s) too large to review"]
-    assert outcome.verdict is Verdict.comment
+    left_out = {"path": path, "will_review": False, "exclude_reason": reason}
+    outcome = go(files=[*FILES, left_out], alpha=clean, beta=clean, gamma=clean)
+    gap = ["1 changed file(s) too large or unreadable"] if hides else []
+    assert outcome.incomplete_reasons == gap
+    assert outcome.verdict is (Verdict.comment if hides else Verdict.approve)
 
 
 def test_preview_without_files(fake_engine, repo, config):

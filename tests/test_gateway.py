@@ -356,3 +356,35 @@ def test_prices_are_required_in_full():
     with Gateway(parse_config(text), {"OPENROUTER_API_KEY": "k"}, client) as g:
         # Half a price is no price: the catalogue's is used, and free is a valid price.
         assert g.prices["openrouter", "m"][:2] == (0.0, 0.0)
+
+
+@pytest.mark.parametrize(
+    ("answer", "status"),
+    [
+        (httpx.Response(529, json={}), 529),
+        (httpx.Response(200, content=b'{"usage": {"prompt_tokens": Infinity}}'), 200),
+        (httpx.Response(200, content=b"[" * 200_000), 200),
+        (reply(cost=10**400), 200),
+    ],
+)
+def test_odd_replies_release_their_reservation(answer, status):
+    with gateway(lambda _: answer) as g:
+        assert g.adjudicator.call({"messages": [], "max_tokens": 10}).status == status
+        assert g.total.reserved == 0
+
+
+def test_overlapping_calls_leave_an_exact_cost():
+    barrier = threading.Barrier(3)
+
+    def handler(_request):
+        barrier.wait(5)
+        return reply(cost=0.001)
+
+    with gateway(handler) as g:
+        payloads = [{"messages": [], "max_tokens": n} for n in (11, 23, 37)]
+        threads = [threading.Thread(target=g.adjudicator.call, args=(p,)) for p in payloads]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        assert not g.adjudicator.recorded().cost_estimated
