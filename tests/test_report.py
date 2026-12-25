@@ -218,3 +218,14 @@ def test_a_huge_review_still_fits():
     body = render(result(*many))
     assert len(body) <= BODY_LIMIT
     assert body.rstrip().endswith("-->")
+
+
+def test_markdown_in_a_path_or_title_stays_literal():
+    f = finding(title="Uses *args", path="a/__init__![x](y).py")
+    f.anchor = None
+    for body in (
+        render(result(f)),
+        render(result(f), inline={f.id}),
+        render(result(f), already_open={f.fingerprint: "https://old"}),
+    ):
+        assert "Uses &#42;args (<code>a/&#95;&#95;init&#95;&#95;!&#91;x&#93;(y).py</code>)" in body

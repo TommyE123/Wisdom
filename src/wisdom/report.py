@@ -183,7 +183,9 @@ def _heading(finding: Finding) -> str:
     title = re.sub(r"`([^`]+)`", r"<code>\1</code>", html.escape(line(finding.title)))
     where = html.escape(_where(finding).strip("`"))
     severity = f", {finding.severity.value}" if human else ""
-    return f"<b>{label}:</b> {title} (<code>{where}</code>{severity})"
+    heading = f"<b>{label}:</b> {title} (<code>{where}</code>{severity})"
+    # Outside `<summary>` Markdown still applies, even inside `<code>`: __init__.py would turn bold.
+    return re.sub(r"[\\`*_~\[\]]", lambda c: f"&#{ord(c[0])};", heading)
 
 
 def _entries(
