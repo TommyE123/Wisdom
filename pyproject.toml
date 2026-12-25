@@ -46,6 +46,7 @@ branch = true
 
 [tool.mutmut]
 source_paths = ["src/wisdom"]
+also_copy = ["benchmarks"] # tests/test_bench.py reads the cases
 # These read files that don't exist inside mutants/ (.claude/, .github/, docs/, the installed engine), and
 # the integration tests take seconds each.
 pytest_add_cli_args_test_selection = [
