@@ -22,6 +22,8 @@ ticked. Errors appear at the top of the run's summary page.
 | `... is not offered by provider 'openrouter'`    | The model was renamed or withdrawn. Choose another in the configuration          |
 | `could not load model prices`                    | The provider was unreachable. Run it again                                       |
 | `... not found`, naming your `config-path`       | The file must exist on the base branch                                           |
+| An error naming `WISDOM_CONFIG`                  | Correct or delete that Actions variable, then start a new run                    |
+| `WISDOM_CONFIG has changed since the review`     | Only part of the run was re-run. Restore the old value, or start a new run       |
 | `the result belongs to a different pull request` | Start a new run instead of re-running part                                       |
 
 ## The review looks wrong

@@ -1,5 +1,5 @@
 # Runs the reusable workflow for real, short of calling a model or publishing. Costs nothing and is
-# given no secrets.
+# given no real secrets.
 name: Wisdom preflight
 
 on:
@@ -19,3 +19,8 @@ jobs:
     with:
       pr-number: ${{ github.event.pull_request.number }}
       preflight: true
+    secrets:
+      # Shows that settings laid over the file arrive, and that GitHub masks them in the log.
+      WISDOM_CONFIG: |
+        [limits]
+        max_usd = 1.25

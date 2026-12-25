@@ -278,10 +278,21 @@ def test_when_is_read_from_the_chosen_path():
 
 
 @pytest.mark.parametrize("text", ['[review]\nwhen = "never"', "[review"])
-def test_an_invalid_configuration_starts_no_review(text):
-    fake = FakeGitHub(files={(DEFAULT_PATH, "b" * 40): text})
+@pytest.mark.parametrize("event", ["pull_request", "issue_comment", "workflow_dispatch"])
+def test_an_invalid_configuration_starts_no_review(text, event):
+    trigger = Trigger(event, "someone", "opened")
+    fake = FakeGitHub(files={(DEFAULT_PATH, "b" * 40): text}, permission="write")
     with pytest.raises(ConfigError):
-        resolve(fake.github, 7, Trigger("pull_request", action="opened"))
+        resolve(fake.github, 7, trigger)
+    with pytest.raises(ConfigError, match="WISDOM_CONFIG"):
+        resolve(FakeGitHub(permission="write").github, 7, trigger, overlay=text)
+
+
+def test_the_overlay_decides_when_with_or_without_a_file():
+    trigger = Trigger("pull_request", action="opened")
+    manual = '[review]\nwhen = "manual"'
+    assert not resolve(FakeGitHub().github, 7, trigger, overlay=manual)[0]
+    assert not resolve(FakeGitHub(files=when("every_push")).github, 7, trigger, overlay=manual)[0]
 
 
 def test_repository_and_user_names_are_checked():

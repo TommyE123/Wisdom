@@ -61,7 +61,34 @@ Wisdom works without a configuration file. To change something, copy
 [`examples/wisdom.toml`](../examples/wisdom.toml) to `.github/wisdom.toml`. It is read from the pull
 request's base commit, so a change counts only once it is merged.
 
-These are the workflow's inputs:
+### Changing models without editing a file
+
+You can put the same settings in an Actions variable called `WISDOM_CONFIG`, under **Settings >
+Secrets and variables > Actions > Variables**. The next review uses it, with nothing to merge. An
+organisation variable covers every repository you share it with.
+
+The variable is laid over the configuration file and wins where both set something:
+
+- Tables merge setting by setting, so this changes only the adjudicator's model:
+
+  ```toml
+  [adjudicator]
+  model = "vendor/model-name"
+  ```
+
+- Lists are replaced whole. To change one reviewer, include every `[[reviewers]]` entry you want.
+- Changing a model drops the file's `input_price` and `output_price` for it, because they belonged to
+  the old model.
+
+An invalid value starts no review, and the error names `WISDOM_CONFIG`. GitHub hides each line of the
+value in the logs, but the models and the spending cap are still shown. If you change it while a
+review is running, that review keeps the old value.
+
+The variable reaches Wisdom through the `WISDOM_CONFIG` line in
+[`examples/wisdom.yml`](../examples/wisdom.yml). Workflow files copied before that line existed need
+it added.
+
+### Workflow inputs
 
 | Input         | Default               | Meaning                         |
 |---------------|-----------------------|---------------------------------|

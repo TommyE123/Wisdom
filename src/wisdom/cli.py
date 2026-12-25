@@ -13,7 +13,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from . import __version__
-from .config import DEFAULT_PATH, Config, ConfigError, load_config
+from .config import DEFAULT_PATH, OVERLAY_ENV, Config, ConfigError, load_config
 from .engine import Engine, EngineError
 from .gateway import Gateway
 from .github import BOT, GitHub, GitHubError, Trigger, publish, resolve
@@ -39,10 +39,13 @@ def _github(args: argparse.Namespace) -> GitHub:
     )
 
 
+def _overlay() -> str:
+    return os.environ.get(OVERLAY_ENV, "")
+
+
 def _config(args: argparse.Namespace) -> Config:
-    if args.config:
-        return load_config(args.config, required=True)
-    return load_config(args.repo / DEFAULT_PATH)
+    path = args.config or args.repo / DEFAULT_PATH
+    return load_config(path, required=bool(args.config), overlay=_overlay())
 
 
 def _commit(repo: Path, ref: str) -> str:
@@ -79,7 +82,7 @@ def _pull_request(args: argparse.Namespace) -> PullRequest:
 def cmd_resolve(args: argparse.Namespace) -> int:
     """Find the commits to review, or say why there is nothing to do."""
     trigger = Trigger(args.event, args.actor, args.action, args.preflight)
-    pr, reason = resolve(_github(args), args.pr, trigger, args.config_path)
+    pr, reason = resolve(_github(args), args.pr, trigger, args.config_path, _overlay())
     if pr:
         args.out.write_text(pr.model_dump_json(indent=2), encoding="utf-8")
         log.info("reviewing #%d at %s against %s", pr.number, pr.head_sha, pr.base_sha)
@@ -156,7 +159,12 @@ def cmd_publish(args: argparse.Namespace) -> int:
     if (result.pr.repo.lower(), result.pr.number, result.pr.head_sha) != expected:
         raise ConfigError("the result belongs to a different pull request or commit")
     github = _github(args)
-    config = github.config_at(args.base, args.config_path)
+    config = github.config_at(args.base, args.config_path, _overlay())
+    if config.sha256() != result.config_sha256:
+        # Re-running only this job picks up an edited variable, which would change the verdict.
+        raise ConfigError(
+            f"{OVERLAY_ENV} has changed since the review; restore it or start a new review"
+        )
     url = publish(github, result, config, args.login)
     if url:
         log.info("published %s", url)

@@ -110,7 +110,7 @@ class GitHub:
             return False
         return data.get("permission") in ("admin", "write")
 
-    def config_at(self, sha: str, path: str = DEFAULT_PATH) -> Config:
+    def config_at(self, sha: str, path: str = DEFAULT_PATH, overlay: str = "") -> Config:
         try:
             reply = self.request(
                 "GET",
@@ -122,9 +122,9 @@ class GitHub:
             if exc.status == HTTPStatus.NOT_FOUND:
                 if path != DEFAULT_PATH:
                     raise ConfigError(f"{path} not found at {sha[:12]}") from exc
-                return Config()
+                return parse_config("", overlay)
             raise
-        return parse_config(reply.text)
+        return parse_config(reply.text, overlay)
 
 
 class Trigger(NamedTuple):
@@ -151,7 +151,11 @@ def _skip_automatic(github: GitHub, number: int, action: str, config: Config) ->
 
 
 def resolve(
-    github: GitHub, number: int, trigger: Trigger, config_path: str = DEFAULT_PATH
+    github: GitHub,
+    number: int,
+    trigger: Trigger,
+    config_path: str = DEFAULT_PATH,
+    overlay: str = "",
 ) -> tuple[PullRequest | None, str]:
     """The commits to review, or the reason not to."""
     event = trigger.event
@@ -165,10 +169,12 @@ def resolve(
         return None, "pull requests from forks are reviewed only when a maintainer asks"
     if event == "issue_comment" and not github.can_write(trigger.actor):
         return None, "only people with write access can request a review"
-    if event == "pull_request" and not trigger.preflight:
+    if not trigger.preflight:
         # An unreadable configuration raises, so it never leads to a review nobody wanted.
-        config = github.config_at(data["base"]["sha"], config_path)
-        if reason := _skip_automatic(github, number, trigger.action, config):
+        config = github.config_at(data["base"]["sha"], config_path, overlay)
+        if event == "pull_request" and (
+            reason := _skip_automatic(github, number, trigger.action, config)
+        ):
             return None, reason
     return (
         PullRequest(

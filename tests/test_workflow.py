@@ -12,7 +12,7 @@ REVIEW = (ROOT / ".github/workflows/review.yml").read_text(encoding="utf-8")
 def test_only_the_review_step_receives_provider_keys():
     steps = re.split(r"\n(?=      - )", REVIEW.split("\njobs:")[1])
     # `secrets.X && 'set'` says whether a key exists without passing its value.
-    holders = [s for s in steps if re.search(r"secrets\.\w+ }}", s)]
+    holders = [s for s in steps if re.search(r"secrets\.\w+_API_KEY }}", s)]
     assert len(holders) == 1
     assert "name: Review\n" in holders[0]
     assert "github.token" not in holders[0]
@@ -39,3 +39,9 @@ def test_example_configuration_is_valid():
     provider = privacy.provider("openrouter")
     assert provider.extra_body == {"provider": {"data_collection": "deny", "zdr": True}}
     assert provider.model_copy(update={"extra_body": {}}) == Config().provider("openrouter")
+
+
+def test_every_job_applies_the_same_settings():
+    commands = re.findall(r"bin/wisdom (resolve|check|review|publish) ", REVIEW)
+    assert sorted(commands) == ["check", "publish", "resolve", "review"]
+    assert REVIEW.count("WISDOM_CONFIG: ${{ secrets.WISDOM_CONFIG }}") == len(commands)

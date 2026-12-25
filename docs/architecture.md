@@ -67,6 +67,12 @@ files from review; this was reproduced. In range mode OCR reads file contents fr
 through git, so reviewing the head does not need it on disk. Wisdom's own configuration is read from
 base for the same reason.
 
+**Settings can also come from a variable.** `WISDOM_CONFIG` is laid over the file, and the merged
+result goes through the same strict validation. It travels through the workflow's `secrets`, although
+it isn't one, because GitHub prints a step's environment in the log and masks only secrets. Each job
+applies it, and `publish` refuses if its configuration differs from the one recorded in the result,
+which can happen when one job is re-run after an edit.
+
 **A file OCR can't read makes the review incomplete.** That means one that is too large, or that OCR
 takes for binary without an image, font, archive or similar extension. Otherwise padding a file or
 adding a NUL byte would hide it. Other files OCR leaves out (deleted, excluded by its rules, or of a

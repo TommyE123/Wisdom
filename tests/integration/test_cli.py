@@ -8,6 +8,7 @@ import pytest
 from tests.conftest import CONFIG, KEY
 from tests.test_github import FakeGitHub
 from wisdom import cli
+from wisdom.config import DEFAULT_PATH
 from wisdom.models import ReviewResult
 
 from .fake_models import PATH, FakeModels, comment
@@ -45,6 +46,7 @@ def test_review_then_publish(monkeypatch, local, tmp_path):
     raised = {"lab/alpha": [comment("Crashes when empty")], "lab/beta": [], "lab/gamma": []}
     with FakeModels(raised, judge) as models:
         local[-1].write_text(CONFIG.format(port=models.port))
+        monkeypatch.setenv("WISDOM_CONFIG", "[limits]\nmax_usd = 2.5")
         assert wisdom(monkeypatch, "review", *local, "--out", out) == 0
     assert "average() crashes" in summary.read_text()
     assert KEY not in out.read_text()
@@ -53,11 +55,17 @@ def test_review_then_publish(monkeypatch, local, tmp_path):
     data["pr"] |= {"repo": "acme/shop", "number": 7}
     out.write_text(json.dumps(data))
     head = ReviewResult.model_validate(data).pr.head_sha
-    fake = FakeGitHub(head=head)
+    assert data["budget_usd"] == 2.5
+    # The base commit holds the file the review used.
+    fake = FakeGitHub(head=head, files={(DEFAULT_PATH, "b" * 40): local[-1].read_text()})
     monkeypatch.setattr(cli, "_github", lambda args: fake.github)
     publish = ["publish", "--github-repo", "acme/shop", "--result", out, "--base", "b" * 40]
     assert wisdom(monkeypatch, *publish, "--pr", 8, "--head", head) == 2  # another pull request
     assert fake.writes == []
+    monkeypatch.setenv("WISDOM_CONFIG", "[publish]\napprove = true")
+    assert wisdom(monkeypatch, *publish, "--pr", 7, "--head", head) == 2  # edited since the review
+    assert fake.writes == []
+    monkeypatch.setenv("WISDOM_CONFIG", "[limits]\nmax_usd = 2.5")
     assert wisdom(monkeypatch, *publish, "--pr", 7, "--head", head) == 0
     assert fake.writes[0][2]["event"] == "REQUEST_CHANGES"
 

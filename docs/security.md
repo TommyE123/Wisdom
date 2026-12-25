@@ -13,7 +13,8 @@ Its design keeps those three apart.
 
 - **Pull request code is never checked out or run.** The base commit is checked out. The pull
   request's commits are only fetched as git objects.
-- **Configuration comes from the base commit**, so a pull request cannot change how it is reviewed.
+- **Configuration comes from the base commit and the `WISDOM_CONFIG` variable**, so a pull request
+  cannot change how it is reviewed.
 - **The step that holds the provider keys has no GitHub token.** Inside it, OpenCodeReview gets a
   throwaway token for a local gateway, never the real key.
 - **The publishing job doesn't trust the result.** The pull request and its commits come from the
@@ -41,6 +42,12 @@ Never call Wisdom from `pull_request_target`. It refuses to run on that event.
   Treat Wisdom as an extra reviewer, not a gate.
 - **Anyone who can push a branch can reach your secrets.** They can edit a workflow file on that
   branch. This is true of every repository secret on GitHub, with or without Wisdom.
+- **`WISDOM_CONFIG` skips code review.** Anyone with write access to an organisation's repository, or
+  any collaborator on a personal one, can edit repository variables. They could raise the spending
+  cap, turn on approvals or send code and the key to another provider, without a pull request. They
+  could already do the same by pushing a workflow file that uses the key, so this trusts nobody new.
+  Only organisation owners, and people they delegate it to, can edit organisation variables. To rule
+  it out, remove the `WISDOM_CONFIG` line from your workflow file.
 - **The cap is for each review, not each day.** By default, every push starts another review. Set a
   credit limit on the key itself, or
   [review less often](github-setup.md#choosing-how-often-it-runs).

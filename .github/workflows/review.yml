@@ -24,6 +24,9 @@ on:
         default: false
     # All optional: pass only the ones your configuration uses.
     secrets:
+      WISDOM_CONFIG:
+        description: Settings laid over the configuration file. A secret only so that GitHub masks it in logs
+        required: false
       OPENROUTER_API_KEY:
         required: false
       ANTHROPIC_API_KEY:
@@ -99,6 +102,7 @@ jobs:
           PR_NUMBER: ${{ inputs.pr-number }}
           ACTION: ${{ github.event.action }}
           CONFIG_PATH: ${{ inputs.config-path }}
+          WISDOM_CONFIG: ${{ secrets.WISDOM_CONFIG }}
           PREFLIGHT: ${{ inputs.preflight && 'true' || '' }}
         run: >-
           wisdom/.venv/bin/wisdom resolve --github-repo "$GITHUB_REPOSITORY" --pr "$PR_NUMBER"
@@ -134,7 +138,7 @@ jobs:
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     env:
       # Empty for the default path, which may be missing. A path the caller chose must exist.
-      WISDOM_CONFIG: ${{ inputs.config-path != '.github/wisdom.toml' && format('target/{0}', inputs.config-path) || '' }}
+      CONFIG_FILE: ${{ inputs.config-path != '.github/wisdom.toml' && format('target/{0}', inputs.config-path) || '' }}
     steps:
       - name: Check out Wisdom
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -183,6 +187,7 @@ jobs:
       - name: Check the setup
         if: inputs.preflight
         env:
+          WISDOM_CONFIG: ${{ secrets.WISDOM_CONFIG }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY && 'set' }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY && 'set' }}
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY && 'set' }}
@@ -193,7 +198,7 @@ jobs:
           ZAI_API_KEY: ${{ secrets.ZAI_API_KEY && 'set' }}
         run: |
           wisdom/.venv/bin/wisdom check --repo target --engine wisdom/engine --pr-file pr.json \
-            ${WISDOM_CONFIG:+--config "$WISDOM_CONFIG"} | tee check.txt
+            ${CONFIG_FILE:+--config "$CONFIG_FILE"} | tee check.txt
           { echo '### Wisdom setup check'; echo '```text'; cat check.txt; echo '```'; } \
             >> "$GITHUB_STEP_SUMMARY"
 
@@ -202,6 +207,7 @@ jobs:
       - name: Review
         if: ${{ !inputs.preflight }}
         env:
+          WISDOM_CONFIG: ${{ secrets.WISDOM_CONFIG }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
@@ -212,7 +218,7 @@ jobs:
           ZAI_API_KEY: ${{ secrets.ZAI_API_KEY }}
         run: |
           wisdom/.venv/bin/wisdom review --repo target --engine wisdom/engine --pr-file pr.json \
-            ${WISDOM_CONFIG:+--config "$WISDOM_CONFIG"} --allow-incomplete --out result.json
+            ${CONFIG_FILE:+--config "$CONFIG_FILE"} --allow-incomplete --out result.json
 
       # `wisdom collect` looks for this name.
       - name: Save the result
@@ -266,6 +272,7 @@ jobs:
           HEAD_SHA: ${{ needs.resolve.outputs.head }}
           BASE_SHA: ${{ needs.resolve.outputs.base }}
           CONFIG_PATH: ${{ inputs.config-path }}
+          WISDOM_CONFIG: ${{ secrets.WISDOM_CONFIG }}
         run: >-
           wisdom/.venv/bin/wisdom publish --github-repo "$GITHUB_REPOSITORY"
           --result result/result.json --pr "$PR_NUMBER" --head "$HEAD_SHA" --base "$BASE_SHA" --config-path "$CONFIG_PATH"

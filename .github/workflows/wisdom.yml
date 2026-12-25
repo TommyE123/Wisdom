@@ -35,3 +35,5 @@ jobs:
       preflight: ${{ inputs.preflight || false }}
     secrets:
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      # Optional settings from an Actions variable. Passed here so that GitHub keeps them out of logs.
+      WISDOM_CONFIG: ${{ vars.WISDOM_CONFIG }}
