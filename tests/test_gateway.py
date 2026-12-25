@@ -131,7 +131,8 @@ def test_call_limit_and_closed_lane():
     with gateway(lambda r: reply(cost=0.0)) as g:
         lane = g.reviewers["Beta"]
         lane._max_calls = 1
-        assert [lane.call(PROMPT).status for _ in range(2)] == [200, 402]
+        assert [lane.call(PROMPT).status for _ in range(3)] == [200, 402, 402]
+        assert (lane.usage.calls, lane.usage.refused_calls) == (1, 2)
         g.reviewers["Gamma"].close()
         assert g.reviewers["Gamma"].call(PROMPT).status == 403
 
@@ -183,9 +184,20 @@ def test_calls_in_flight_are_recorded_at_their_reservation():
     with g:
         g.adjudicator.call({"messages": [], "max_tokens": 1000})
         during, after = recorded[0], g.adjudicator.recorded()
+        g.adjudicator.call({"messages": [], "max_tokens": 1000})
+    # The second call's reservation comes on top of what the first one cost.
+    assert recorded[1].cost_usd == pytest.approx(0.001 + during.cost_usd)
     assert during.cost_usd > 0.001
     assert during.cost_estimated
     assert (after.cost_usd, after.cost_estimated) == (0.001, False)
+
+
+def test_a_reply_that_arrives_in_pieces_is_put_together():
+    whole = reply(cost=0.5).content
+    pieces = iter([whole[:20], whole[20:]])
+    with gateway(lambda _: httpx.Response(200, content=pieces)) as g:
+        assert g.adjudicator.call(PROMPT).body == whole
+        assert g.adjudicator.usage.cost_usd == 0.5
 
 
 def test_a_trickled_reply_is_cut_off_and_charged():
