@@ -15,7 +15,7 @@ from .repo import Repo, quote_lines
 
 def _words(text: str) -> list[str]:
     """The words and operators in order, so other punctuation, case and spacing are ignored."""
-    return re.findall(r"\w+|[-<>=!+*/%&|^~]+", text.lower())
+    return re.findall(r"\w+|[-<>=≤≥≠!+*/%&|^~]+", text.lower())
 
 
 def _place(finding: RawFinding, repo: Repo) -> RawFinding:

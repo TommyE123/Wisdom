@@ -50,6 +50,7 @@ def test_different_defects_on_one_line_stay_apart(repo):
         ("The value is null", "The value is not null"),
         ("Use < instead of <=.", "Use > instead of >=."),
         ("Should be `n - 1`", "Should be `n + 1`"),
+        ("Fails when x ≤ y", "Fails when x ≥ y"),
         ("a runs before b", "b runs before a"),
     ],
 )

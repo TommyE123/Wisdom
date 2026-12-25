@@ -233,13 +233,18 @@ def test_old_request_for_changes_is_dismissed_once_clean():
 
 def test_incomplete_review_does_not_lift_a_block():
     fake = FakeGitHub(reviews=[mine("CHANGES_REQUESTED")])
-    publish(fake.github, result(complete=False), Config())
+    publish(fake.github, result(complete=False), Config(), trusted_base=True)
     assert len(fake.writes) == 1
 
 
 def test_block_stays_while_a_blocking_finding_remains():
     fake = FakeGitHub(reviews=[mine("CHANGES_REQUESTED")])
-    publish(fake.github, result(finding()), Config(publish=Publish(request_changes=False)))
+    publish(
+        fake.github,
+        result(finding()),
+        Config(publish=Publish(request_changes=False)),
+        trusted_base=True,
+    )
     assert [w[0] for w in fake.writes] == ["POST"]
 
 
