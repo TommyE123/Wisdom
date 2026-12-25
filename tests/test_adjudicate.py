@@ -522,6 +522,14 @@ def test_a_sweep_finding_that_cannot_be_checked_is_still_reported(judge):
     assert not record.verified
 
 
+def test_what_the_sweep_found_before_an_unusable_reply_is_kept(judge, monkeypatch):
+    monkeypatch.setattr("wisdom.adjudicate.DIFF_CHARS", 120)
+    broken = [{"content": None, "tool_calls": ["not a call"]}]
+    findings, record, *_ = judge([], MISSED, broken, submit(confirmed("S1")))
+    assert findings["S1"].status is Status.confirmed
+    assert (record.swept, record.error) == (False, "internal error: AttributeError")
+
+
 def test_what_the_sweep_found_before_it_failed_is_still_checked(judge, monkeypatch):
     monkeypatch.setattr("wisdom.adjudicate.DIFF_CHARS", 120)
     findings, record, *_ = judge([], MISSED, Response(503, b""), submit(confirmed("S1")), SUMMARY)

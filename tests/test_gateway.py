@@ -537,3 +537,25 @@ def test_dropped_reasoning_is_put_back_where_it_belongs():
         g.reviewers["Alpha"].call({"messages": [turn("read")]})
     assert sent[1] == [turn("read", reasoning_details=[{"data": "a"}]), turn("search"), plain, kept]
     assert sent[2] == [turn("read")]  # nothing crosses from one participant to another
+
+
+def test_the_same_call_in_two_conversations_keeps_its_own_reasoning():
+    def turn(**extra):
+        function = {"name": "read", "arguments": "{}"}
+        return {"role": "assistant", "tool_calls": [{"id": "1", "function": function}]} | extra
+
+    sent = []
+
+    def handler(request):
+        messages = json.loads(request.content)["messages"]
+        sent.append(messages)
+        reasoning = [{"data": messages[0]["content"]}]
+        body = {"choices": [{"message": turn(reasoning_details=reasoning)}]}
+        return httpx.Response(200, json=body)
+
+    with gateway(handler) as g:
+        a, b, edited = ({"role": "user", "content": name} for name in ("a", "b", "edited"))
+        for messages in ([a], [b], [a, turn()], [b, turn()], [edited, turn()]):
+            g.adjudicator.call({"messages": messages})
+    assert [m[1]["reasoning_details"][0]["data"] for m in sent[2:4]] == ["a", "b"]
+    assert sent[4][1]["reasoning_details"]  # the history changed, so the same calls have to do
