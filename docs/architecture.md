@@ -119,8 +119,8 @@ write to GitHub. The job that writes to GitHub has no provider key and no PR sou
 
 - GitHub.com. `job.workflow_sha`, used to check out Wisdom at the version the caller pinned, is not
   available on GitHub Enterprise Server.
-- Providers speak the OpenAI chat-completions protocol. All six panel vendors do, directly or via
-  OpenRouter.
+- Providers speak the OpenAI chat-completions protocol. All the default panel's vendors do, directly
+  or via OpenRouter.
 - The default models are starting points, not measured winners. `wisdom bench` can measure
   them, but no real scores exist yet.
 
