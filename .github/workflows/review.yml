@@ -124,6 +124,9 @@ jobs:
     concurrency:
       group: wisdom-${{ inputs.preflight && 'preflight' || 'review' }}-${{ inputs.pr-number }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    env:
+      # Empty for the default path, which may be missing. A path the caller chose must exist.
+      WISDOM_CONFIG: ${{ inputs.config-path != '.github/wisdom.toml' && format('target/{0}', inputs.config-path) || '' }}
     steps:
       - name: Check out Wisdom
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -169,15 +172,6 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: wisdom-pr
-
-      # A path the caller chose must exist. The default may be missing: Wisdom then uses its defaults.
-      - name: Locate the configuration
-        env:
-          CONFIG_PATH: ${{ inputs.config-path }}
-        run: |
-          if [ "$CONFIG_PATH" != .github/wisdom.toml ]; then
-            echo "WISDOM_CONFIG=target/$CONFIG_PATH" >> "$GITHUB_ENV"
-          fi
 
       # Learns whether each key is set, never its value.
       - name: Check the setup
