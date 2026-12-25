@@ -1,0 +1,46 @@
+name: Docker Build
+
+# Builds the image and checks that it works. Nothing is published.
+on:
+  pull_request:
+    paths:
+      - "Dockerfile"
+      - ".dockerignore"
+      - "engine/**"
+      - "src/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/docker-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and try the image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2 # `wisdom check` below compares two commits
+          persist-credentials: false
+
+      - name: Build the image
+        run: docker build --tag wisdom .
+
+      - name: Check that it does not run as root
+        run: test "$(docker run --rm --entrypoint id wisdom -u)" -ne 0
+
+      # Runs the real engine's file selection on this repository. Calls no model, needs no key.
+      - name: Check a repository with it
+        run: |
+          docker run --rm --network none --volume "$PWD:/repo:ro" \
+            wisdom check --base HEAD^1 --head HEAD

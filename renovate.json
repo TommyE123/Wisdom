@@ -33,6 +33,23 @@
       "addLabels": ["engine"]
     },
     {
+      "description": "Pin container images to a digest as well as a readable tag.",
+      "matchDatasources": ["docker"],
+      "pinDigests": true
+    },
+    {
+      "description": "Update every Python image tag in one PR, because the build and final stages of the Dockerfile must match.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["python"],
+      "groupName": "Python image"
+    },
+    {
+      "description": "An image digest often comes without a release date, and the seven-day wait would then never end, so it applies only when there is a date.",
+      "matchDatasources": ["docker"],
+      "matchUpdateTypes": ["digest", "pinDigest"],
+      "minimumReleaseAgeBehaviour": "timestamp-optional"
+    },
+    {
       "description": "Label Renovate patch updates.",
       "matchUpdateTypes": ["patch"],
       "addLabels": ["renovate:patch"]
