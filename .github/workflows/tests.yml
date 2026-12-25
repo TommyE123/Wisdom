@@ -1,0 +1,70 @@
+name: Tests
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels its running tests; runs on main always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  tests:
+    name: Python ${{ matrix.python }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest version the package supports, and the one the Dockerfile ships.
+        python: ["3.12", "3.14"]
+
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          python-version: ${{ matrix.python }}
+
+      - name: Install the pinned OpenCodeReview engine
+        run: npm ci --ignore-scripts --prefix engine
+
+      - name: Check types
+        run: uv run --locked mypy
+
+      # Unit tests, and integration tests with the real engine and simulated models.
+      - name: Run the tests
+        run: uv run --locked pytest -rs --cov --cov-report=term-missing --cov-report=xml --junitxml=junit.xml -o junit_family=legacy
+
+      # Tokenless, so the job that runs pull request code holds no credential. Informational: a
+      # Codecov problem never fails the tests.
+      - name: Upload coverage to Codecov
+        if: ${{ matrix.python == '3.14' }}
+        continue-on-error: true
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
+        with:
+          files: coverage.xml
+          disable_search: true
+          fail_ci_if_error: false
+
+      - name: Upload test results to Codecov
+        if: ${{ !cancelled() && matrix.python == '3.14' }}
+        continue-on-error: true
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
+        with:
+          report_type: test_results
+          files: junit.xml
+          disable_search: true
+          fail_ci_if_error: false

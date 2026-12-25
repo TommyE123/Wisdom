@@ -1,0 +1,45 @@
+{
+  "name": "Wisdom",
+  "build": {
+    "dockerfile": "Dockerfile"
+  },
+
+  "hostRequirements": {
+    "cpus": 2,
+    "memory": "4gb"
+  },
+
+  "containerEnv": {
+    "UV_LINK_MODE": "copy",
+    "UV_PROJECT_ENVIRONMENT": "/home/vscode/.venv",
+    "UV_PYTHON_DOWNLOADS": "never"
+  },
+
+  "postCreateCommand": "bash .devcontainer/post-create.sh",
+  "waitFor": "postCreateCommand",
+
+  "customizations": {
+    "vscode": {
+      "settings": {
+        "python.defaultInterpreterPath": "/home/vscode/.venv/bin/python",
+        "python.testing.pytestEnabled": true,
+        "ruff.configuration": "${containerWorkspaceFolder}/.linter-rules/.ruff.toml",
+        "markdownlint.configFile": ".linter-rules/.markdownlint.jsonc"
+      },
+      "extensions": [
+        "DavidAnson.vscode-markdownlint",
+        "charliermarsh.ruff",
+        "editorconfig.editorconfig",
+        "esbenp.prettier-vscode",
+        "github.vscode-github-actions",
+        "ms-python.mypy-type-checker",
+        "ms-python.python",
+        "redhat.vscode-yaml",
+        "tamasfe.even-better-toml",
+        "timonwong.shellcheck"
+      ]
+    }
+  },
+
+  "remoteUser": "vscode"
+}

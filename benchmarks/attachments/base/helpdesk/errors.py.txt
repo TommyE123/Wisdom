@@ -1,0 +1,5 @@
+"""Errors that the web layer turns into responses."""
+
+
+class NotFound(Exception):
+    """Rendered as a 404."""

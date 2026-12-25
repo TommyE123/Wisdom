@@ -1,0 +1,588 @@
+import json
+from types import SimpleNamespace
+
+import httpx
+import pytest
+
+from wisdom.config import DEFAULT_PATH, Config, ConfigError, Publish
+from wisdom.github import BOT, GitHub, GitHubError, Trigger, publish, resolve
+from wisdom.report import REVIEW_MARK, finding_mark, run_id
+
+from .factories import HEAD, finding, result, run
+
+
+class FakeGitHub:
+    """Just enough of the REST API, recording every write."""
+
+    def __init__(self, **state):
+        self.head = state.get("head", HEAD)
+        self.fork = state.get("fork", False)
+        self.reviews = state.get("reviews", [])
+        self.comments = state.get("comments", [])
+        self.permission = state.get("permission", "read")
+        self.reject = state.get("reject", 0)
+        self.body = state.get("body")
+        self.base = state.get("base", "release/1")
+        self.files = state.get("files", {})
+        self.app = state.get("app", "")
+        self.writes = []
+        self.asked = []
+
+    def __call__(self, request):
+        path = request.url.path.removeprefix("/repos/acme/shop/")
+        if request.method != "GET":
+            body = json.loads(request.content)
+            self.writes.append((request.method, path, body))
+            if self.reject:
+                self.reject -= 1
+                return httpx.Response(422, json={"message": "Line could not be resolved"})
+            return httpx.Response(200, json={"html_url": "https://github.com/r"})
+        if path == "pulls/7":
+            repo = {"full_name": "acme/shop"}
+            head_repo = {"full_name": "mallory/shop"} if self.fork else repo
+            pull = {
+                "state": "open",
+                "title": "T",
+                "body": self.body,
+                "head": {"sha": self.head, "repo": head_repo},
+                "base": {
+                    "sha": "0" * 40,
+                    "ref": self.base,
+                    "repo": repo | {"default_branch": "release/1"},
+                },
+            }
+            return httpx.Response(200, json=pull)
+        if path.startswith(("collaborators/", "git/ref/heads/")):
+            self.asked.append(path)
+            known = {"permission": self.permission, "object": {"sha": "b" * 40}}
+            return httpx.Response(200, json=known)
+        if path.startswith("contents/"):
+            text = self.files.get((path.removeprefix("contents/"), request.url.params["ref"]))
+            return httpx.Response(404 if text is None else 200, text=text or "{}")
+        page = int(request.url.params["page"])
+        items = {"pulls/7/reviews": self.reviews, "pulls/7/comments": self.comments}[path]
+        return httpx.Response(200, json=items[(page - 1) * 100 : page * 100])
+
+    @property
+    def github(self):
+        github = GitHub(
+            "acme/shop", "token", client=httpx.Client(transport=httpx.MockTransport(self))
+        )
+        if self.app:
+            github.trust_app(self.app)
+        return github
+
+
+def mine(state="COMMENTED", mark="0", **kw):
+    user = {"login": kw.pop("login", BOT)}
+    body = f"x {REVIEW_MARK}{mark} -->"
+    return {"id": 5, "state": state, "body": body, "html_url": "old", "user": user} | kw
+
+
+def test_one_review_with_inline_comments():
+    fake = FakeGitHub()
+    outside = finding("C2", title="Elsewhere")
+    assert outside.anchor
+    outside.anchor.in_diff = False
+    publish(fake.github, result(finding(), outside, finding("C3", status="needs_human")), Config())
+    [(method, path, body)] = fake.writes
+    assert (method, path) == ("POST", "pulls/7/reviews")
+    assert (body["event"], body["commit_id"]) == ("REQUEST_CHANGES", HEAD)
+    [comment] = body["comments"]
+    assert "Crashes on an empty list" in comment["body"]
+    assert "Alpha" in comment["body"]
+    assert "Elsewhere" in body["body"]
+
+
+def test_approval_is_off_by_default():
+    fake = FakeGitHub()
+    publish(fake.github, result(), Config())
+    assert fake.writes[0][2]["event"] == "COMMENT"
+    assert "Wisdom: ✅ Approve" in fake.writes[0][2]["body"]
+    fake = FakeGitHub()
+    publish(fake.github, result(), Config(publish=Publish(approve=True)), trusted_base=True)
+    assert fake.writes[0][2]["event"] == "APPROVE"
+
+
+def test_forged_verdict_in_the_artifact_is_ignored():
+    fake = FakeGitHub()
+    publish(
+        fake.github,
+        result(finding(), verdict="APPROVE"),
+        Config(publish=Publish(approve=True)),
+        trusted_base=True,
+    )
+    assert fake.writes[0][2]["event"] == "REQUEST_CHANGES"
+
+
+def test_forged_completeness_in_the_artifact_is_ignored():
+    fake = FakeGitHub()
+    down = [run("Alpha", state="failed"), run("Beta", state="failed")]
+    publish(
+        fake.github,
+        result(reviewers=down),
+        Config(publish=Publish(approve=True)),
+        trusted_base=True,
+    )
+    assert fake.writes[0][2]["event"] == "COMMENT"
+    assert "only 0 of 2 reviewers finished" in fake.writes[0][2]["body"]
+
+
+def test_moved_branch_never_approves_or_blocks():
+    fake = FakeGitHub(head="c" * 40, reviews=[mine("CHANGES_REQUESTED")])
+    publish(fake.github, result(), Config(publish=Publish(approve=True)), trusted_base=True)
+    assert len(fake.writes) == 1
+    assert fake.writes[0][2]["event"] == "COMMENT"
+    assert "moved on" in fake.writes[0][2]["body"]
+
+
+@pytest.mark.parametrize(("base", "trusted"), [("release/1", True), ("mallory/old", False)])
+def test_a_review_compares_with_the_tip_of_the_base_branch(base, trusted):
+    fake = FakeGitHub(base=base)
+    pr, _ = resolve(fake.github, 7, Trigger("workflow_dispatch"))
+    assert pr
+    assert (pr.base_sha, pr.on_default_branch) == ("b" * 40, trusted)
+    assert f"git/ref/heads/{base}" in fake.asked
+
+
+def test_a_clean_result_is_a_comment_unless_approving_is_turned_on():
+    events = []
+    for approve in (False, True):
+        fake = FakeGitHub()
+        policy = Config(publish=Publish(approve=approve))
+        publish(fake.github, result(), policy, trusted_base=True)
+        events.append(fake.writes[0][2]["event"])
+    assert events == ["COMMENT", "APPROVE"]
+
+
+def test_a_base_changed_during_the_review_is_not_trusted():
+    fake = FakeGitHub(base="hotfix", reviews=[mine("CHANGES_REQUESTED")])
+    publish(fake.github, result(), Config(publish=Publish(approve=True)), trusted_base=True)
+    assert [body.get("event") for *_, body in fake.writes] == ["COMMENT"]
+
+
+def test_settings_from_another_branch_never_approve_or_unblock():
+    policy = Config(publish=Publish(approve=True))
+    fake = FakeGitHub(reviews=[mine("CHANGES_REQUESTED")])
+    publish(fake.github, result(), policy)
+    [(_, path, body)] = fake.writes
+    assert (path, body["event"]) == ("pulls/7/reviews", "COMMENT")
+    assert "only pull requests into the default branch" in body["body"]
+    fake = FakeGitHub()
+    publish(fake.github, result(finding()), policy)
+    assert fake.writes[0][2]["event"] == "REQUEST_CHANGES"
+
+
+def test_a_file_name_cannot_pass_off_a_later_review_as_published():
+    first, second = result(head="c" * 40), result()
+    name = f"x{REVIEW_MARK}{run_id(second)} -->.lock"
+    fake = FakeGitHub(head="c" * 40)
+    publish(fake.github, first.model_copy(update={"files_excluded": [name]}), Config())
+    body = fake.writes[0][2]["body"]
+    assert run_id(second) in body
+    fake = FakeGitHub(reviews=[mine() | {"body": body}])
+    publish(fake.github, second, Config())
+    assert fake.writes
+
+
+def test_publishing_twice_posts_once():
+    fake = FakeGitHub()
+    publish(fake.github, result(finding()), Config())
+    posted = {"id": 1, "body": fake.writes[0][2]["body"], "html_url": "u", "user": {"login": BOT}}
+    again = FakeGitHub(reviews=[posted])
+    assert publish(again.github, result(finding()), Config()) == "u"
+    assert again.writes == []
+
+
+def test_open_comment_is_linked_not_repeated():
+    f = finding()
+    comment = {
+        "body": finding_mark(f),
+        "line": 10,
+        "html_url": "https://old",
+        "user": {"login": BOT},
+    }
+    fake = FakeGitHub(comments=[comment])
+    publish(fake.github, result(f), Config())
+    body = fake.writes[0][2]
+    assert body["comments"] == []
+    assert "https://old" in body["body"]
+    assert "len(items) is 0" in body["body"]
+
+
+@pytest.mark.parametrize("change", [{"line": None}, {"user": {"login": "mallory"}}])
+def test_outdated_or_foreign_markers_do_not_suppress_a_finding(change):
+    f = finding()
+    comment = {
+        "body": finding_mark(f),
+        "line": 10,
+        "html_url": "u",
+        "user": {"login": BOT},
+    } | change
+    fake = FakeGitHub(comments=[comment])
+    publish(fake.github, result(f), Config())
+    assert len(fake.writes[0][2]["comments"]) == 1
+
+
+def test_old_request_for_changes_is_dismissed_once_clean():
+    reviews = [mine("CHANGES_REQUESTED"), mine("CHANGES_REQUESTED", login="human", id=6)]
+    fake = FakeGitHub(reviews=reviews)
+    publish(fake.github, result(), Config(), trusted_base=True)
+    assert [w[1] for w in fake.writes] == ["pulls/7/reviews", "pulls/7/reviews/5/dismissals"]
+
+
+def test_incomplete_review_does_not_lift_a_block():
+    fake = FakeGitHub(reviews=[mine("CHANGES_REQUESTED")])
+    publish(fake.github, result(complete=False), Config(), trusted_base=True)
+    assert len(fake.writes) == 1
+
+
+def test_block_stays_while_a_blocking_finding_remains():
+    fake = FakeGitHub(reviews=[mine("CHANGES_REQUESTED")])
+    publish(
+        fake.github,
+        result(finding()),
+        Config(publish=Publish(request_changes=False)),
+        trusted_base=True,
+    )
+    assert [w[0] for w in fake.writes] == ["POST"]
+
+
+def test_refused_request_for_changes_is_still_published():
+    fake = FakeGitHub(reject=2)
+    publish(fake.github, result(finding()), Config())
+    events = [w[2]["event"] for w in fake.writes]
+    assert events == ["REQUEST_CHANGES", "REQUEST_CHANGES", "COMMENT"]
+
+
+def test_refused_three_times_is_an_error():
+    with pytest.raises(GitHubError):
+        publish(FakeGitHub(reject=3).github, result(finding()), Config())
+
+
+def test_rejected_positions_fall_back_to_the_body():
+    fake = FakeGitHub(reject=1)
+    publish(fake.github, result(finding()), Config())
+    assert len(fake.writes) == 2
+    assert fake.writes[1][2]["comments"] == []
+    assert "**Impact:** Checkout fails" in fake.writes[1][2]["body"]
+
+
+def test_writes_are_not_retried():
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(502, json={})
+
+    github = GitHub("acme/shop", "t", client=httpx.Client(transport=httpx.MockTransport(handler)))
+    with pytest.raises(GitHubError):
+        github.request("POST", "pulls/7/reviews", json={})
+    assert len(calls) == 1
+
+
+def test_nothing_reviewed_publishes_nothing():
+    fake = FakeGitHub()
+    assert publish(fake.github, result(files_reviewed=[]), Config()) == ""
+    assert fake.writes == []
+
+
+@pytest.mark.parametrize(
+    ("event", "fork", "permission", "allowed"),
+    [
+        ("pull_request", False, "read", True),
+        ("pull_request", True, "admin", False),
+        ("workflow_dispatch", True, "read", True),
+        ("issue_comment", True, "write", True),
+        ("issue_comment", False, "read", False),
+        ("pull_request_target", False, "admin", False),
+    ],
+)
+def test_who_may_start_a_review(event, fork, permission, allowed):
+    fake = FakeGitHub(fork=fork, permission=permission)
+    pr, reason = resolve(fake.github, 7, Trigger(event, "someone"))
+    assert (pr is not None) is allowed
+    assert bool(reason) is not allowed
+
+
+def test_switching_to_an_app_keeps_earlier_reviews():
+    """Old comments are linked, and the old account's block is lifted."""
+    f = finding(severity="low")
+    comment = {"body": finding_mark(f), "line": 10, "html_url": "https://old"}
+    fake = FakeGitHub(
+        app="my-wisdom",
+        reviews=[
+            mine("CHANGES_REQUESTED"),
+            mine("CHANGES_REQUESTED", login="my-wisdom[bot]", id=6),
+        ],
+        comments=[comment | {"user": {"login": BOT}}],
+    )
+    publish(fake.github, result(f), Config(), trusted_base=True)
+    assert fake.writes[0][2]["comments"] == []
+    assert [w[1] for w in fake.writes[1:]] == [
+        "pulls/7/reviews/5/dismissals",
+        "pulls/7/reviews/6/dismissals",
+    ]
+
+
+def test_only_the_named_app_is_trusted():
+    trigger = Trigger("pull_request", action="reopened")
+    for app, login, repeats in [
+        ("my-wisdom", "my-wisdom[bot]", False),
+        ("my-wisdom", BOT, False),
+        ("my-wisdom", "my-wisdom", True),
+        ("my-wisdom", "other[bot]", True),
+        ("", "my-wisdom[bot]", True),
+    ]:
+        fake = FakeGitHub(app=app, files=when("first"), reviews=[mine(login=login)])
+        assert (resolve(fake.github, 7, trigger)[0] is not None) is repeats
+
+
+@pytest.mark.parametrize(
+    "slug", ["My App", "my-wisdom[bot]", "https://github.com/apps/x", "-x", "x\n"]
+)
+def test_a_malformed_app_slug_is_refused(slug):
+    with pytest.raises(ConfigError, match="app-slug"):
+        FakeGitHub(app=slug).github  # noqa: B018 - building the client is the test
+
+
+def when(mode, path=DEFAULT_PATH):
+    return {(path, "b" * 40): f'[review]\nwhen = "{mode}"'}
+
+
+@pytest.mark.parametrize(
+    ("mode", "action", "reviews", "allowed"),
+    [
+        ("every_push", "opened", [], True),
+        ("every_push", "synchronize", [mine()], True),
+        ("first", "opened", [], True),
+        ("first", "reopened", [], True),
+        ("first", "ready_for_review", [], True),
+        ("first", "synchronize", [], False),
+        ("first", "", [], False),
+        ("first", "reopened", [mine()], False),
+        ("first", "reopened", [mine(login="mallory")], True),
+        ("manual", "opened", [], False),
+        ("manual", "synchronize", [], False),
+    ],
+)
+def test_when_automatic_reviews_run(mode, action, reviews, allowed):
+    fake = FakeGitHub(files=when(mode), reviews=reviews)
+    pr, reason = resolve(fake.github, 7, Trigger("pull_request", action=action))
+    assert (pr is not None) is allowed
+    assert (f"'{mode}'" in reason) is not allowed
+
+
+@pytest.mark.parametrize("mode", ["first", "manual"])
+@pytest.mark.parametrize("event", ["workflow_dispatch", "issue_comment"])
+def test_requests_by_hand_work_in_every_mode(mode, event):
+    fake = FakeGitHub(files=when(mode), reviews=[mine()], permission="write")
+    assert resolve(fake.github, 7, Trigger(event, "someone", "created"))[0]
+
+
+def test_preflight_ignores_when_but_not_the_fork_rule():
+    trigger = Trigger("pull_request", preflight=True)
+    assert resolve(FakeGitHub(files=when("manual")).github, 7, trigger)[0]
+    fork = FakeGitHub(files=when("manual"), fork=True)
+    assert not resolve(fork.github, 7, trigger)[0]
+
+
+def test_when_is_read_from_the_chosen_path():
+    fake = FakeGitHub(files=when("manual", "ci/wisdom.toml"))
+    trigger = Trigger("pull_request", action="opened")
+    assert resolve(fake.github, 7, trigger)[0]
+    assert not resolve(fake.github, 7, trigger, "ci/wisdom.toml")[0]
+    with pytest.raises(ConfigError, match="not found"):
+        resolve(fake.github, 7, trigger, "ci/typo.toml")
+
+
+@pytest.mark.parametrize("text", ['[review]\nwhen = "never"', "[review"])
+@pytest.mark.parametrize("event", ["pull_request", "issue_comment", "workflow_dispatch"])
+def test_an_invalid_configuration_starts_no_review(text, event):
+    trigger = Trigger(event, "someone", "opened")
+    fake = FakeGitHub(files={(DEFAULT_PATH, "b" * 40): text}, permission="write")
+    with pytest.raises(ConfigError):
+        resolve(fake.github, 7, trigger)
+    with pytest.raises(ConfigError, match="WISDOM_CONFIG"):
+        resolve(FakeGitHub(permission="write").github, 7, trigger, overlay=text)
+
+
+def test_the_overlay_decides_when_with_or_without_a_file():
+    trigger = Trigger("pull_request", action="opened")
+    manual = '[review]\nwhen = "manual"'
+    assert not resolve(FakeGitHub().github, 7, trigger, overlay=manual)[0]
+    assert not resolve(FakeGitHub(files=when("every_push")).github, 7, trigger, overlay=manual)[0]
+
+
+def test_repository_and_user_names_are_checked():
+    with pytest.raises(GitHubError):
+        GitHub("../evil", "t")
+    assert not FakeGitHub(permission="admin").github.can_write("a/../b")
+
+
+def test_resolve_pins_the_commits_and_keeps_the_text():
+    trigger = Trigger("pull_request", "someone")
+    pr, _ = resolve(FakeGitHub().github, 7, trigger)
+    assert pr
+    assert (pr.repo, pr.number, pr.title, pr.body) == ("acme/shop", 7, "T", "")
+    assert (pr.base_sha, pr.head_sha) == ("b" * 40, HEAD)
+    described, _ = resolve(FakeGitHub(body="Why").github, 7, trigger)
+    assert described
+    assert described.body == "Why"
+
+
+def test_write_access_is_never_assumed():
+    def client(handler):
+        return httpx.Client(transport=httpx.MockTransport(handler))
+
+    refused = client(lambda _: httpx.Response(403, json={"message": "no"}))
+    assert not GitHub("acme/shop", "t", client=refused).can_write("someone")
+    for permission, allowed in [("admin", True), ("write", True), ("read", False), (None, False)]:
+        fake = FakeGitHub(permission=permission)
+        assert fake.github.can_write("Someone-1") is allowed
+
+
+def test_two_findings_on_the_same_code_become_one_comment():
+    twins = [finding("C1", fingerprint="1" * 16), finding("C2", fingerprint="1" * 16)]
+    fake = FakeGitHub()
+    publish(fake.github, result(*twins), Config())
+    body = fake.writes[0][2]
+    assert len(body["comments"]) == 1
+    # The one without its own comment is explained in the body instead of being dropped.
+    assert body["body"].count("**Impact:** Checkout fails") == 1
+
+
+def test_reviewers_stay_hidden_when_asked():
+    fake = FakeGitHub()
+    policy = Publish(show_reviewers=False)
+    assert publish(fake.github, result(finding()), Config(publish=policy)) == "https://github.com/r"
+    assert "Alpha" not in json.dumps(fake.writes)
+
+
+def test_diagrams_can_be_turned_off():
+    step = {"source": "a", "target": "b", "text": "c"}
+    for diagrams in (True, False):
+        fake = FakeGitHub()
+        config = Config(publish=Publish(diagrams=diagrams))
+        publish(fake.github, result(finding(steps=[step, step])), config)
+        assert ("mermaid" in json.dumps(fake.writes)) is diagrams
+
+
+def test_every_old_request_for_changes_is_dismissed_even_if_one_fails():
+    old = [mine("COMMENTED"), mine("CHANGES_REQUESTED", id=8), mine("CHANGES_REQUESTED", id=9)]
+    fake = FakeGitHub(reviews=old)
+
+    def flaky(request):
+        if request.url.path.endswith("/8/dismissals"):
+            fake.writes.append(("PUT", "failed", {}))
+            return httpx.Response(403, json={})
+        return fake(request)
+
+    client = httpx.Client(transport=httpx.MockTransport(flaky))
+    publish(GitHub("acme/shop", "t", client=client), result(), Config(), trusted_base=True)
+    [_, failed, (method, path, body)] = fake.writes
+    assert failed[1] == "failed"
+    assert (method, path) == ("PUT", "pulls/7/reviews/9/dismissals")
+    assert body == {
+        "message": f"Superseded: Wisdom no longer finds a blocking problem at {HEAD[:12]}."
+    }
+
+
+def test_a_refused_approval_becomes_a_comment():
+    fake = FakeGitHub(reject=1)
+    publish(fake.github, result(), Config(publish=Publish(approve=True)), trusted_base=True)
+    assert [w[2]["event"] for w in fake.writes] == ["APPROVE", "COMMENT"]
+
+
+def test_configuration_comes_from_the_given_commit():
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, text="[limits]\nmax_usd = 1.5")
+
+    github = GitHub("acme/shop", "t", client=httpx.Client(transport=httpx.MockTransport(handler)))
+    assert github.config_at("b" * 40).limits.max_usd == 1.5
+    assert seen[0].url.path == "/repos/acme/shop/contents/.github/wisdom.toml"
+    assert seen[0].url.params["ref"] == "b" * 40
+    assert seen[0].headers["accept"] == "application/vnd.github.raw+json"
+    assert seen[0].headers["authorization"] == "Bearer t"
+
+
+def test_only_a_missing_configuration_means_defaults(monkeypatch):
+    monkeypatch.setattr("wisdom.github.time", SimpleNamespace(sleep=lambda _: None))
+    assert FakeGitHub().github.config_at("b" * 40) == Config()
+    down = httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(500, json={})))
+    with pytest.raises(GitHubError, match="HTTP 500"):
+        GitHub("acme/shop", "t", client=down).config_at("b" * 40)
+
+
+def test_reads_are_retried_only_when_that_can_help(monkeypatch):
+    waits, replies = [], []
+    monkeypatch.setattr("wisdom.github.time", SimpleNamespace(sleep=waits.append))
+
+    def handler(_request):
+        answer = replies.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return httpx.Response(answer, json={"message": "why"})
+
+    github = GitHub("acme/shop", "t", client=httpx.Client(transport=httpx.MockTransport(handler)))
+    replies[:] = [httpx.ReadTimeout("slow"), 429, 200]
+    assert github.request("GET", "x").status_code == 200
+    assert waits == [2, 4]
+    replies[:] = [404, 200]
+    with pytest.raises(GitHubError, match="GET x: HTTP 404 why") as error:
+        github.request("GET", "x")
+    assert (error.value.status, replies) == (404, [200])
+
+
+def test_every_page_is_read():
+    fake = FakeGitHub(reviews=[{"id": i} for i in range(250)])
+    assert [r["id"] for r in fake.github.pages("pulls/7/reviews")] == list(range(250))
+
+
+def test_reviews_and_comments_without_text_are_ignored():
+    # Other workflows post from the same account, and GitHub allows a review with no text.
+    comment = {"user": {"login": BOT}, "line": 3, "html_url": "c", "body": None}
+    fake = FakeGitHub(reviews=[mine() | {"body": None}], comments=[comment])
+    publish(fake.github, result(finding()), Config())
+    assert len(fake.writes) == 1
+
+
+def test_github_requests_are_authenticated_and_have_a_time_limit():
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, json={})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler), timeout=None)  # noqa: S113
+    GitHub("acme/shop", "token", client=client).pull(7)
+    [request] = seen
+    assert request.headers["authorization"] == "Bearer token"
+    assert request.headers["x-github-api-version"] == "2022-11-28"
+    assert request.extensions["timeout"]["read"] == 30
+
+
+def published_after(*earlier, later=()):
+    """The reviews on GitHub once a clean result was posted between others."""
+    fake = FakeGitHub()
+    publish(fake.github, result(), Config(), trusted_base=True)
+    posted = mine("COMMENTED", id=6) | {"body": fake.writes[0][2]["body"]}
+    return [*earlier, posted, *later]
+
+
+def test_publishing_again_retries_only_what_that_result_should_lift():
+    newer = mine("CHANGES_REQUESTED", id=7)
+    reviews = published_after(mine("CHANGES_REQUESTED"), later=[newer])
+    fake = FakeGitHub(reviews=reviews)
+    publish(fake.github, result(), Config(), trusted_base=True)
+    assert [w[1] for w in fake.writes] == ["pulls/7/reviews/5/dismissals"]
+
+
+@pytest.mark.parametrize(("head", "trusted"), [("d" * 40, True), (HEAD, False)])
+def test_publishing_again_lifts_nothing_once_it_no_longer_applies(head, trusted):
+    fake = FakeGitHub(reviews=published_after(mine("CHANGES_REQUESTED")), head=head)
+    publish(fake.github, result(), Config(), trusted_base=trusted)
+    assert fake.writes == []

@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem
+    url: https://github.com/TommyE123/wisdom/security/advisories/new
+    about: Please report vulnerabilities privately
+  - name: Documentation
+    url: https://github.com/TommyE123/wisdom#documentation
+    about: Setup, configuration and troubleshooting

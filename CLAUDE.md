@@ -14,7 +14,8 @@ pull request content).
 ## Principles that must hold
 
 - Pull request content is untrusted. Never execute it, never check it out in the review job, and read
-  configuration from the base commit only.
+  configuration only from the base commit or the owner's `WISDOM_CONFIG` variable, never from the
+  pull request.
 - The process that talks to models never holds a GitHub write token. The process that publishes never
   holds a provider key.
 - Reviewers never see each other's findings, and there is no majority voting. A valid finding from one
@@ -141,15 +142,16 @@ pull request content).
   and their configuration). Docs, comments, formatting, or metadata only is not substantive, except
   for agent-governance files, which are substantive even when the diff is only documentation or
   configuration. If in doubt, treat it as substantive.
-- CodeRabbit isn't installed on this repository. If the user installs it, first add a
-  `.coderabbit.yaml` with `reviews.auto_review.enabled: false`, so automatic reviews stay disabled.
-  Never request a CodeRabbit full review or follow-up review (`@coderabbitai full review` or
-  `@coderabbitai review`) unless the user tells you to. When the user does, run the
-  `coderabbit-review` skill. It is an independent gate, not a step in a sequence with the agents.
-- A PR is only ready for the owner when CI is green on the current head, including MegaLinter and any
-  test workflow. Until a test workflow exists, run the tests locally and say in the PR that CI doesn't
-  run them. Fix issues the PR introduced. A check that is still pending, or skipped without a verified
-  reason, is not green. Don't change workflows or thresholds to get these passing.
+- CodeRabbit isn't installed on this repository. `.coderabbit.yaml` keeps its automatic reviews
+  disabled if the user installs it. Never request a CodeRabbit full review or follow-up review
+  (`@coderabbitai full review` or `@coderabbitai review`) unless the user tells you to. When the
+  user does, run the `coderabbit-review` skill. It is an independent gate, not a step in a sequence
+  with the agents.
+- A PR is only ready for the owner when CI is green on the current head, including MegaLinter and the
+  `Tests` workflow, which runs the unit and integration tests and mypy. `Mutation Testing` is
+  informational: a lower score isn't a failure, but look at the survivors in code you changed. Fix
+  issues the PR introduced. A check that is still pending, or skipped without a verified reason, is
+  not green. Don't change workflows or thresholds to get these passing.
 - An OCR upgrade is only ready when the integration tests pass against the proposed version. If they
   didn't run, say so.
 - When a CodeRabbit review completes with requested changes, make each change, disagree with it, or

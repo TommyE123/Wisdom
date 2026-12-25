@@ -1,0 +1,30 @@
+import pytest
+
+from wisdom.config import Publish
+from wisdom.models import Severity, Verdict
+from wisdom.pipeline import decide
+
+from .factories import finding
+
+
+@pytest.mark.parametrize(
+    ("findings", "complete", "expected"),
+    [
+        ([], True, Verdict.approve),
+        ([], False, Verdict.comment),
+        ([finding(status="rejected")], True, Verdict.approve),
+        ([finding(status="needs_human")], True, Verdict.comment),
+        ([finding(status="unverified")], True, Verdict.comment),
+        ([finding(severity="medium")], True, Verdict.comment),
+        ([finding(severity="high")], True, Verdict.request_changes),
+        ([finding(severity="critical")], False, Verdict.request_changes),
+        ([finding(severity="critical", status="needs_human")], True, Verdict.comment),
+    ],
+)
+def test_verdict(findings, complete, expected):
+    assert decide(findings, complete, Publish()) is expected
+
+
+def test_threshold_is_configurable():
+    policy = Publish(request_changes_at=Severity.critical)
+    assert decide([finding(severity="high")], True, policy) is Verdict.comment

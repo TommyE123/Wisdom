@@ -1,0 +1,12 @@
+title = "Keep live streams open through proxies"
+body = """
+Some customers sit behind a proxy that closes a connection after a minute of silence. A comment line every \
+15 seconds keeps it open. Browsers ignore comment lines."""
+
+[[bugs]]
+description = "`finish` never fires when the browser disconnects, so each visitor leaves a timer behind"
+severity = "medium"
+places = [
+  { path = "src/live.ts", start = 12, end = 14 },
+  { path = "src/live.ts", start = 20, end = 21 },
+]

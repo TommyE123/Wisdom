@@ -1,0 +1,22 @@
+import type { ProfileApi, Profile } from "./api";
+
+export class ProfileCache {
+  private readonly entries = new Map<string, Promise<Profile>>();
+
+  constructor(private readonly api: ProfileApi) {}
+
+  /** Callers that ask for the same user at the same time share one request. */
+  get(userId: string): Promise<Profile> {
+    const known = this.entries.get(userId);
+    if (known) {
+      return known;
+    }
+    const profile = this.api.fetchProfile(userId);
+    this.entries.set(userId, profile);
+    return profile;
+  }
+
+  forget(userId: string): void {
+    this.entries.delete(userId);
+  }
+}

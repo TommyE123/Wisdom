@@ -28,6 +28,48 @@ jobs:
       statuses: write # Publishes the MegaLinter commit status
 
     steps:
+      # Free runner disk space for MegaLinter. Security scanners such as Trivy
+      # download a large vulnerability database during the run.
+      # Targets missing from the runner image (Ubuntu 24.04 and 26.04 differ) are
+      # skipped; any other removal failure fails the step.
+      - name: Free Disk Space & Verify
+        run: |
+          echo "=== Initial Free Disk Space ==="
+          df -h /
+
+          # Ordered from lowest file count (fastest delete) to highest.
+          # The gradle entry is a glob because the directory name carries the version.
+          TARGETS=(
+            "/usr/local/share/chromium"   # 480 files (~650 MB)
+            "/usr/local/share/powershell" # 551 files (~1.3 GB)
+            "/opt/microsoft"              # 952 files (~813 MB)
+            "/usr/share/swift"            # 2,025 files (~3.3 GB)
+            "/usr/local/aws-cli"          # AWS CLI v2 (install-aws-tools.sh)
+            "/usr/local/aws-sam-cli"      # AWS SAM CLI (installer default dir)
+            "/usr/share/gradle-*"         # Gradle (install-java-tools.sh)
+            "/opt/az"                     # Azure CLI (apt package)
+          )
+
+          echo ""
+          echo "=== Removing Unused Directories ==="
+          for target in "${TARGETS[@]}"; do
+            # Unquoted so the glob expands; an unmatched glob stays literal and is "not found".
+            # shellcheck disable=SC2086
+            for dir in $target; do
+              if [ ! -d "$dir" ]; then
+                echo "Not found, skipping: $dir"
+                continue
+              fi
+              # A failing rm aborts the step (bash -e) so real errors stay visible.
+              sudo rm -rf "$dir"
+              echo "Removed: $dir"
+            done
+          done
+
+          echo ""
+          echo "=== Post-Cleanup Free Disk Space ==="
+          df -h /
+
       # Git Checkout (Shallow clone to avoid tag bloat)
       - name: Checkout Code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -53,7 +95,7 @@ jobs:
       # MegaLinter
       - name: MegaLinter
         # More info at https://megalinter.io/latest/flavors/
-        uses: oxsecurity/megalinter/flavors/python@f2fe8c1cba37091848df3e524066c8c23ef353ed # v10.2.0
+        uses: oxsecurity/megalinter/flavors/cupcake@f2fe8c1cba37091848df3e524066c8c23ef353ed # v10.2.0
         env:
           # Linting behavior (VALIDATE_ALL_CODEBASE, DISABLE_ERRORS_LINTERS, etc.)
           # lives in .linter-rules/.mega-linter.yml so it's a single place to toggle.

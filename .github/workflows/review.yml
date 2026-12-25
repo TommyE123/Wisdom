@@ -1,0 +1,317 @@
+# The reusable workflow other repositories call. Setup: docs/github-setup.md
+#
+#   resolve  decides whether to review, and pins the commits. Read-only token.
+#   review   talks to the models. Holds the provider keys; cannot write to GitHub.
+#   publish  posts one review. Can write to the pull request; holds no provider key. The only job
+#            given your GitHub App's private key, if you use one.
+#
+# Pull request code is never checked out or run. The reasons are in docs/security.md.
+name: Wisdom review
+
+on:
+  workflow_call:
+    inputs:
+      pr-number:
+        description: The pull request to review
+        type: string
+        required: true
+      config-path:
+        description: Wisdom's configuration file, read from the pull request's base commit
+        type: string
+        default: .github/wisdom.toml
+      preflight:
+        description: Check the setup only. Calls no model, costs nothing and publishes nothing
+        type: boolean
+        default: false
+      app-client-id:
+        description: Client ID of your own GitHub App, to post as it instead of github-actions
+        type: string
+        default: ""
+      app-slug:
+        description: The app's name in its address, https://github.com/apps/<slug>
+        type: string
+        default: ""
+    # All optional: pass only the ones your configuration uses.
+    secrets:
+      WISDOM_APP_PRIVATE_KEY:
+        required: false
+      WISDOM_CONFIG:
+        description: Settings laid over the configuration file. A secret only so that GitHub masks it in logs
+        required: false
+      OPENROUTER_API_KEY:
+        required: false
+      ANTHROPIC_API_KEY:
+        required: false
+      DEEPSEEK_API_KEY:
+        required: false
+      GEMINI_API_KEY:
+        required: false
+      MOONSHOT_API_KEY:
+        required: false
+      OPENAI_API_KEY:
+        required: false
+      XAI_API_KEY:
+        required: false
+      ZAI_API_KEY:
+        required: false
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash # Unlike the default, this sets pipefail.
+
+jobs:
+  resolve:
+    name: Resolve
+    # Forks and Dependabot get no secrets on pull_request events, so those wait for a maintainer's
+    # request. `wisdom resolve` checks again, and checks that a commenter has write access.
+    if: >-
+      inputs.preflight ||
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' &&
+        !github.event.pull_request.draft &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        github.event.pull_request.user.login != 'dependabot[bot]') ||
+      (github.event_name == 'issue_comment' &&
+        github.event.issue.pull_request &&
+        startsWith(github.event.comment.body, '/wisdom review'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read # Reads the pull request's state and commits.
+    outputs:
+      proceed: ${{ steps.resolve.outputs.proceed }}
+      base: ${{ steps.resolve.outputs.base }}
+      head: ${{ steps.resolve.outputs.head }}
+      trusted-base: ${{ steps.resolve.outputs.trusted-base }}
+    steps:
+      # The version of Wisdom the caller pinned, not the caller's own repository. This is
+      # `job.workflow_repository` and `job.workflow_sha`. The JSON round trip is there only because
+      # actionlint 1.7.12 rejects those documented names; remove it once a later release is in use.
+      - name: Check out Wisdom
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ fromJSON(toJSON(job)).workflow_repository }}
+          ref: ${{ fromJSON(toJSON(job)).workflow_sha }}
+          path: wisdom
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: latest-known
+          enable-cache: false
+
+      - name: Install Wisdom
+        run: uv sync --frozen --no-dev --project wisdom
+
+      - name: Find the commits to review
+        id: resolve
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr-number }}
+          ACTION: ${{ github.event.action }}
+          CONFIG_PATH: ${{ inputs.config-path }}
+          WISDOM_CONFIG: ${{ secrets.WISDOM_CONFIG }}
+          PREFLIGHT: ${{ inputs.preflight && 'true' || '' }}
+          APP_CLIENT_ID: ${{ inputs.app-client-id }}
+          APP_SLUG: ${{ inputs.app-slug }}
+          WISDOM_APP_PRIVATE_KEY: ${{ secrets.WISDOM_APP_PRIVATE_KEY && 'set' }} # Not the key.
+        run: >-
+          wisdom/.venv/bin/wisdom resolve --github-repo "$GITHUB_REPOSITORY" --pr "$PR_NUMBER"
+          --event "$GITHUB_EVENT_NAME" --action "$ACTION" --actor "$GITHUB_ACTOR"
+          --config-path "$CONFIG_PATH" ${PREFLIGHT:+--preflight}
+          --app-client-id "$APP_CLIENT_ID" --app-slug "$APP_SLUG" --out pr.json
+
+      - name: Save the pull request's details
+        if: steps.resolve.outputs.proceed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wisdom-pr
+          path: pr.json
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
+  review:
+    name: ${{ inputs.preflight && 'Preflight' || 'Review' }}
+    needs: resolve
+    if: needs.resolve.outputs.proceed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    # Here, after the access check, so that an outsider's comment cannot cancel a paid review. A new
+    # push replaces a running review; a request made by hand waits for it. A job that will be skipped
+    # gets a group of its own, so it cannot disturb a review whichever way GitHub evaluates this.
+    concurrency:
+      group: >-
+        ${{ needs.resolve.outputs.proceed == 'true'
+        && format('wisdom-{0}-{1}', inputs.preflight && 'preflight' || 'review', inputs.pr-number)
+        || format('wisdom-skipped-{0}', github.run_id) }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    env:
+      # Empty for the default path, which may be missing. A path the caller chose must exist.
+      CONFIG_FILE: ${{ inputs.config-path != '.github/wisdom.toml' && format('target/{0}', inputs.config-path) || '' }}
+    steps:
+      - name: Check out Wisdom
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ fromJSON(toJSON(job)).workflow_repository }}
+          ref: ${{ fromJSON(toJSON(job)).workflow_sha }}
+          path: wisdom
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: latest-known
+          enable-cache: false
+
+      - name: Install Wisdom and its engine
+        run: |
+          uv sync --frozen --no-dev --project wisdom
+          npm ci --ignore-scripts --no-audit --no-fund --prefix wisdom/engine
+
+      - name: Check out the base commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve.outputs.base }}
+          path: target
+          fetch-depth: 0 # The merge base is needed.
+          persist-credentials: false
+
+      # Adds git objects only. The token is passed for this one command and is not stored.
+      - name: Fetch the pull request's commits
+        env:
+          HEAD_SHA: ${{ needs.resolve.outputs.head }}
+          TOKEN: ${{ github.token }}
+        run: |
+          # Git's own shell expands \$TOKEN, so the token never appears on a command line.
+          helper="!f() { echo username=x-access-token; echo \"password=\$TOKEN\"; }; f"
+          git -C target -c credential.helper= -c credential.helper="$helper" \
+            fetch --no-tags --no-recurse-submodules origin "$HEAD_SHA"
+
+      - name: Load the pull request's details
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: wisdom-pr
+
+      # Learns whether each key is set, never its value.
+      - name: Check the setup
+        if: inputs.preflight
+        env:
+          WISDOM_CONFIG: ${{ secrets.WISDOM_CONFIG }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY && 'set' }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY && 'set' }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY && 'set' }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY && 'set' }}
+          MOONSHOT_API_KEY: ${{ secrets.MOONSHOT_API_KEY && 'set' }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY && 'set' }}
+          XAI_API_KEY: ${{ secrets.XAI_API_KEY && 'set' }}
+          ZAI_API_KEY: ${{ secrets.ZAI_API_KEY && 'set' }}
+        run: |
+          wisdom/.venv/bin/wisdom check --repo target --engine wisdom/engine --pr-file pr.json \
+            ${CONFIG_FILE:+--config "$CONFIG_FILE"} | tee check.txt
+          { echo '### Wisdom setup check'; echo '```text'; cat check.txt; echo '```'; } \
+            >> "$GITHUB_STEP_SUMMARY"
+
+      # The only step that receives provider keys. It has no GitHub token. An incomplete review is
+      # still published: it says what is missing and never approves.
+      - name: Review
+        if: ${{ !inputs.preflight }}
+        env:
+          WISDOM_CONFIG: ${{ secrets.WISDOM_CONFIG }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          MOONSHOT_API_KEY: ${{ secrets.MOONSHOT_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
+          ZAI_API_KEY: ${{ secrets.ZAI_API_KEY }}
+        run: |
+          wisdom/.venv/bin/wisdom review --repo target --engine wisdom/engine --pr-file pr.json \
+            ${CONFIG_FILE:+--config "$CONFIG_FILE"} --allow-incomplete --out result.json
+
+      # `wisdom collect` looks for this name.
+      - name: Save the result
+        if: ${{ !inputs.preflight }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wisdom-result
+          path: result.json
+          if-no-files-found: error
+          overwrite: true
+
+  publish:
+    name: Publish
+    needs: [resolve, review]
+    if: ${{ !inputs.preflight }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read # Reads the configuration at the base commit.
+      pull-requests: write # Posts the review. Unused with an app, but permissions can't be conditional.
+    steps:
+      - name: Check out Wisdom
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ fromJSON(toJSON(job)).workflow_repository }}
+          ref: ${{ fromJSON(toJSON(job)).workflow_sha }}
+          path: wisdom
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: latest-known
+          enable-cache: false
+
+      - name: Install Wisdom
+        run: uv sync --frozen --no-dev --project wisdom
+
+      # In its own directory, so that a tampered artifact cannot replace the code that runs next.
+      - name: Load the result
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: wisdom-result
+          path: result
+
+      # Made as late as possible, so that nothing installed above runs while it exists. It covers this
+      # repository only, and is revoked when the job ends. If this fails, fix the app and re-run the
+      # failed job: the review is not paid for again.
+      - name: Act as the GitHub App
+        id: app
+        if: inputs.app-client-id != ''
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ inputs.app-client-id }}
+          private-key: ${{ secrets.WISDOM_APP_PRIVATE_KEY }}
+          permission-pull-requests: write
+
+      - name: Check the app's name
+        if: inputs.app-client-id != '' && steps.app.outputs.app-slug != inputs.app-slug
+        env:
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+        run: echo "::warning title=Wisdom::app-slug should be '$APP_SLUG'"
+
+      # The commits come from the resolve job, so the result cannot choose where it is published.
+      - name: Publish the review
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          WISDOM_APP_TOKEN: ${{ steps.app.outputs.token }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          PR_NUMBER: ${{ inputs.pr-number }}
+          HEAD_SHA: ${{ needs.resolve.outputs.head }}
+          BASE_SHA: ${{ needs.resolve.outputs.base }}
+          TRUSTED_BASE: ${{ needs.resolve.outputs.trusted-base }}
+          CONFIG_PATH: ${{ inputs.config-path }}
+          WISDOM_CONFIG: ${{ secrets.WISDOM_CONFIG }}
+        run: >-
+          wisdom/.venv/bin/wisdom publish --github-repo "$GITHUB_REPOSITORY"
+          --result result/result.json --pr "$PR_NUMBER" --head "$HEAD_SHA" --base "$BASE_SHA"
+          --trusted-base "$TRUSTED_BASE"
+          --config-path "$CONFIG_PATH" --app-slug "$APP_SLUG"

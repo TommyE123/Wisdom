@@ -1,0 +1,16 @@
+package post;
+
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+/** The text printed on a parcel. */
+public final class Label {
+    private Label() {
+    }
+
+    public static String format(Address address) {
+        return Stream.of(address.name(), address.line1(), address.line2(), address.postcode())
+            .filter(line -> !line.isEmpty())
+            .collect(Collectors.joining("\n"));
+    }
+}
