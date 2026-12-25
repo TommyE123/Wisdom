@@ -38,9 +38,9 @@
       "pinDigests": true
     },
     {
-      "description": "Update every Python image tag in one PR, because the build and final stages of the Dockerfile must match.",
+      "description": "Update every Python image tag in one PR, because the Dockerfile's stages must match, and the Dev Container should use the same version.",
       "matchDatasources": ["docker"],
-      "matchPackageNames": ["python"],
+      "matchPackageNames": ["python", "mcr.microsoft.com/devcontainers/python"],
       "groupName": "Python image",
       "minimumReleaseAge": "7 days"
     },

@@ -13,6 +13,12 @@ npm ci --ignore-scripts --prefix engine
 uv run pytest
 ```
 
+Or skip that and open the repository in its Dev Container, which has everything installed. In VS
+Code, install the
+[Dev Containers](https://code.visualstudio.com/docs/devcontainers/containers) extension and choose
+**Reopen in Container**. On GitHub, choose **Code > Codespaces**. Its virtual environment is outside
+the repository, so it won't disturb yours.
+
 The tests use simulated models. They need no key and cost nothing.
 
 ## Before opening a pull request
