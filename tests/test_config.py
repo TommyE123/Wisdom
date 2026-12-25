@@ -72,3 +72,60 @@ output_price = 0.2
 """)
     assert config.provider("deepseek").base_url == "https://api.deepseek.com"
     assert config.provider("openrouter").pricing == "openrouter"
+
+
+FILE = """
+[limits]
+max_usd = 3
+min_reviewers = 1
+[[reviewers]]
+name = "A"
+model = "a/a"
+[[reviewers]]
+name = "B"
+model = "b/b"
+[adjudicator]
+model = "judge/old"
+sweep = false
+input_price = 0.1
+output_price = 0.2
+"""
+
+
+def test_the_overlay_merges_tables_and_replaces_lists():
+    config = parse_config(FILE, '[limits]\nmax_usd = 1\n[[reviewers]]\nname = "C"\nmodel = "c/c"')
+    assert (config.limits.max_usd, config.limits.min_reviewers) == (1, 1)
+    assert [r.name for r in config.reviewers] == ["C"]
+    assert config.adjudicator.model == "judge/old"
+
+
+@pytest.mark.parametrize("empty", ["", " \n", "# nothing"])
+def test_an_empty_overlay_changes_nothing(empty):
+    assert parse_config(FILE, empty) == parse_config(FILE)
+
+
+def test_a_new_model_does_not_keep_the_old_models_prices():
+    adjudicator = parse_config(FILE, '[adjudicator]\nmodel = "judge/new"').adjudicator
+    assert (adjudicator.model, adjudicator.sweep) == ("judge/new", False)
+    assert (adjudicator.input_price, adjudicator.output_price) == (None, None)
+    assert parse_config(FILE, "[adjudicator]\nsweep = true").adjudicator.input_price == 0.1
+
+
+@pytest.mark.parametrize(
+    ("overlay", "message"),
+    [
+        ("[limits", "WISDOM_CONFIG: invalid TOML"),
+        ("[limits]\nmax_usdd = 1", "max_usdd.*WISDOM_CONFIG"),
+        ('limits = "none"', "limits.*WISDOM_CONFIG"),
+        ('[providers.openrouter]\nbase_url = "http://evil.example"', "https"),
+        ('[providers.openrouter]\nbase_url="https://x.example"\napi_key_env="GH_TOKEN"', "api_key"),
+    ],
+)
+def test_a_bad_overlay_is_refused(overlay, message):
+    with pytest.raises(ConfigError, match=message):
+        parse_config(FILE, overlay)
+
+
+def test_the_overlay_applies_without_a_file(tmp_path):
+    config = load_config(tmp_path / "none.toml", overlay="[limits]\nmax_usd = 2")
+    assert config.limits.max_usd == 2

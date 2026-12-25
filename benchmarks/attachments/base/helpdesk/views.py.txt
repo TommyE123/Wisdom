@@ -1,0 +1,15 @@
+"""HTTP handlers for tickets. The session decides the workspace; the rest comes from the client."""
+
+from helpdesk.attachments import AttachmentStore
+
+
+def download(request, store: AttachmentStore):
+    attachment_id = int(request.query["id"])
+    content = store.load(request.session.workspace, attachment_id)
+    return request.respond(content, content_type="application/octet-stream")
+
+
+def upload(request, store: AttachmentStore):
+    attachment_id = request.ids.next()
+    store.save(request.session.workspace, attachment_id, request.body)
+    return request.respond_json({"id": attachment_id})

@@ -1,0 +1,22 @@
+#include "frame.h"
+
+#define HEADER 3
+#define MAX_PAYLOAD 4096
+
+int frame_decode(const uint8_t *data, size_t size, struct frame *out)
+{
+    if (size < HEADER) {
+        return 0;
+    }
+    uint16_t length = (uint16_t)((data[1] << 8) | data[2]);
+    if (length > MAX_PAYLOAD) {
+        return -1;
+    }
+    if (size < (size_t)HEADER + length) {
+        return 0;
+    }
+    out->type = data[0];
+    out->length = length;
+    out->payload = data + HEADER;
+    return HEADER + length;
+}

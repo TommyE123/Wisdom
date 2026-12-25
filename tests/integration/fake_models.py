@@ -26,7 +26,7 @@ def tool(name, arguments):
 
 
 class FakeModels:
-    """`reviewers` maps a model to its comments, or to an HTTP status to fail with."""
+    """`reviewers` maps a model to its comments, an HTTP status to fail with, or a function of the request."""
 
     def __init__(self, reviewers, judge):
         self.reviewers = reviewers
@@ -52,6 +52,8 @@ class FakeModels:
         if model == "lab/judge":
             return {"tool_calls": [self.judge(body)]}
         script = self.reviewers[model]
+        if callable(script):
+            script = script(body)
         if isinstance(script, int):
             return script
         names = {t["function"]["name"] for t in body.get("tools") or []}

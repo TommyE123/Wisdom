@@ -1,0 +1,10 @@
+"""The customer list."""
+
+import sqlite3
+
+
+def list_customers(db: sqlite3.Connection, team_id: int) -> list[tuple]:
+    return db.execute(
+        "SELECT id, name, city, created_at FROM customers WHERE team_id = ? ORDER BY name, id",
+        (team_id,),
+    ).fetchall()

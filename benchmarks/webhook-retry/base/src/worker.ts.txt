@@ -1,0 +1,18 @@
+import { deliver, type Send } from "./deliver";
+
+export interface Job {
+  url: string;
+  // Holds the event's id. Customers are told to expect an event more than once.
+  body: string;
+}
+
+/** Runs in its own process, one job at a time. Returns the jobs that were not accepted. */
+export async function runJobs(send: Send, jobs: Job[]): Promise<Job[]> {
+  const failed: Job[] = [];
+  for (const job of jobs) {
+    if (!(await deliver(send, job.url, job.body))) {
+      failed.push(job);
+    }
+  }
+  return failed;
+}

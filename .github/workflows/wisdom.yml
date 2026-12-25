@@ -1,0 +1,43 @@
+# Wisdom reviewing its own pull requests. Off until the repository variable WISDOM_ENABLED is "true"
+# and the OPENROUTER_API_KEY secret exists.
+#
+# There is no `pull_request` trigger. The local reference below would then run the pull request's own
+# version of Wisdom with the provider key. These two events use the version on the default branch,
+# unless someone with write access starts it by hand from another branch.
+name: Wisdom
+
+on:
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      pr-number:
+        description: Pull request number
+        type: string
+        required: true
+      preflight:
+        description: Only check the setup (free)
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  wisdom:
+    name: Wisdom
+    if: vars.WISDOM_ENABLED == 'true'
+    uses: ./.github/workflows/review.yml
+    permissions:
+      contents: read
+      pull-requests: write # Only the publishing job uses this.
+    with:
+      pr-number: ${{ github.event.issue.number || inputs.pr-number }}
+      preflight: ${{ inputs.preflight || false }}
+      # Optional: post as your own GitHub App. Both are empty, and unused, until you set them.
+      app-client-id: ${{ vars.WISDOM_APP_CLIENT_ID }}
+      app-slug: ${{ vars.WISDOM_APP_SLUG }}
+    secrets:
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      # Optional settings from an Actions variable. Passed here so that GitHub keeps them out of logs.
+      WISDOM_CONFIG: ${{ vars.WISDOM_CONFIG }}
+      WISDOM_APP_PRIVATE_KEY: ${{ secrets.WISDOM_APP_PRIVATE_KEY }}
