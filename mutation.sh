@@ -14,12 +14,12 @@ rm -rf mutants
 uv run --locked --group mutation mutmut run "$@"
 # Hide what a focused run didn't select; grep exits 1 when nothing is left.
 results=$(uv run --locked --group mutation mutmut results)
-grep -v ': not checked$' <<< "$results" || true
+grep -v ': not checked$' <<<"$results" || true
 
 # A focused run scores only part of the code, so only a full run may update the badge.
 if [[ "$#" -eq 0 && "${UPDATE_MUTATION_BADGE:-}" == "1" ]]; then
   # An interrupted run ends normally too, and its score would be too low.
-  if grep -q ': not checked$' <<< "$results"; then
+  if grep -q ': not checked$' <<<"$results"; then
     echo "The run did not finish; the badge is unchanged." >&2
     exit 1
   fi
