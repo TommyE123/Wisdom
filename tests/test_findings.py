@@ -48,6 +48,8 @@ def test_different_defects_on_one_line_stay_apart(repo):
     [
         ("`user` may be null when dereferenced", "`order` may be null when dereferenced"),
         ("The value is null", "The value is not null"),
+        ("Use < instead of <=.", "Use > instead of >=."),
+        ("Should be `n - 1`", "Should be `n + 1`"),
         ("a runs before b", "b runs before a"),
     ],
 )

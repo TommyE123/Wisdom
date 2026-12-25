@@ -209,7 +209,7 @@ def test_a_trickled_reply_is_cut_off_and_charged():
 
     with gateway(lambda _: httpx.Response(200, content=trickle())) as g:
         started = time.monotonic()
-        answer = g.adjudicator.call({"messages": [], "max_tokens": 10}, timeout=0.2)
+        answer = g.adjudicator.call({"messages": [], "max_tokens": 10}, started + 0.2)
         assert time.monotonic() - started < 2
         assert answer.status == 504
         assert g.adjudicator.recorded().cost_estimated
@@ -252,9 +252,9 @@ def test_a_call_may_use_exactly_what_is_left():
         seen = []
         reserve = lane._reserve
 
-        def noted(prompt_tokens, max_output):
+        def noted(prompt_tokens, max_output, deadline):
             seen.append((prompt_tokens, max_output))
-            return reserve(prompt_tokens, max_output)
+            return reserve(prompt_tokens, max_output, deadline)
 
         lane._reserve = noted
         lane.call(PROMPT)
@@ -591,3 +591,45 @@ def test_the_same_call_in_two_conversations_keeps_its_own_reasoning():
             g.adjudicator.call({"messages": messages})
     assert [m[1]["reasoning_details"][0]["data"] for m in sent[2:4]] == ["a", "b"]
     assert sent[4][1]["reasoning_details"]  # the history changed, so the same calls have to do
+
+
+def test_waiting_for_the_budget_ends_at_the_deadline():
+    sent = []
+
+    def handler(request):
+        sent.append(request)
+        return reply(cost=0.0)
+
+    with gateway(handler) as g:
+        g.total.reserved = g.total.limit  # calls in flight hold everything
+        started = time.monotonic()
+        answer = g.adjudicator.call(PROMPT, started + 0.2)
+        assert 0.2 <= time.monotonic() - started < 2
+        assert answer.status == 504
+        assert not sent
+        assert (g.adjudicator.usage.calls, g.adjudicator.over_budget) == (0, False)
+
+
+@pytest.mark.parametrize("tokens", [(-1_000_000, 0), (1000, -100)])
+def test_negative_token_counts_give_no_money_back(tokens):
+    with gateway(lambda _: reply(tokens=tokens)) as g:
+        g.adjudicator.call(PROMPT)
+        assert g.total.spent > 0
+        assert g.adjudicator.usage.cost_estimated
+        assert g.adjudicator.usage.input_tokens == 0
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"prompt": "NaN"},
+        {"completion": "inf"},
+        {"overrides": [{"min_prompt_tokens": 5, "prompt": "-1"}]},
+        {"overrides": [{"min_prompt_tokens": 5, "completion": "nan"}]},
+        {"overrides": [{"min_prompt_tokens": float("inf")}]},
+    ],
+)
+def test_prices_that_would_defeat_the_cap_are_refused(change):
+    with pytest.raises(ConfigError, match="set input_price and output_price"):
+        parse_price("m", {"prompt": "1", "completion": "2"} | change)
+    assert parse_price("m", {"prompt": "0", "completion": "0"}).cost(10, 10) == 0

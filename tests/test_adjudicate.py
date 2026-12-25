@@ -32,7 +32,7 @@ class FakeLane:
     def recorded(self):
         return Usage()
 
-    def call(self, payload, timeout=None):
+    def call(self, payload, deadline=None):
         self.payloads.append(json.loads(json.dumps(payload)))
         step = self.script.pop(0)
         if isinstance(step, Response):
@@ -280,10 +280,12 @@ def test_tools_read_the_head_commit(judge):
 def test_large_diffs_are_swept_in_parts_without_loss(judge, monkeypatch):
     monkeypatch.setattr("wisdom.adjudicate.DIFF_CHARS", 120)
     lane_script = [EMPTY_SWEEP] * 4
-    *_, lane = judge([], *lane_script, SUMMARY, SUMMARY, SUMMARY)
-    sent = "".join(
-        m["content"] for p in lane.payloads for m in p["messages"] if m["role"] == "user"
-    )
+    _, record, _, lane = judge([], *lane_script, SUMMARY, SUMMARY, SUMMARY)
+    assert (record.swept, record.error) == (True, "")
+    sweeps = [p["messages"][1]["content"] for p in lane.payloads if "Already known" in str(p)]
+    sent = "".join(s.split("\n\nDiff:\n", 1)[1] for s in sweeps)
+    assert len(sweeps) > 1
+    assert "-    if percent < 0" in sent  # early in the first hunk
     assert "def average" in sent
     assert "len(items)" in sent
 
@@ -566,3 +568,29 @@ def test_cut_off_arguments_are_sent_back_as_valid_json(judge):
     assert echoed["tool_calls"][0]["function"]["arguments"] == "{}"
     assert "cut off" in answer["content"]
     assert findings["C1"].status is Status.confirmed
+
+
+def test_a_retry_never_sleeps_past_the_deadline(repo, config, pr, monkeypatch):
+    now, sleeps = [0.0], []
+
+    class Clock:
+        monotonic = staticmethod(lambda: now[0])
+
+        @staticmethod
+        def sleep(seconds):
+            sleeps.append(seconds)
+            now[0] += seconds
+
+    def slow(_payload, deadline):
+        now[0] = deadline - 0.5
+        return Response(429, b"", "30")
+
+    lane = FakeLane()
+    monkeypatch.setattr(lane, "call", slow)
+    monkeypatch.setattr("wisdom.adjudicate.time", Clock)
+    limits = config.limits.model_copy(update={"request_retries": 2})
+    config = config.model_copy(update={"limits": limits})
+    adjudicator = Adjudicator(repo, config, lane, pr, [PATH])
+    _, record, _ = adjudicator.run(cluster(ONE, repo))
+    assert record.error == "adjudication timed out"
+    assert sleeps == [0.5]

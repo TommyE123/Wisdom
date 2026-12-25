@@ -168,7 +168,7 @@ def review(
         wisdom_version=__version__,
         engine_version=engine.version,
         config_sha256=config.sha256(),
-        started_at=started.isoformat(timespec="seconds"),
+        started_at=started.isoformat(timespec="microseconds"),
         duration_s=round(time.monotonic() - clock, 1),
         pr=pr,
         merge_base=repo.merge_base,

@@ -526,3 +526,26 @@ def test_reads_are_retried_only_when_that_can_help(monkeypatch):
 def test_every_page_is_read():
     fake = FakeGitHub(reviews=[{"id": i} for i in range(250)])
     assert [r["id"] for r in fake.github.pages("pulls/7/reviews")] == list(range(250))
+
+
+def published_after(*earlier, later=()):
+    """The reviews on GitHub once a clean result was posted between others."""
+    fake = FakeGitHub()
+    publish(fake.github, result(), Config(), trusted_base=True)
+    posted = mine("COMMENTED", id=6) | {"body": fake.writes[0][2]["body"]}
+    return [*earlier, posted, *later]
+
+
+def test_publishing_again_retries_only_what_that_result_should_lift():
+    newer = mine("CHANGES_REQUESTED", id=7)
+    reviews = published_after(mine("CHANGES_REQUESTED"), later=[newer])
+    fake = FakeGitHub(reviews=reviews)
+    publish(fake.github, result(), Config(), trusted_base=True)
+    assert [w[1] for w in fake.writes] == ["pulls/7/reviews/5/dismissals"]
+
+
+@pytest.mark.parametrize(("head", "trusted"), [("d" * 40, True), (HEAD, False)])
+def test_publishing_again_lifts_nothing_once_it_no_longer_applies(head, trusted):
+    fake = FakeGitHub(reviews=published_after(mine("CHANGES_REQUESTED")), head=head)
+    publish(fake.github, result(), Config(), trusted_base=trusted)
+    assert fake.writes == []

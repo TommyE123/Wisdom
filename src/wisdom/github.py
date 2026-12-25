@@ -263,11 +263,9 @@ def publish(
         return ""
     identifier = f"{REVIEW_MARK}{run_id(result)} -->"
     own = _own_reviews(github, number)
-    for previous in own:
-        # Ours comes last; anything earlier is text we quoted, such as a file name.
-        if previous["body"].rstrip().endswith(identifier):
-            log.info("this result is already published")
-            return str(previous["html_url"])
+    # Ours comes last; anything earlier is text we quoted, such as a file name.
+    mine = (i for i, r in enumerate(own) if r["body"].rstrip().endswith(identifier))
+    published = next(mine, None)
 
     # Recomputed here, so an edited artifact cannot turn findings or gaps into an approval.
     missing = gaps(result.reviewers, result.adjudication, config)
@@ -281,6 +279,12 @@ def publish(
         }
     )
     event, notes, current = _event(github, result, policy, trusted_base)
+    clean = complete and current and verdict is not Verdict.request_changes
+    if published is not None:
+        log.info("this result is already published")
+        if clean:  # lifting an earlier request for changes may have failed; a later one stands
+            _supersede(github, number, own[:published], result.pr.head_sha)
+        return str(own[published]["html_url"])
 
     open_comments = _open_comments(github, number)
     seen = set(open_comments)
@@ -322,7 +326,7 @@ def publish(
             log.warning("GitHub rejected the review (%s); posting a simpler one", exc)
             attempt = simpler.pop(0)
 
-    if complete and current and verdict is not Verdict.request_changes:
+    if clean:
         _supersede(github, number, own, result.pr.head_sha)
     return str(review["html_url"])
 

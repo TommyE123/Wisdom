@@ -46,7 +46,17 @@ model = "c/c"
             "reserved",
         ),
         ('[providers.x]\nbase_url="http://evil.example"\napi_key_env="X_API_KEY"', "https"),
+        (
+            '[providers.x]\nbase_url="http://127.0.0.1:80@evil.example/v1"\napi_key_env="X_API_KEY"',
+            "user name",
+        ),
+        ('[providers.x]\nbase_url="http://127.0.0.10:80"\napi_key_env="X_API_KEY"', "https"),
+        ('[providers.x]\nbase_url="https://"\napi_key_env="X_API_KEY"', "https"),
         ('[providers.x]\nbase_url="https://x.example"\napi_key_env="GITHUB_TOKEN"', "api_key_env"),
+        ("[limits]\nmax_usd = inf", "max_usd"),
+        ("[limits]\nreviewer_timeout_minutes = inf", "reviewer_timeout_minutes"),
+        ("[adjudicator]\ninput_price = inf", "input_price"),
+        ("[adjudicator]\nmax_usd = nan", "max_usd"),
         (
             '[providers.x]\nbase_url="https://x.example"\napi_key_env="X_API_KEY"\n'
             '[adjudicator]\nprovider="x"\nmodel="m"',

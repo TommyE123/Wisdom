@@ -74,6 +74,22 @@ def test_review_then_publish(monkeypatch, local, tmp_path):
     assert fake.writes[0][2]["event"] == "REQUEST_CHANGES"
 
 
+def test_an_incomplete_review_fails_the_command_unless_allowed(monkeypatch, local, tmp_path):
+    out = tmp_path / "result.json"
+    raised = {"lab/alpha": [], "lab/beta": [], "lab/gamma": 400}
+    for extra, code in [([], 3), (["--allow-incomplete"], 0)]:
+        monkeypatch.setenv("FAKE_API_KEY", KEY)  # removed from the environment once read
+        out.unlink(missing_ok=True)
+        with FakeModels(raised, judge) as models:
+            local[-1].write_text(
+                CONFIG.format(port=models.port).replace("[limits]", "[limits]\nmin_reviewers = 3")
+            )
+            assert wisdom(monkeypatch, "review", *local, "--out", out, *extra) == code
+        saved = ReviewResult.model_validate_json(out.read_text())
+        assert saved.files_reviewed
+        assert not saved.complete
+
+
 def test_missing_key_is_explained_on_the_run_page(monkeypatch, capsys, local):
     monkeypatch.delenv("FAKE_API_KEY", raising=False)
     monkeypatch.setenv("GITHUB_ACTIONS", "true")

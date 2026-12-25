@@ -107,6 +107,7 @@ def test_full_flow(repo, pr, engine):
     assert [r.state for r in result.reviewers] == [ReviewerState.complete] * 3
     assert result.engine_version == engine.version
     assert result.complete, result.incomplete_reasons
+    assert "." in result.started_at  # to the microsecond: it tells one run from another
 
     found = {f.title: f for f in result.findings if f.status is Status.confirmed}
     division = found["average() crashes on an empty list"]

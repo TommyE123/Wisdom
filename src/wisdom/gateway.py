@@ -110,7 +110,8 @@ class Lane:
             self._closed = True
             self._gateway.settled.notify_all()
 
-    def call(self, payload: dict[str, Any], timeout: float | None = None) -> Response:
+    def call(self, payload: dict[str, Any], deadline: float | None = None) -> Response:
+        """Send one request. `deadline`, in `time.monotonic()`, also covers waiting for the budget."""
         if payload.get("stream"):
             return _error(400, "streaming is not supported")
         payload = {**payload, **self._extra, "model": self.ref.model}
@@ -123,7 +124,7 @@ class Lane:
         conversation = self._restore_reasoning(payload)
         # Source code averages well over three bytes per token, so this errs towards overestimating.
         prompt_tokens = math.ceil(len(json.dumps(payload).encode()) / 3)
-        granted = self._reserve(prompt_tokens, max_output)
+        granted = self._reserve(prompt_tokens, max_output, deadline)
         if isinstance(granted, Response):
             return granted
         payload[cap_key] = granted
@@ -132,7 +133,7 @@ class Lane:
             json.dumps(payload).encode(),
             self._price.cost(prompt_tokens, granted),
             prompt_cost,
-            timeout,
+            deadline,
         )
         choice = _choice(reply.body)
         self._remember_reasoning(conversation, choice.get("message"))
@@ -168,10 +169,10 @@ class Lane:
         return so_far.hexdigest()
 
     def _send(
-        self, content: bytes, estimate: float, prompt_cost: float, timeout: float | None
+        self, content: bytes, estimate: float, prompt_cost: float, deadline: float | None
     ) -> Response:
         try:
-            reply = self._post(content, timeout)
+            reply = self._post(content, deadline)
         except httpx.ConnectError:
             self._settle(estimate, None, charge=0.0)
             return _error(502, "could not connect to the provider")
@@ -190,9 +191,11 @@ class Lane:
         self._settle(estimate, reply.body if ok else None, charge=estimate if ok else 0.0)
         return reply._replace(retry_after="") if ok else reply
 
-    def _post(self, content: bytes, timeout: float | None) -> Response:
+    def _post(self, content: bytes, latest: float | None) -> Response:
         """httpx limits each read, so a slow trickle has to be cut off here."""
-        timeout = timeout or self._gateway.config.limits.request_timeout_seconds
+        timeout: float = self._gateway.config.limits.request_timeout_seconds
+        if latest is not None:
+            timeout = max(0.001, min(timeout, latest - time.monotonic()))
         deadline = time.monotonic() + timeout
         headers = {"Authorization": f"Bearer {self._key}", "Content-Type": "application/json"}
         with self._gateway.client.stream(
@@ -225,12 +228,17 @@ class Lane:
         # One token less than fits, so that rounding can't push the reservation over the limit.
         return min(max_output, int(left / rate) - 1) if rate and left > 0 else 0
 
-    def _reserve(self, prompt_tokens: int, max_output: int) -> Response | int:
+    def _reserve(
+        self, prompt_tokens: int, max_output: int, deadline: float | None
+    ) -> Response | int:
         """Reserve the most the call can cost. Returns the output tokens it may use."""
         with self._gateway.settled:
             while True:
                 if self._closed:
                     return _error(403, "this reviewer's run has ended")
+                left = None if deadline is None else deadline - time.monotonic()
+                if left is not None and left <= 0:
+                    return _error(504, "out of time")
                 if self.usage.calls >= self._max_calls:
                     self.usage.refused_calls += 1
                     return _error(402, "call limit reached")
@@ -242,7 +250,7 @@ class Lane:
                 if all(b.spent + b.reserved + estimate <= b.limit for b in self._budgets):
                     break
                 # It fits once calls in flight settle for less than they reserved.
-                self._gateway.settled.wait()
+                self._gateway.settled.wait(left)
             self.usage.calls += 1
             self._in_flight.append(estimate)
             for budget in self._budgets:
@@ -277,6 +285,8 @@ class Lane:
             reported = usage.get("cost")
             cost = _bill(usage, reported) if _is_cost(reported) else self._price.cost(*tokens)
         except (ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError):
+            return None
+        if min(tokens) < 0:  # it would give money back
             return None
         return *tokens, cost
 
@@ -439,11 +449,12 @@ def parse_price(model: str, entry: Any) -> Price:
                 for tier in entry.get("overrides") or []
             ),
         )
-    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+    except (KeyError, TypeError, ValueError, AttributeError, OverflowError) as exc:
         raise ConfigError(
             f"model '{model}' has no usable price; set input_price and output_price"
         ) from exc
-    if min(price.input, price.output) < 0:
+    rates = [*base, *(rate for tier in price.tiers for rate in tier[1:])]
+    if not all(math.isfinite(rate) and rate >= 0 for rate in rates):
         raise ConfigError(f"model '{model}' has variable pricing; set input_price and output_price")
     return price
 

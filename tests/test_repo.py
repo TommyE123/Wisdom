@@ -99,6 +99,16 @@ def test_quotes_change(repo):
     assert not repo.quotes_change("shop/cart.py", "def checkout(price, form):")
 
 
+def test_removed_lines_must_have_been_together(tmp_path):
+    git(tmp_path, "init", "-q")
+    base = commit(tmp_path, {"a.py": "allow()\nlog()\nkeep = 1\ncommit()\n"})
+    head = commit(tmp_path, {"a.py": "keep = 1\n"})
+    repo = Repo(tmp_path, base, head)
+    assert repo.quotes_change("a.py", "allow()\nlog()")
+    assert repo.quotes_change("a.py", "commit()")
+    assert not repo.quotes_change("a.py", "log()\ncommit()")
+
+
 def test_search(repo):
     assert repo.search("average") == ["shop/pricing.py:9:def average(items):"]
     assert repo.search("disc.*nt", regex=True, prefix="shop/cart.py")

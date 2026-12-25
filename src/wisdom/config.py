@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import tomllib
 from typing import TYPE_CHECKING, Any, Literal, Self
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
@@ -25,7 +26,7 @@ class ConfigError(Exception):
 class Section(BaseModel):
     """Base for configuration tables; unknown keys are errors."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
 
 
 class Provider(Section):
@@ -40,7 +41,11 @@ class Provider(Section):
     @field_validator("base_url")
     @classmethod
     def _https(cls, value: str) -> str:
-        if not value.startswith(("https://", "http://127.0.0.1:")):
+        url = urlsplit(value)
+        if "@" in url.netloc:  # what looks like the host may be a user name
+            raise ValueError("base_url must not contain a user name")
+        local = url.scheme == "http" and url.hostname == "127.0.0.1"
+        if not url.hostname or not (url.scheme == "https" or local):
             raise ValueError("base_url must use https")
         return value.rstrip("/")
 

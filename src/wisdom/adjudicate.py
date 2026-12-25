@@ -53,8 +53,8 @@ class Caller(Protocol):
         """Usage so far."""
         ...
 
-    def call(self, payload: dict[str, Any], timeout: float | None = None) -> Response:
-        """Send one chat-completions request."""
+    def call(self, payload: dict[str, Any], deadline: float | None = None) -> Response:
+        """Send one chat-completions request, to be over by `deadline` in `time.monotonic()`."""
         ...
 
 
@@ -306,10 +306,9 @@ class Session:
         limits = self.config.limits
         status = 0
         for attempt in range(limits.request_retries + 1):
-            remaining = self.deadline - time.monotonic()
-            if remaining <= 0:
+            if time.monotonic() >= self.deadline:
                 raise AdjudicationError("adjudication timed out")
-            reply = self.lane.call(payload, timeout=min(limits.request_timeout_seconds, remaining))
+            reply = self.lane.call(payload, self.deadline)
             status = reply.status
             if status == HTTPStatus.OK:
                 try:
@@ -324,6 +323,7 @@ class Session:
                 raise AdjudicationError(f"the provider refused the request (HTTP {status})")
             if attempt < limits.request_retries:
                 asked = float(reply.retry_after) if reply.retry_after.isdigit() else 0.0
+                remaining = self.deadline - time.monotonic()
                 time.sleep(max(0.0, min(max(asked, 2.0 * 2**attempt), 60, remaining)))
         raise AdjudicationError(f"the provider kept failing (HTTP {status})")
 

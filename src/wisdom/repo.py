@@ -11,6 +11,7 @@ import re
 import subprocess
 from dataclasses import dataclass, field
 from functools import cached_property, lru_cache
+from itertools import groupby
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -261,7 +262,9 @@ class Repo:
         starts, _ = self._matches(path, needle)
         if any(not diff.added.isdisjoint(range(i + 1, i + len(needle) + 1)) for i in starts):
             return True
-        return bool(find_lines([_squash(text) for _, text in diff.removed], needle))
+        # Lines removed together share a position; others were never next to each other.
+        blocks = groupby(diff.removed, key=lambda line: line[0])
+        return any(find_lines([_squash(text) for _, text in block], needle) for _, block in blocks)
 
     def lines(self, path: str, start: int, end: int) -> str:
         content = self.read(path) or ""

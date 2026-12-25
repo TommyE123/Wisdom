@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 log = logging.getLogger("wisdom")
 ARTIFACT = "wisdom-result"
 MAX_RESULT = 50 * 1024 * 1024
-# "owner/repo#12" -> fingerprint -> [thumbs up, thumbs down]
+# "owner/repo#12", in lower case because GitHub ignores it -> fingerprint -> [thumbs up, thumbs down]
 Feedback = dict[str, dict[str, list[int]]]
 
 
@@ -63,7 +63,7 @@ def statistics(
     feedback = feedback or {}
     table: dict[tuple[str, str], ReviewerStats] = {}
     for result in results:
-        votes = feedback.get(f"{result.pr.repo}#{result.pr.number}", {})
+        votes = feedback.get(f"{result.pr.repo}#{result.pr.number}".lower(), {})
         for run in result.reviewers:
             key = (run.name, run.model)
             row = table.setdefault(key, ReviewerStats(reviewer=run.name, model=run.model))
@@ -108,8 +108,19 @@ def load(directory: Path) -> tuple[list[ReviewResult], Feedback]:
             continue
         results[result.pr.head_sha, result.started_at] = result
     stored = directory / "feedback.json"
-    feedback: Feedback = json.loads(stored.read_text(encoding="utf-8")) if stored.is_file() else {}
-    return list(results.values()), feedback
+    return list(results.values()), _feedback(stored)
+
+
+def _feedback(path: Path) -> Feedback:
+    stored: Feedback = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    return {name.lower(): votes for name, votes in stored.items()}
+
+
+def _write(path: Path, text: str) -> None:
+    """All or nothing: what is there already is skipped next time, so half a file would stay."""
+    part = path.with_suffix(".part")
+    part.write_text(text, encoding="utf-8")
+    part.replace(path)
 
 
 def collect(github: GitHub, directory: Path) -> int:
@@ -136,7 +147,7 @@ def collect(github: GitHub, directory: Path) -> int:
         except (KeyError, zipfile.BadZipFile, ValidationError):
             log.warning("skipping artifact %s: not a Wisdom result", artifact["id"])
             continue
-        target.write_text(result.model_dump_json(indent=2), encoding="utf-8")
+        _write(target, result.model_dump_json(indent=2))
         saved += 1
 
     votes: dict[str, dict[str, list[int]]] = defaultdict(dict)
@@ -146,10 +157,12 @@ def collect(github: GitHub, directory: Path) -> int:
             continue
         number = comment["pull_request_url"].rsplit("/", 1)[-1]
         reactions = comment.get("reactions") or {}
-        votes[f"{github.repo}#{number}"][mark] = [reactions.get("+1", 0), reactions.get("-1", 0)]
+        votes[f"{github.repo}#{number}".lower()][mark] = [
+            reactions.get("+1", 0),
+            reactions.get("-1", 0),
+        ]
     path = directory / "feedback.json"
-    merged = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
-    path.write_text(json.dumps(merged | votes, indent=2), encoding="utf-8")
+    _write(path, json.dumps(_feedback(path) | votes, indent=2))
     return saved
 
 
