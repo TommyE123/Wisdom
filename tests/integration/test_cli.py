@@ -60,3 +60,21 @@ def test_review_then_publish(monkeypatch, local, tmp_path):
     assert fake.writes == []
     assert wisdom(monkeypatch, *publish, "--pr", 7, "--head", head) == 0
     assert fake.writes[0][2]["event"] == "REQUEST_CHANGES"
+
+
+def test_missing_key_is_explained_on_the_run_page(monkeypatch, capsys, local):
+    monkeypatch.delenv("FAKE_API_KEY", raising=False)
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    local[-1].write_text(CONFIG.format(port=1))
+    assert wisdom(monkeypatch, "review", *local) == 2
+    shown = capsys.readouterr().out
+    assert shown.startswith("::error title=Wisdom::FAKE_API_KEY is not set")
+
+
+def test_error_annotation_cannot_start_another_command(monkeypatch, capsys, local):
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    local[-1] = "missing\n::warning::100%"
+    assert wisdom(monkeypatch, "check", *local) == 2
+    assert capsys.readouterr().out == (
+        "::error title=Wisdom::missing%0A::warning::100%25 not found\n"
+    )

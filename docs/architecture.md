@@ -5,11 +5,14 @@
 ## Flow
 
 ```text
- PR event / manual run
+ PR event / manual run / comment
         |
- [review job: read-only token, provider key]
+ [resolve job: read-only token, no provider key]
         |
-  resolve PR -> base SHA, head SHA (pinned once, used everywhere)
+  may this run? -> base SHA, head SHA (pinned once, used everywhere)
+        |
+ [review job: read-only token, provider key in one step]
+        |
   check out BASE commit; fetch HEAD objects only (PR files never hit the disk)
         |
    +----+----+----+----+----+        one OpenCodeReview process per reviewer,
@@ -92,8 +95,10 @@ every reviewer.
 configured severity; `APPROVE` only if nothing was found *and* the review was complete; otherwise
 `COMMENT`. An incomplete review never approves.
 
-**Two jobs.** The job that talks to models cannot write to GitHub. The job that writes to GitHub has
-no provider key and no PR source, and treats `result.json` as untrusted input.
+**Three jobs.** The first checks access and pins the commits before anything can be spent, so an
+outsider's comment cannot cancel or replace a running review. The job that talks to models cannot
+write to GitHub. The job that writes to GitHub has no provider key and no PR source, and treats
+`result.json` as untrusted input.
 
 **No server, no database.** Every run's `result.json` is a workflow artifact; `wisdom collect` and
 `wisdom stats` aggregate them.

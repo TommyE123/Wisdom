@@ -1,0 +1,46 @@
+# Troubleshooting
+
+Start with the free setup check: **Actions > Wisdom > Run workflow**, with **Only check the setup**
+ticked. Errors appear at the top of the run's summary page.
+
+## Nothing happened
+
+- **Everything was skipped.** The pull request is a draft, comes from a fork or Dependabot, or the
+  comment doesn't start with `/wisdom review`.
+- **Only `Resolve` ran.** Its log gives the reason after `not reviewing:`. Usually the pull request
+  is closed or the commenter lacks write access.
+- **There was no run at all.** Comments and the **Run workflow** button need the workflow file on the
+  default branch. GitHub also doesn't run `pull_request` workflows while there is a merge conflict.
+
+## The run failed
+
+| Message                                          | What to do                                                                       |
+|--------------------------------------------------|----------------------------------------------------------------------------------|
+| `OPENROUTER_API_KEY is not set`                  | Add the secret, and pass it under `secrets:` in your workflow file               |
+| `requesting 'pull-requests: write'`              | Copy the `permissions:` block from the example. The setup check needs it too     |
+| `workflow was not found`                         | Check the commit SHA in `uses:`, and that your repository allows outside actions |
+| `... is not offered by provider 'openrouter'`    | The model was renamed or withdrawn. Choose another in the configuration          |
+| `could not load model prices`                    | The provider was unreachable. Run it again                                       |
+| `... not found`, naming your `config-path`       | The file must exist on the base branch                                           |
+| `the result belongs to a different pull request` | Start a new run instead of re-running part                                       |
+
+## The review looks wrong
+
+- **"Incomplete".** The review says why: too few models finished, the spending cap was reached, or a
+  file was too large. Raise the limit concerned, or comment `/wisdom review` to try again.
+- **It commented but didn't approve or request changes.** Approvals are off by default. Wisdom also
+  only comments when the branch has moved on since the review, or when GitHub refuses its verdict.
+- **Findings are in the summary, not on the lines.** GitHub accepts comments only on lines near a
+  change. Everything else goes in the summary.
+- **It never posts, but the run is green.** There was nothing to review. The run's summary lists the
+  files that were left out.
+
+## It costs too much
+
+Lower `max_usd`, exclude generated files, or remove the `pull_request` trigger so that Wisdom runs
+only when asked. Each run's summary shows the cost of each model.
+
+## The review was cancelled
+
+A new push replaces a review that is still running. If it happens without a push, remove any
+`concurrency` setting from your own workflow file. Wisdom has its own.

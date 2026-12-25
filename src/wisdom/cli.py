@@ -256,4 +256,8 @@ def main() -> None:
             else str(exc)
         )
         print(f"wisdom: error: {text}", file=sys.stderr)
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            # Shown on the run's summary page. Escaped so that the text cannot start a new command.
+            escaped = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+            print(f"::error title=Wisdom::{escaped}")
         sys.exit(2)
