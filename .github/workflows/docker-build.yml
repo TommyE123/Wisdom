@@ -1,16 +1,11 @@
 name: Docker Build
 
-# Builds the image and checks that it works. Nothing is published.
+# Builds the image for both architectures and checks that it works. Nothing is published. Runs on
+# every pull request, because a required check that is skipped by a path filter never completes.
 on:
   pull_request:
-    paths:
-      - "Dockerfile"
-      - ".dockerignore"
-      - "engine/**"
-      - "src/**"
-      - "pyproject.toml"
-      - "uv.lock"
-      - ".github/workflows/docker-build.yml"
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
@@ -22,9 +17,17 @@ concurrency:
 
 jobs:
   build:
-    name: Build and try the image
-    runs-on: ubuntu-latest
+    name: Image (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm # A real Arm machine, so nothing is emulated.
 
     steps:
       - name: Check out the code

@@ -141,11 +141,11 @@ pull request content).
   and their configuration). Docs, comments, formatting, or metadata only is not substantive, except
   for agent-governance files, which are substantive even when the diff is only documentation or
   configuration. If in doubt, treat it as substantive.
-- CodeRabbit isn't installed on this repository. If the user installs it, first add a
-  `.coderabbit.yaml` with `reviews.auto_review.enabled: false`, so automatic reviews stay disabled.
-  Never request a CodeRabbit full review or follow-up review (`@coderabbitai full review` or
-  `@coderabbitai review`) unless the user tells you to. When the user does, run the
-  `coderabbit-review` skill. It is an independent gate, not a step in a sequence with the agents.
+- CodeRabbit isn't installed on this repository. `.coderabbit.yaml` keeps its automatic reviews
+  disabled if the user installs it. Never request a CodeRabbit full review or follow-up review
+  (`@coderabbitai full review` or `@coderabbitai review`) unless the user tells you to. When the
+  user does, run the `coderabbit-review` skill. It is an independent gate, not a step in a sequence
+  with the agents.
 - A PR is only ready for the owner when CI is green on the current head, including MegaLinter and the
   `Tests` workflow, which runs the unit and integration tests and mypy. `Mutation Testing` is
   informational: a lower score isn't a failure, but look at the survivors in code you changed. Fix
