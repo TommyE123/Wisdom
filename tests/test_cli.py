@@ -33,7 +33,6 @@ def wisdom(monkeypatch):
         "GITHUB_STEP_SUMMARY",
         "GITHUB_TOKEN",
         "WISDOM_CONFIG",
-        "WISDOM_ENGINE_DIR",
     ):
         monkeypatch.delenv(name, raising=False)
     return call

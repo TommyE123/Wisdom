@@ -165,9 +165,8 @@ def _parser() -> argparse.ArgumentParser:
     local.add_argument("--repo", type=Path, default=Path(), help="git repository to review")
     local.add_argument("--pr-file", type=Path, required=True, help="output of `wisdom resolve`")
     local.add_argument("--config", type=Path, help=f"default: {DEFAULT_PATH} in the working tree")
-    engine = os.environ.get("WISDOM_ENGINE_DIR", "engine")
     local.add_argument(
-        "--engine", type=Path, default=Path(engine), help="directory with the pinned engine"
+        "--engine", type=Path, default=Path("engine"), help="directory with the pinned engine"
     )
 
     remote = argparse.ArgumentParser(add_help=False)
