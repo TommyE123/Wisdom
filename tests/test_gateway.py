@@ -251,7 +251,12 @@ def test_a_call_may_use_exactly_what_is_left():
         lane = g.adjudicator
         seen = []
         reserve = lane._reserve
-        lane._reserve = lambda *asked: (seen.append(asked), reserve(*asked))[1]
+
+        def noted(prompt_tokens, max_output):
+            seen.append((prompt_tokens, max_output))
+            return reserve(prompt_tokens, max_output)
+
+        lane._reserve = noted
         lane.call(PROMPT)
         g.total.limit = lane._price.cost(*seen[0])
         assert lane.call(PROMPT).status == 200
