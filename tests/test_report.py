@@ -5,6 +5,7 @@ from pydantic import ValidationError
 
 from wisdom.models import Status, Usage
 from wisdom.report import (
+    BODY_LIMIT,
     clean,
     code_span,
     fence,
@@ -80,7 +81,7 @@ def test_body_groups_by_severity_and_separates_uncertain_findings():
         ),
     )
     assert (
-        body.index("### 🔴 Critical") < body.index("### 🔵 Low") < body.index("### 🤔 Needs human")
+        body.index("🔴 Critical:") < body.index("🔵 Low:") < body.index("🤔 Needs human judgement:")
     )
     assert "2 confirmed · 1 for human judgement · 1 rejected" in body
     assert "Ask the owner" in body
@@ -104,6 +105,10 @@ def test_long_reviews_keep_their_footer():
     body = render(result(*many))
     assert len(body) < 65_536
     assert "Shortened" in body
+    # The first keep their detail, the last become one line, none disappears, and every section closes.
+    assert "x" * 3000 in body
+    assert body.count("(<code>shop/pricing.py:10</code>)") == len(many)
+    assert 1 < body.count("<details>") == body.count("</details>") < len(many)
     assert body.rstrip().endswith("-->")
 
 
@@ -136,7 +141,7 @@ def test_a_finding_shows_everything_a_person_needs():
     f = finding(fix="Guard it", replacement="    return 0")
     shown = render(result(f))
     for part in (
-        "**Crashes on an empty list** (`shop/pricing.py:10`)",
+        "<summary><b>🟠 High:</b> Crashes on an empty list (<code>shop/pricing.py:10</code>)</summary>\n\n",
         "len(items) is 0",
         "**Impact:** Checkout fails",
         "**Fix:** Guard it",
@@ -156,7 +161,10 @@ def test_a_replacement_equal_to_the_code_is_not_suggested():
 def test_detail_moves_to_the_diff_or_the_earlier_comment():
     f = finding()
     inline = render(result(f), inline={"C1"})
-    assert "- **Crashes on an empty list** (`shop/pricing.py:10`)" in inline
+    assert (
+        "Crashes on an empty list (<code>shop/pricing.py:10</code>): see the comment on the code."
+        in inline
+    )
     assert "Checkout fails" not in inline
     open_already = render(result(f), already_open={f.fingerprint: "https://old"})
     assert "Raised before, [see the earlier comment](https://old)." in open_already
@@ -190,3 +198,23 @@ def test_a_result_is_identified_by_commit_and_start():
     assert run_id(one) == run_id(result())
     assert run_id(one) != run_id(result(head="b" * 40))
     assert run_id(one) != run_id(result(started_at="2026-01-02T00:00:00+00:00"))
+
+
+def test_a_title_cannot_add_html_to_its_summary():
+    f = finding(
+        title='`x` </summary><img src="//evil"> &commat;me @me ![a](//evil)', path="a<b>.py"
+    )
+    f.anchor = None
+    head = render(result(f)).split("<summary>")[1].split("</summary>")[0]
+    assert head.startswith("<b>🟠 High:</b> <code>x</code> ")
+    assert "(<code>a&lt;b&gt;.py</code>)" in head
+    assert "<img" not in head
+    assert "@me" not in head
+    assert "&commat;" not in head
+
+
+def test_a_huge_review_still_fits():
+    many = [finding(f"C{i}", title="t" * 160) for i in range(400)]
+    body = render(result(*many))
+    assert len(body) <= BODY_LIMIT
+    assert body.rstrip().endswith("-->")
