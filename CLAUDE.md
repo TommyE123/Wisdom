@@ -14,7 +14,8 @@ pull request content).
 ## Principles that must hold
 
 - Pull request content is untrusted. Never execute it, never check it out in the review job, and read
-  configuration only from the base commit and the owner's `WISDOM_CONFIG` variable.
+  configuration only from the base commit or the owner's `WISDOM_CONFIG` variable, never from the
+  pull request.
 - The process that talks to models never holds a GitHub write token. The process that publishes never
   holds a provider key.
 - Reviewers never see each other's findings, and there is no majority voting. A valid finding from one

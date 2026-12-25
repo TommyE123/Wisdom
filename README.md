@@ -9,15 +9,16 @@
 [![Python 3.12 or later][python-badge]](pyproject.toml)
 [![Licence: MIT][licence-badge]](LICENSE)
 
-Wisdom asks several AI models to review the same pull request, checks what they say against your
+Wisdom asks one or more AI models to review the same pull request, checks what they say against your
 code, and posts one GitHub review.
 
-A single model misses bugs and makes some up. Several models miss different ones, but reading six
-reviews is worse than reading none. Wisdom does the reading:
+A single model misses bugs and makes some up. Several models miss different ones, but nobody wants to
+read several reviews. Wisdom does the reading:
 
-- **Independent reviewers.** Six models from six companies by default. None sees another's findings.
-- **No voting.** A real bug that only one model noticed is kept. A mistake that all six agree on is
-  rejected.
+- **Independent reviewers.** [Choose your own models][choose], as many as you like. None sees another's
+  findings.
+- **No voting.** A real bug that only one model noticed is kept. A mistake that every model agrees on
+  is rejected.
 - **Checked against the source.** To be confirmed, a finding must quote code that exists in the pull
   request's commit and be tied to a line it changed. Plain code checks that, not a model.
 - **Honest about gaps.** An incomplete review says so and never approves.
@@ -81,7 +82,7 @@ flowchart TB
     pr([Pull request]) --> panel
     subgraph panel [Independent reviewers, each running OpenCodeReview]
         direction LR
-        a[OpenAI] ~~~ b[Gemini] ~~~ c[DeepSeek] ~~~ d[GLM] ~~~ e[Kimi] ~~~ f[Grok]
+        a[One model] ~~~ b[Another model] ~~~ c[As many as you like]
     end
     panel --> merge[Merge identical reports]
     merge --> verify[Adjudicator checks each claim in the source]
@@ -153,5 +154,6 @@ finds the lines a comment belongs to.
 [python-badge]: https://img.shields.io/badge/Python-3.12%2B-3776ab?logo=python&logoColor=white
 [licence-badge]: https://img.shields.io/badge/Licence-MIT-yellow.svg
 [issue-6]: https://github.com/TommyE123/wisdom/issues/6
+[choose]: docs/configuration.md#choosing-models
 [ocr]: https://github.com/alibaba/open-code-review
 [sample]: docs/images/sample-review.png
