@@ -16,7 +16,7 @@ from . import __version__
 from .config import DEFAULT_PATH, Config, ConfigError, load_config
 from .engine import Engine, EngineError
 from .gateway import Gateway
-from .github import BOT, GitHub, GitHubError, publish, resolve
+from .github import BOT, GitHub, GitHubError, Trigger, publish, resolve
 from .history import collect, load, missed_by_all, statistics, table
 from .models import PullRequest, ReviewResult
 from .pipeline import review, reviewable_files
@@ -78,12 +78,15 @@ def _pull_request(args: argparse.Namespace) -> PullRequest:
 
 def cmd_resolve(args: argparse.Namespace) -> int:
     """Find the commits to review, or say why there is nothing to do."""
-    pr, reason = resolve(_github(args), args.pr, args.event, args.actor)
+    trigger = Trigger(args.event, args.actor, args.action, args.preflight)
+    pr, reason = resolve(_github(args), args.pr, trigger, args.config_path)
     if pr:
         args.out.write_text(pr.model_dump_json(indent=2), encoding="utf-8")
         log.info("reviewing #%d at %s against %s", pr.number, pr.head_sha, pr.base_sha)
     else:
         log.info("not reviewing: %s", reason)
+        if path := os.environ.get("GITHUB_STEP_SUMMARY"):
+            Path(path).write_text(f"Wisdom did not review this: {reason}.\n", encoding="utf-8")
     outputs = {"proceed": str(bool(pr)).lower()}
     if pr:
         outputs |= {"base": pr.base_sha, "head": pr.head_sha}
@@ -215,7 +218,10 @@ def _parser() -> argparse.ArgumentParser:
     p = commands.add_parser("resolve", parents=[remote], help="find the commits of a pull request")
     p.add_argument("--pr", type=int, required=True)
     p.add_argument("--event", default="workflow_dispatch")
+    p.add_argument("--action", default="", help="the pull_request event's action")
     p.add_argument("--actor", default="")
+    p.add_argument("--config-path", default=DEFAULT_PATH)
+    p.add_argument("--preflight", action="store_true", help="ignore the review.when setting")
     p.add_argument("--out", type=Path, default=Path("pr.json"))
     p.set_defaults(run=cmd_resolve)
 

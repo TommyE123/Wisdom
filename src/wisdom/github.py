@@ -6,11 +6,11 @@ import logging
 import re
 import time
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import httpx
 
-from .config import DEFAULT_PATH, Config, parse_config
+from .config import DEFAULT_PATH, Config, ConfigError, parse_config
 from .models import PullRequest, ReviewResult, Verdict
 from .pipeline import decide, gaps
 from .report import (
@@ -120,13 +120,41 @@ class GitHub:
             )
         except GitHubError as exc:
             if exc.status == HTTPStatus.NOT_FOUND:
+                if path != DEFAULT_PATH:
+                    raise ConfigError(f"{path} not found at {sha[:12]}") from exc
                 return Config()
             raise
         return parse_config(reply.text)
 
 
-def resolve(github: GitHub, number: int, event: str, actor: str) -> tuple[PullRequest | None, str]:
+class Trigger(NamedTuple):
+    """The GitHub event that started the workflow."""
+
+    event: str
+    actor: str = ""
+    action: str = ""
+    preflight: bool = False
+
+
+def _skip_automatic(github: GitHub, number: int, action: str, config: Config) -> str:
+    """Why this pull request event should not start a paid review; empty if it should."""
+    when = config.review.when
+    if when == "manual":
+        return "reviews run only when asked (review.when is 'manual')"
+    if when == "first":
+        # Not `synchronize`: a push while the first review runs would cancel it and pay again.
+        if action not in ("opened", "reopened", "ready_for_review"):
+            return "only the first version is reviewed automatically (review.when is 'first')"
+        if _own_reviews(github, number, BOT):
+            return "Wisdom has already reviewed this pull request (review.when is 'first')"
+    return ""
+
+
+def resolve(
+    github: GitHub, number: int, trigger: Trigger, config_path: str = DEFAULT_PATH
+) -> tuple[PullRequest | None, str]:
     """The commits to review, or the reason not to."""
+    event = trigger.event
     if event not in ("pull_request", "workflow_dispatch", "issue_comment"):
         return None, f"Wisdom does not run on '{event}' events"
     data = github.pull(number)
@@ -135,8 +163,13 @@ def resolve(github: GitHub, number: int, event: str, actor: str) -> tuple[PullRe
     head_repo = (data["head"].get("repo") or {}).get("full_name")
     if event == "pull_request" and head_repo != data["base"]["repo"]["full_name"]:
         return None, "pull requests from forks are reviewed only when a maintainer asks"
-    if event == "issue_comment" and not github.can_write(actor):
+    if event == "issue_comment" and not github.can_write(trigger.actor):
         return None, "only people with write access can request a review"
+    if event == "pull_request" and not trigger.preflight:
+        # An unreadable configuration raises, so it never leads to a review nobody wanted.
+        config = github.config_at(data["base"]["sha"], config_path)
+        if reason := _skip_automatic(github, number, trigger.action, config):
+            return None, reason
     return (
         PullRequest(
             repo=github.repo,

@@ -9,7 +9,7 @@
         |
  [resolve job: read-only token, no provider key]
         |
-  may this run? -> base SHA, head SHA (pinned once, used everywhere)
+  may this run, and is a review due? -> base SHA, head SHA (pinned once, used everywhere)
         |
  [review job: read-only token, provider key in one step]
         |

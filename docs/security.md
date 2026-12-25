@@ -41,8 +41,9 @@ Never call Wisdom from `pull_request_target`. It refuses to run on that event.
   Treat Wisdom as an extra reviewer, not a gate.
 - **Anyone who can push a branch can reach your secrets.** They can edit a workflow file on that
   branch. This is true of every repository secret on GitHub, with or without Wisdom.
-- **The cap is for each review, not each day.** Every push starts another review. Set a credit limit
-  on the key itself.
+- **The cap is for each review, not each day.** By default, every push starts another review. Set a
+  credit limit on the key itself, or
+  [review less often](github-setup.md#choosing-how-often-it-runs).
 - **A commit pushed to a fork just after you ask is the one reviewed.** It still isn't run, and the
   review names the commit it covers.
 - **Results are kept as workflow artifacts.** They quote code and include findings that were not

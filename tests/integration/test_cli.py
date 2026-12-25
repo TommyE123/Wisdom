@@ -78,3 +78,19 @@ def test_error_annotation_cannot_start_another_command(monkeypatch, capsys, loca
     assert capsys.readouterr().out == (
         "::error title=Wisdom::missing%0A::warning::100%25 not found\n"
     )
+
+
+def test_resolve_says_why_it_does_not_review(monkeypatch, tmp_path):
+    files = {("ci/w.toml", "b" * 40): '[review]\nwhen = "manual"'}
+    monkeypatch.setattr(cli, "_github", lambda args: FakeGitHub(files=files).github)
+    outputs, summary = tmp_path / "outputs", tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(outputs))
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    monkeypatch.chdir(tmp_path)
+    command = ["resolve", "--github-repo", "acme/shop", "--pr", 7, "--event", "pull_request"]
+    command += ["--action", "opened", "--config-path", "ci/w.toml"]
+    assert wisdom(monkeypatch, *command) == 0
+    assert outputs.read_text() == "proceed=false\n"
+    assert "review.when is 'manual'" in summary.read_text()
+    assert wisdom(monkeypatch, *command, "--preflight") == 0
+    assert "proceed=true" in outputs.read_text()

@@ -9,6 +9,7 @@ request_changes_at = "high" # critical, high, medium or low
 approve = false # An approval by a bot can satisfy a branch protection rule meant for people.
 
 [review]
+when = "every_push" # or "first" (once for each pull request) or "manual" (only when asked)
 exclude = ["**/*.min.js", "vendor/**"]
 
 # Only use providers that, according to OpenRouter, don't train on your code or routinely store it.

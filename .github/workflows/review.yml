@@ -97,9 +97,13 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ inputs.pr-number }}
+          ACTION: ${{ github.event.action }}
+          CONFIG_PATH: ${{ inputs.config-path }}
+          PREFLIGHT: ${{ inputs.preflight && 'true' || '' }}
         run: >-
           wisdom/.venv/bin/wisdom resolve --github-repo "$GITHUB_REPOSITORY" --pr "$PR_NUMBER"
-          --event "$GITHUB_EVENT_NAME" --actor "$GITHUB_ACTOR" --out pr.json
+          --event "$GITHUB_EVENT_NAME" --action "$ACTION" --actor "$GITHUB_ACTOR"
+          --config-path "$CONFIG_PATH" ${PREFLIGHT:+--preflight} --out pr.json
 
       - name: Save the pull request's details
         if: steps.resolve.outputs.proceed == 'true'
@@ -120,9 +124,13 @@ jobs:
     permissions:
       contents: read
     # Here, after the access check, so that an outsider's comment cannot cancel a paid review. A new
-    # push replaces a running review; a request made by hand waits for it.
+    # push replaces a running review; a request made by hand waits for it. A job that will be skipped
+    # gets a group of its own, so it cannot disturb a review whichever way GitHub evaluates this.
     concurrency:
-      group: wisdom-${{ inputs.preflight && 'preflight' || 'review' }}-${{ inputs.pr-number }}
+      group: >-
+        ${{ needs.resolve.outputs.proceed == 'true'
+        && format('wisdom-{0}-{1}', inputs.preflight && 'preflight' || 'review', inputs.pr-number)
+        || format('wisdom-skipped-{0}', github.run_id) }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     env:
       # Empty for the default path, which may be missing. A path the caller chose must exist.

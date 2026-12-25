@@ -7,8 +7,8 @@ ticked. Errors appear at the top of the run's summary page.
 
 - **Everything was skipped.** The pull request is a draft, comes from a fork or Dependabot, or the
   comment doesn't start with `/wisdom review`.
-- **Only `Resolve` ran.** Its log gives the reason after `not reviewing:`. Usually the pull request
-  is closed or the commenter lacks write access.
+- **Only `Resolve` ran.** The run's summary gives the reason. Usually the pull request is closed, the
+  commenter lacks write access, or the `when` setting says not to review.
 - **There was no run at all.** Comments and the **Run workflow** button need the workflow file on the
   default branch. GitHub also doesn't run `pull_request` workflows while there is a merge conflict.
 
@@ -37,8 +37,9 @@ ticked. Errors appear at the top of the run's summary page.
 
 ## It costs too much
 
-Lower `max_usd`, exclude generated files, or remove the `pull_request` trigger so that Wisdom runs
-only when asked. Each run's summary shows the cost of each model.
+Lower `max_usd`, exclude generated files, or
+[review less often](github-setup.md#choosing-how-often-it-runs). Each run's summary shows the cost of
+each model.
 
 ## The review was cancelled
 

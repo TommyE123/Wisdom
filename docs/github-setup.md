@@ -26,19 +26,33 @@ which files would be reviewed. No model is called and nothing is published.
 
 ## When it runs
 
-| Event                                    | What happens                                      |
-|------------------------------------------|---------------------------------------------------|
-| Pull request opened, updated or reopened | Reviewed, unless it is a draft                    |
-| Draft marked ready for review            | Reviewed                                          |
-| Pull request from a fork or Dependabot   | Not reviewed until someone with write access asks |
-| Comment starting `/wisdom review`        | Reviewed, if the commenter has write access       |
-| **Run workflow** button                  | Reviewed, or only checked if you tick the box     |
-
-Each push to a pull request starts a new, paid review and cancels one still running. To review only
-when asked, delete the `pull_request` trigger from your workflow file.
+| Event                                    | What happens                                         |
+|------------------------------------------|------------------------------------------------------|
+| Pull request opened, updated or reopened | Reviewed, unless it is a draft or `when` says not to |
+| Draft marked ready for review            | Reviewed, unless `when` says not to                  |
+| Pull request from a fork or Dependabot   | Not reviewed until someone with write access asks    |
+| Comment starting `/wisdom review`        | Reviewed, if the commenter has write access          |
+| **Run workflow** button                  | Reviewed, or only checked if you tick the box        |
 
 The run's summary shows the review and what it cost. An incomplete review, for example when a
 provider was down, is still published. It says what is missing and never approves.
+
+### Choosing how often it runs
+
+Set `when` under `[review]` in the [configuration](#configuration):
+
+| `when`                   | What starts a review automatically                                           |
+|--------------------------|------------------------------------------------------------------------------|
+| `"every_push"` (default) | Opening the pull request, and every push. Each one is a new, paid review     |
+| `"first"`                | Opening the pull request, until Wisdom has reviewed it once. Pushes never do |
+| `"manual"`               | Nothing                                                                      |
+
+A `/wisdom review` comment and the **Run workflow** button work in every mode. With `"every_push"`,
+a push cancels a review that is still running.
+
+With `"first"`, opening includes reopening and marking a draft ready, and a review you asked for
+counts as the first. If the first review fails, or GitHub couldn't start it because of a merge
+conflict, ask for one with a comment.
 
 ## Configuration
 
