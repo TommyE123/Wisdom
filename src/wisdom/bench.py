@@ -294,9 +294,11 @@ def markdown(report: Report) -> str:
         for r in report.rows
     ]
     best, final = report.rows[0], report.rows[-1]
+    questions = sum(c.asked.unmatched for c in report.cases)
     lost = sum(len(c.panel.found - c.final.found) for c in report.cases)
     lines += [
         f"\nBest single model: {best.name}, with {_result(best)}. The final review: {_result(final)}. "
+        f"It also asked a person {questions} question(s) that match no planted bug. "
         f"It did not confirm {lost} planted bug(s) that a reviewer raised, and added {final.only_finder} "
         "that none did.\n",
         "| Case | Planted bug | Raised by | Final review | Verdict |\n|---|---|---|---|---|",
@@ -309,7 +311,7 @@ def markdown(report: Report) -> str:
             lines.append(f"| {case.case} | {bug} | {by} | {outcome} | {case.verdict} |")
         if not case.bugs:
             by = ", ".join(n for n, s in case.reviewers.items() if s.unmatched) or "nobody"
-            alarms = f"{case.final.unmatched} false alarm(s)"
+            alarms = f"{case.final.unmatched} false alarm(s), {case.asked.unmatched} question(s)"
             lines.append(f"| {case.case} | none, clean change | {by} | {alarms} | {case.verdict} |")
     notes = [
         f"- {c.case} was incomplete, so its scores are too low: {'; '.join(c.incomplete_reasons)}"
@@ -330,6 +332,9 @@ def run_cases(
     cases: list[Case], config: Config, engine: Engine, max_usd: float, out: Path
 ) -> Report:
     """Review every case, saving the report after each so that a failure never loses paid work."""
+    # The project's exclusions describe its own files. Here they could hide a planted bug.
+    everything = config.review.model_copy(update={"exclude": []})
+    config = config.model_copy(update={"review": everything})
     env = dict(os.environ)
     for ref in (*config.panel, config.adjudicator):
         # As in `wisdom review`: nothing started from here on can inherit a key.
@@ -348,9 +353,9 @@ def run_cases(
             Gateway(config, env) as gateway,
         ):
             repo, pr = build(case, Path(tmp) / "repo")
+            (out / "reviews").mkdir(parents=True, exist_ok=True)  # must work before money is spent
             result = review(repo, config, engine, gateway, pr)
             spent += result.total.cost_usd
-            (out / "reviews").mkdir(parents=True, exist_ok=True)
             text = gateway.redact(result.model_dump_json(indent=2))
             (out / "reviews" / f"{case.name}.json").write_text(text, encoding="utf-8")
             results.append(result)

@@ -22,7 +22,7 @@ uv run wisdom bench --yes                # every case
 ```
 
 It uses `.github/wisdom.toml` if there is one, `--config` if you give it, and otherwise the default
-models.
+models. It ignores `review.exclude`, which describes your own files, not the cases.
 
 ## What it can cost
 
@@ -59,7 +59,8 @@ status is 3 if any case was incomplete or didn't run.
 
 Each model is scored on what it reported, before adjudication. "All reviewers, unchecked" is what
 you would get by publishing everything the panel said. The final review counts only confirmed
-findings. The last table shows where it asked a person instead.
+findings. What it left for a person to decide is counted separately, below the first table and in the
+last one.
 
 ## What the scores can't tell you
 

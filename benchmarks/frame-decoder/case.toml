@@ -6,4 +6,7 @@ frames are unchanged."""
 [[bugs]]
 description = "The size check ignores the tag, so a short tagged frame is read past the received data"
 severity = "high"
-places = [{ path = "src/frame.c", start = 21, end = 33 }]
+places = [
+  { path = "src/frame.c", start = 21, end = 33 },
+  { path = "src/connection.c", start = 20, end = 31 },
+]

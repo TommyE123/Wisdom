@@ -59,7 +59,9 @@ def bench(monkeypatch, tmp_path):
     config, out = tmp_path / "wisdom.toml", tmp_path / "out"
     panel = {"lab/alpha": finds_the_bug, "lab/beta": cries_wolf, "lab/gamma": []}
     with FakeModels(panel, judge) as models:
-        config.write_text(CONFIG.format(port=models.port))
+        # Exclusions meant for the user's own files must not hide a case.
+        exclude = '[review]\nexclude = ["**/*.py"]\n'
+        config.write_text(CONFIG.format(port=models.port) + exclude)
         common = ["bench", "--engine", ENGINE, "--config", config, "--out", out]
         common += ["--case", "storage-quota", "--case", "customer-list"]
         yield lambda *args: wisdom(monkeypatch, *common, *args), models, out

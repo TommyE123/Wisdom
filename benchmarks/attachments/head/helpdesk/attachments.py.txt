@@ -26,6 +26,6 @@ class AttachmentStore:
         """Names may contain folders, but must stay inside the workspace."""
         folder = self.root / workspace
         path = (folder / name).resolve()
-        if not str(path).startswith(str(folder)):
+        if path == folder or not str(path).startswith(str(folder)):
             raise NotFound("attachment")
         return path

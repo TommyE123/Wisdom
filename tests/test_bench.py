@@ -107,6 +107,7 @@ def report(tmp_path):
         ),
         result(
             at("C1", "crm/customers.py", 15),
+            at("C2", "crm/customers.py", 16, status="needs_human"),
             reviewers=[
                 run("Alpha"),
                 run("Beta", findings=[raw("Beta", "crm/customers.py", 15)]),
@@ -137,9 +138,10 @@ def test_summary(report):
 def test_markdown(report):
     text = markdown(report)
     assert "Best single model: Alpha, with 2 found, 0 unmatched or false" in text
+    assert "asked a person 1 question(s) that match no planted bug" in text
     assert "did not confirm 1 planted bug(s) that a reviewer raised, and added 0" in text
     assert "| Alpha, Beta | asked a person |" in text
-    assert "| customer-list | none, clean change | Beta | 1 false alarm(s) |" in text
+    assert "| customer-list | none, clean change | Beta | 1 false alarm(s), 1 question(s) |" in text
     assert "order-export was incomplete" in text
     assert "spending cap: refunds" in text
 

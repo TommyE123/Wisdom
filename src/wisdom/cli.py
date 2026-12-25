@@ -192,7 +192,9 @@ def cmd_bench(args: argparse.Namespace) -> int:
         raise ConfigError(f"{out} already exists")
     most = min(args.max_usd, each * len(cases))
     print(f"wisdom: {len(cases)} review(s) by {len(config.panel)} reviewers and the adjudicator")
-    print(f"wisdom: this can cost up to ${most:.2f}, at most ${each:.2f} for each review")
+    print(
+        f"wisdom: this can cost up to ${most:.2f}, at most ${each:.2f} for each review", flush=True
+    )
     if most < each * len(cases):
         print("wisdom: a review starts only if its whole cap still fits, so some may not run")
     if not args.yes:
