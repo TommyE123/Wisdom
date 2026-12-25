@@ -145,6 +145,16 @@ def test_a_review_compares_with_the_tip_of_the_base_branch(base, trusted):
     assert f"git/ref/heads/{base}" in fake.asked
 
 
+def test_a_clean_result_is_a_comment_unless_approving_is_turned_on():
+    events = []
+    for approve in (False, True):
+        fake = FakeGitHub()
+        policy = Config(publish=Publish(approve=approve))
+        publish(fake.github, result(), policy, trusted_base=True)
+        events.append(fake.writes[0][2]["event"])
+    assert events == ["COMMENT", "APPROVE"]
+
+
 def test_a_base_changed_during_the_review_is_not_trusted():
     fake = FakeGitHub(base="hotfix", reviews=[mine("CHANGES_REQUESTED")])
     publish(fake.github, result(), Config(publish=Publish(approve=True)), trusted_base=True)

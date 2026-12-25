@@ -458,6 +458,33 @@ def test_an_answer_that_hits_a_lowered_limit_is_noted(limit, cut):
         assert lane.cut_short is cut
 
 
+def test_the_output_a_nearly_spent_budget_still_covers():
+    with gateway(lambda r: reply()) as g:
+        lane = g.adjudicator
+        for budget in lane._budgets:
+            budget.limit, budget.spent = 1.00001, 0.9
+        # $0.10001 left, less $0.004 for the prompt, at $20 a million.
+        assert lane._affordable(1000, 10_000) == 4799
+        assert lane._affordable(1000, 200) == 200
+        for budget in lane._budgets:
+            budget.spent = 1.0
+        assert lane._affordable(1000, 10_000) == 0
+
+
+@pytest.mark.parametrize(
+    ("part", "least"),
+    [
+        ({"usage": {"prompt_tokens": 9, "completion_tokens": 1, "cost": 0.5}}, 0.5),
+        ({"choices": [{"text": "half"}]}, 100 * 20e-6),
+    ],
+)
+def test_an_error_beside_an_answer_is_charged_like_an_answer(part, least):
+    body = {"error": {"code": 502}} | part
+    with gateway(lambda r: httpx.Response(200, json=body)) as g:
+        assert g.adjudicator.call(PROMPT).status == 200
+        assert g.adjudicator.usage.cost_usd >= least
+
+
 def test_an_error_sent_as_a_success_costs_only_the_prompt():
     body = {"error": {"code": 502, "message": "provider down"}}
     with gateway(lambda _: httpx.Response(200, json=body)) as g:
