@@ -84,7 +84,7 @@ def test_approval_is_off_by_default():
     fake = FakeGitHub()
     publish(fake.github, result(), Config())
     assert fake.writes[0][2]["event"] == "COMMENT"
-    assert "Wisdom: Approve" in fake.writes[0][2]["body"]
+    assert "Wisdom: ✅ Approve" in fake.writes[0][2]["body"]
     fake = FakeGitHub()
     publish(fake.github, result(), Config(publish=Publish(approve=True)))
     assert fake.writes[0][2]["event"] == "APPROVE"

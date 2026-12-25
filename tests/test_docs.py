@@ -40,4 +40,4 @@ def test_the_sample_review_adds_up():
     result = sample()
     spent = sum(r.usage.cost_usd for r in result.reviewers) + result.adjudication.usage.cost_usd
     assert result.total.cost_usd == pytest.approx(spent)
-    assert "## Wisdom: Request changes" in render(result)
+    assert "## 🦉 Wisdom: 🛑 Request changes" in render(result)
