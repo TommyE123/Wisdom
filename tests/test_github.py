@@ -6,7 +6,7 @@ import pytest
 
 from wisdom.config import DEFAULT_PATH, Config, ConfigError, Publish
 from wisdom.github import BOT, GitHub, GitHubError, Trigger, publish, resolve
-from wisdom.report import REVIEW_MARK, finding_mark
+from wisdom.report import REVIEW_MARK, finding_mark, run_id
 
 from .factories import HEAD, finding, result, run
 
@@ -22,9 +22,11 @@ class FakeGitHub:
         self.permission = state.get("permission", "read")
         self.reject = state.get("reject", 0)
         self.body = state.get("body")
+        self.compare = state.get("compare", "behind")
         self.files = state.get("files", {})
         self.app = state.get("app", "")
         self.writes = []
+        self.asked = []
 
     def __call__(self, request):
         path = request.url.path.removeprefix("/repos/acme/shop/")
@@ -43,11 +45,13 @@ class FakeGitHub:
                 "title": "T",
                 "body": self.body,
                 "head": {"sha": self.head, "repo": head_repo},
-                "base": {"sha": "b" * 40, "repo": repo},
+                "base": {"sha": "b" * 40, "repo": repo | {"default_branch": "release/1"}},
             }
             return httpx.Response(200, json=pull)
-        if path.startswith("collaborators/"):
-            return httpx.Response(200, json={"permission": self.permission})
+        if path.startswith(("collaborators/", "compare/")):
+            known = {"permission": self.permission, "status": self.compare}
+            self.asked.append(request.url.raw_path)
+            return httpx.Response(200 if self.compare else 404, json=known)
         if path.startswith("contents/"):
             text = self.files.get((path.removeprefix("contents/"), request.url.params["ref"]))
             return httpx.Response(404 if text is None else 200, text=text or "{}")
@@ -118,6 +122,40 @@ def test_moved_branch_never_approves_or_blocks():
     assert len(fake.writes) == 1
     assert fake.writes[0][2]["event"] == "COMMENT"
     assert "moved on" in fake.writes[0][2]["body"]
+
+
+@pytest.mark.parametrize(
+    ("status", "trusted"),
+    [("identical", True), ("behind", True), ("ahead", False), ("diverged", False), ("", False)],
+)
+def test_only_the_default_branch_has_trusted_settings(status, trusted):
+    fake = FakeGitHub(compare=status)
+    assert fake.github.on_default_branch(7, "b" * 40) is trusted
+    assert fake.asked == [b"/repos/acme/shop/compare/release%2F1..." + b"b" * 40]
+
+
+def test_settings_from_another_branch_never_approve_or_unblock():
+    policy = Config(publish=Publish(approve=True))
+    fake = FakeGitHub(reviews=[mine("CHANGES_REQUESTED")])
+    publish(fake.github, result(), policy, trusted_base=False)
+    [(_, path, body)] = fake.writes
+    assert (path, body["event"]) == ("pulls/7/reviews", "COMMENT")
+    assert "only pull requests based on the default branch" in body["body"]
+    fake = FakeGitHub()
+    publish(fake.github, result(finding()), policy, trusted_base=False)
+    assert fake.writes[0][2]["event"] == "REQUEST_CHANGES"
+
+
+def test_a_file_name_cannot_pass_off_a_later_review_as_published():
+    first, second = result(head="c" * 40), result()
+    name = f"x{REVIEW_MARK}{run_id(second)} -->.lock"
+    fake = FakeGitHub(head="c" * 40)
+    publish(fake.github, first.model_copy(update={"files_excluded": [name]}), Config())
+    body = fake.writes[0][2]["body"]
+    assert run_id(second) in body
+    fake = FakeGitHub(reviews=[mine() | {"body": body}])
+    publish(fake.github, second, Config())
+    assert fake.writes
 
 
 def test_publishing_twice_posts_once():

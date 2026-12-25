@@ -240,6 +240,22 @@ def test_transient_failures_are_retried(repo, config, pr):
     assert not record.error
 
 
+def test_time_is_checked_between_the_tools_of_one_answer(repo, config, pr, monkeypatch):
+    many = [{"content": None, "tool_calls": [tool_call("list_files")] * 3}]
+    lane = FakeLane(many)
+    adjudicator = Adjudicator(repo, config, lane, pr, [PATH])
+    used = []
+
+    def slow(*_):
+        used.append(1)
+        adjudicator.session.deadline = 0
+        return ""
+
+    monkeypatch.setattr(adjudicator.session, "_dispatch", slow)
+    _, record, _ = adjudicator.run(cluster(ONE, repo))
+    assert (len(used), record.error) == (1, "adjudication timed out")
+
+
 def test_tools_read_the_head_commit(judge):
     calls = [
         tool_call("read_file", path=PATH, start_line=9, end_line=10),

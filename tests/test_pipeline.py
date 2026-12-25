@@ -174,6 +174,15 @@ def test_a_file_that_could_hide_code_blocks_approval(go, repo, path, reason, hid
     assert outcome.verdict is (Verdict.comment if hides else Verdict.approve)
 
 
+@pytest.mark.parametrize("path", ["caf\ufffd.py", "not/in/the/diff.py"])
+def test_a_reviewed_file_no_quote_can_be_checked_in_blocks_approval(go, repo, path):
+    clean = report(head=repo.head)
+    odd = {"path": path, "will_review": True}
+    outcome = go(files=[*FILES, odd], alpha=clean, beta=clean, gamma=clean)
+    assert outcome.incomplete_reasons == ["1 changed file(s) too large or unreadable"]
+    assert outcome.verdict is Verdict.comment
+
+
 def test_preview_without_files(fake_engine, repo, config):
     fake_engine.play_preview(text='{"files": null}')
     assert reviewable_files(fake_engine.load(), repo, config) == ([], [], [])

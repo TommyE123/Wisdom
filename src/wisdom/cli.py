@@ -173,13 +173,16 @@ def cmd_publish(args: argparse.Namespace) -> int:
     if (result.pr.repo.lower(), result.pr.number, result.pr.head_sha) != expected:
         raise ConfigError("the result belongs to a different pull request or commit")
     # The configuration is read with the job's token, so an app needs no access to the code.
-    config = _github(args).config_at(args.base, args.config_path, _overlay())
+    reader = _github(args)
+    config = reader.config_at(args.base, args.config_path, _overlay())
     if config.sha256() != result.config_sha256:
         # Re-running only this job picks up an edited variable, which would change the verdict.
         raise ConfigError(
             f"{OVERLAY_ENV} has changed since the review; restore it or start a new review"
         )
-    url = publish(_github(args, os.environ.get("WISDOM_APP_TOKEN", "")), result, config)
+    trusted = reader.on_default_branch(args.pr, args.base)
+    writer = _github(args, os.environ.get("WISDOM_APP_TOKEN", ""))
+    url = publish(writer, result, config, trusted_base=trusted)
     if url:
         log.info("published %s", url)
     return 0

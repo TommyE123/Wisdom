@@ -17,6 +17,8 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 GIT_TIMEOUT_S = 60
+SEARCH_TIMEOUT_S = 15
+MAX_PATTERN = 300
 MIN_QUOTE_CHARS = 3  # word characters; a lone brace or `else:` identifies nothing
 MIN_FRAGMENT_CHARS = 12  # shortest part of a line accepted as a quote
 _HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
@@ -104,6 +106,16 @@ def find_lines(haystack: list[str], needle: list[str]) -> list[int]:
     ]
 
 
+def _too_complex(pattern: str) -> bool:
+    """Large or nested repeats can take all the memory, and back-references may never finish."""
+    plain = re.sub(r"\\[^0-9]", "", pattern)
+    return (
+        len(pattern) > MAX_PATTERN
+        or plain.count("{") > 1
+        or bool(re.search(r"\{[^}]*\d{3}|\\", plain))
+    )
+
+
 class Repo:
     """A repository viewed at one base and one head commit."""
 
@@ -119,14 +131,16 @@ class Repo:
                 raise RepoError(f"commit {sha} is not available locally; fetch it first")
         self.merge_base = self._git("merge-base", base, head).strip()
 
-    def _run(self, *args: str, check: bool = True) -> subprocess.CompletedProcess[bytes]:
+    def _run(
+        self, *args: str, check: bool = True, timeout: int = GIT_TIMEOUT_S
+    ) -> subprocess.CompletedProcess[bytes]:
         env = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "LANG", "TMPDIR")}
         env |= {"GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"}
         cmd = ["git", "-c", f"safe.directory={self.path}", "-c", "core.quotePath=false"]
         cmd += ["--literal-pathspecs", "--no-pager", "-C", str(self.path), *args]
         try:
             done = subprocess.run(  # noqa: S603 - fixed command, no shell
-                cmd, capture_output=True, env=env, timeout=GIT_TIMEOUT_S, check=False
+                cmd, capture_output=True, env=env, timeout=timeout, check=False
             )
         except subprocess.TimeoutExpired as exc:
             raise RepoError(f"git {args[0]} timed out") from exc
@@ -208,10 +222,14 @@ class Repo:
     def search(
         self, pattern: str, *, regex: bool = False, prefix: str = "", limit: int = 100
     ) -> list[str]:
+        if regex and _too_complex(pattern):
+            raise RepoError(
+                "search pattern too complex; use at most one {m,n}, below 100, and no back-references"
+            )
         args = ["grep", "-n", "-I", "--no-color", "-E" if regex else "-F", "-e", pattern, self.head]
         if prefix:
             args += ["--", prefix]
-        done = self._run(*args, check=False)
+        done = self._run(*args, check=False, timeout=SEARCH_TIMEOUT_S)
         if done.returncode > 1:
             raise RepoError("invalid search pattern")
         lines = done.stdout.decode("utf-8", errors="replace").split("\n")

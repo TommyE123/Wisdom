@@ -27,6 +27,11 @@ Its design keeps those three apart.
 - **Every action is pinned to a full commit SHA.** Wisdom's own code comes from the exact commit you
   pinned.
 
+- **Only settings from the default branch can approve.** Whoever opens a pull request picks its base,
+  so they could pick a branch of their own with lenient settings, and change the base afterwards.
+  Unless the base commit is in the default branch's history, Wisdom never approves and never lifts an
+  earlier request for changes.
+
 ## Threats
 
 | Threat                                     | What Wisdom does                                                                                    |
@@ -45,8 +50,13 @@ Never call Wisdom from `pull_request_target`. It refuses to run on that event.
 - **Your code goes to the model providers.** See below.
 - **Prompt injection can still hide a bug.** Code that misleads every model may get a clean review.
   Treat Wisdom as an extra reviewer, not a gate.
+- **Files OpenCodeReview leaves out don't stop an approval.** It skips some test files, `vendor/`,
+  `dist/` and types it doesn't know, such as `setup.cfg`. The review lists what it skipped, so read
+  that list before you trust an approval, and keep a human reviewer if it matters.
 - **Anyone who can push a branch can reach your secrets.** They can edit a workflow file on that
-  branch. This is true of every repository secret on GitHub, with or without Wisdom.
+  branch. This is true of every repository secret on GitHub, with or without Wisdom. A bot that may
+  push but not edit workflows could still open a pull request against its own branch, whose settings
+  send your code and key to another provider. Don't let such a bot open pull requests.
 - **`WISDOM_CONFIG` skips code review.** Anyone with write access to an organisation's repository,
   or any collaborator on a personal one, can edit repository variables. They could raise the
   spending cap, turn on approvals (with an app, nothing else stands in the way) or send code and the

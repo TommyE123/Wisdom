@@ -76,7 +76,8 @@ which can happen when one job is re-run after an edit.
 
 **A file OCR can't read makes the review incomplete.** That means one that is too large, or that OCR
 takes for binary without an image, font, archive or similar extension. Otherwise padding a file or
-adding a NUL byte would hide it. Other files OCR leaves out (deleted, excluded by its rules, or of a
+adding a NUL byte would hide it. A reviewed file whose name isn't UTF-8 counts too, because no quote
+from it could be checked. Other files OCR leaves out (deleted, excluded by its rules, or of a
 type it doesn't support) don't: the review says how many there were and lists them.
 
 **A metering gateway sits between OCR and the provider.** OCR reports tokens but not money, and its

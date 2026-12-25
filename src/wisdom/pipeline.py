@@ -92,6 +92,9 @@ def gaps(runs: list[ReviewerRun], adjudication: Adjudication, config: Config) ->
 
 def _could_hide_code(entry: dict[str, Any], repo: Repo) -> bool:
     path = str(entry["path"])
+    if entry.get("will_review"):
+        # Such as a file name that isn't UTF-8: the engine reads it, but no quote could be checked.
+        return path not in repo.files or "\ufffd" in path
     reason = entry.get("exclude_reason")
     if reason == "binary":
         changed = repo.files.get(path)

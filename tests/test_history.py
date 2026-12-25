@@ -52,7 +52,16 @@ def test_collect_and_load(tmp_path):
         path = request.url.path.removeprefix("/repos/acme/shop/")
         if path == "actions/artifacts":
             names = [("wisdom-result", False), ("wisdom-result", True), ("coverage", False)]
-            items = [{"id": i, "name": n, "expired": e} for i, (n, e) in enumerate(names)]
+            ours = {"repository_id": 1, "head_repository_id": 1}
+            items = [
+                {"id": i, "name": n, "expired": e, "workflow_run": ours}
+                for i, (n, e) in enumerate(names)
+            ]
+            fork = ours | {"head_repository_id": 2}
+            items += [
+                items[0] | {"id": 8, "workflow_run": fork},
+                items[0] | {"id": 9, "workflow_run": None},
+            ]
             return httpx.Response(200, json={"artifacts": items})
         if path == "actions/artifacts/0/zip":
             return httpx.Response(200, content=archive.getvalue())

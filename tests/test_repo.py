@@ -103,6 +103,20 @@ def test_search(repo):
         repo.search("(", regex=True)
 
 
+@pytest.mark.parametrize(
+    "pattern",
+    ["((a{1,99}){1,99}){1,99}b", "a{1,32767}", "a{100}", r"(a|aa)+\1$", "a" * 301],
+)
+def test_searches_that_could_exhaust_the_runner_are_refused(repo, pattern):
+    with pytest.raises(RepoError, match="too complex"):
+        repo.search(pattern, regex=True)
+
+
+def test_ordinary_patterns_and_plain_text_are_not_refused(repo):
+    assert repo.search(r"retur[n]{1,2} \{?total\(", regex=True)
+    assert repo.search("{{{" + "a" * 400) == []
+
+
 def test_needs_full_local_shas(checkout):
     path, base, _ = checkout
     with pytest.raises(RepoError, match="full commit"):

@@ -118,6 +118,10 @@ def collect(github: GitHub, directory: Path) -> int:
     slug = github.repo.replace("/", "__")
     saved = 0
     for artifact in github.pages("actions/artifacts", key="artifacts"):
+        # A pull request from a fork can upload an artifact with this name.
+        run = artifact.get("workflow_run") or {}
+        if not run or run.get("head_repository_id") != run.get("repository_id"):
+            continue
         target = directory / f"{slug}__{int(artifact['id'])}.json"
         if not artifact["name"].startswith(ARTIFACT) or artifact["expired"] or target.exists():
             continue

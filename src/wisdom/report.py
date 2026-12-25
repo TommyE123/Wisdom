@@ -214,7 +214,7 @@ def _footer(result: ReviewResult, show_reviewers: bool) -> str:
     if show_reviewers and result.reviewers:
         parts.append(_details("📊 Reviewers and cost", _reviewer_table(result)))
     if result.files_excluded:
-        listed = "\n".join(f"- {code_span(p)}" for p in result.files_excluded[:100])
+        listed = "\n".join(f"- {code_span(p[:120])}" for p in result.files_excluded[:100])
         parts.append(_details(f"{len(result.files_excluded)} changed file(s) not reviewed", listed))
     approx = "about " if result.total.cost_estimated else ""
     parts.append(

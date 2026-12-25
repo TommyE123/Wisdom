@@ -7,6 +7,7 @@ import re
 import time
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, NamedTuple
+from urllib.parse import quote
 
 import httpx
 
@@ -135,6 +136,20 @@ class GitHub:
             raise
         return parse_config(reply.text, overlay)
 
+    def on_default_branch(self, number: int, sha: str) -> bool:
+        """Whether a commit is in the default branch's history. Unknown counts as no.
+
+        Whoever opens a pull request picks its base, so they could pick a branch of their own with
+        lenient settings, and then change the base once Wisdom has approved.
+        """
+        try:
+            branch = quote(self.pull(number)["base"]["repo"]["default_branch"], safe="")
+            status = self.request("GET", f"compare/{branch}...{sha}").json()["status"]
+        except (GitHubError, ValueError, KeyError, TypeError) as exc:
+            log.warning("could not compare the base with the default branch: %s", exc)
+            return False
+        return status in ("identical", "behind")
+
 
 class Trigger(NamedTuple):
     """The GitHub event that started the workflow."""
@@ -219,8 +234,14 @@ def _open_comments(github: GitHub, number: int) -> dict[str, str]:
     }
 
 
-def publish(github: GitHub, result: ReviewResult, config: Config) -> str:
-    """Publish one review and return its URL. Safe to run again for the same result."""
+def publish(
+    github: GitHub, result: ReviewResult, config: Config, *, trusted_base: bool = True
+) -> str:
+    """Publish one review and return its URL. Safe to run again for the same result.
+
+    `trusted_base` says whether the settings came from the default branch's history. If not, the
+    review never approves, and never lifts an earlier request for changes.
+    """
     number, policy = result.pr.number, config.publish
     if not result.files_reviewed:
         log.info("nothing was reviewed; not publishing")
@@ -228,7 +249,8 @@ def publish(github: GitHub, result: ReviewResult, config: Config) -> str:
     identifier = f"{REVIEW_MARK}{run_id(result)} -->"
     own = _own_reviews(github, number)
     for previous in own:
-        if identifier in previous["body"]:
+        # Ours comes last; anything earlier is text we quoted, such as a file name.
+        if previous["body"].rstrip().endswith(identifier):
             log.info("this result is already published")
             return str(previous["html_url"])
 
@@ -251,6 +273,9 @@ def publish(github: GitHub, result: ReviewResult, config: Config) -> str:
     allowed = {Verdict.approve: policy.approve, Verdict.request_changes: policy.request_changes}
     if stale or not allowed.get(verdict, True):
         event = Verdict.comment
+    elif verdict is Verdict.approve and not trusted_base:
+        event = Verdict.comment
+        notes.append("Wisdom approves only pull requests based on the default branch.")
 
     open_comments = _open_comments(github, number)
     seen = set(open_comments)
@@ -292,7 +317,7 @@ def publish(github: GitHub, result: ReviewResult, config: Config) -> str:
             log.warning("GitHub rejected the review (%s); posting a simpler one", exc)
             attempt = simpler.pop(0)
 
-    if complete and not stale and verdict is not Verdict.request_changes:
+    if complete and not stale and trusted_base and verdict is not Verdict.request_changes:
         _supersede(github, number, own, result.pr.head_sha)
     return str(review["html_url"])
 

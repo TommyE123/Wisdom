@@ -5,6 +5,7 @@ This is also the check for an OpenCodeReview upgrade: it breaks if flags, output
 
 import json
 import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -181,6 +182,22 @@ def test_files_the_engine_cannot_read_block_approval(tmp_path, pr, engine):
     result, _ = run(repo, pr, engine, {"lab/alpha": [], "lab/beta": [], "lab/gamma": []})
     assert sorted(result.files_excluded) == ["a.png", "big.py", "nul.js", "old.jar"]
     assert result.incomplete_reasons == ["2 changed file(s) too large or unreadable"]
+    assert result.verdict is Verdict.comment
+
+
+@pytest.mark.skipif(sys.platform == "darwin", reason="macOS only allows UTF-8 file names")
+def test_a_file_name_that_is_not_utf8_blocks_approval(tmp_path, pr, engine):
+    path = tmp_path / "odd"
+    path.mkdir()
+    git(path, "init", "-q", "-b", "main")
+    base = commit(path, {"a.py": "x = 1\n"})
+    (path / os.fsdecode(b"caf\xe9.py")).write_text("evil()\n")
+    head = commit(path, {"a.py": "x = 2\n"})
+    pr = pr.model_copy(update={"base_sha": base, "head_sha": head})
+    models = {"lab/alpha": [], "lab/beta": [], "lab/gamma": []}
+    result, _ = run(Repo(path, base, head), pr, engine, models)
+    assert len(result.files_reviewed) == 2
+    assert not result.complete
     assert result.verdict is Verdict.comment
 
 

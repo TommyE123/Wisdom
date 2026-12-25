@@ -327,6 +327,8 @@ class Session:
         raise AdjudicationError(f"the provider kept failing (HTTP {status})")
 
     def _tool(self, name: str, args: dict[str, Any]) -> str:
+        if time.monotonic() > self.deadline:  # one answer can ask for any number of tools
+            raise AdjudicationError("adjudication timed out")
         try:
             output = self._dispatch(name, args)
         except (RepoError, ValueError, TypeError, KeyError) as exc:

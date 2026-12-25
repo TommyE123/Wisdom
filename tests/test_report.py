@@ -20,6 +20,14 @@ from wisdom.report import (
 from .factories import finding, result, run
 
 
+def test_long_file_names_cannot_make_the_review_too_long_to_post():
+    names = [f"{i}{'x' * 900}.lock" for i in range(150)]
+    body = render(result(finding(), files_excluded=names))
+    assert len(body) <= BODY_LIMIT
+    assert "150 changed file(s) not reviewed" in body
+    assert "Crashes on an empty list" in body
+
+
 def test_untrusted_text_is_neutralised():
     text = clean(
         "@octocat <img src=x> ![a](http://evil) [ok](http://evil) <!-- hide --> closes #12"
