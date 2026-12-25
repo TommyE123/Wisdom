@@ -16,8 +16,9 @@ uv run pytest
 Or skip that and open the repository in its Dev Container, which has everything installed. In VS
 Code, install the
 [Dev Containers](https://code.visualstudio.com/docs/devcontainers/containers) extension and choose
-**Reopen in Container**. On GitHub, choose **Code > Codespaces**. Its virtual environment is outside
-the repository, so it won't disturb yours.
+**Reopen in Container**. On GitHub, choose **Code > Codespaces**. On macOS, run the
+`npm ci` line above again before going back to working outside it, because it installs the engine for
+Linux.
 
 The tests use simulated models. They need no key and cost nothing.
 
