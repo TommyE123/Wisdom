@@ -618,7 +618,7 @@ class Adjudicator:
 
     def _sweep(self, candidates: list[Candidate]) -> bool:
         """Look for what everyone missed. False if part of the diff wasn't searched."""
-        failure: AdjudicationError | None = None
+        failure: Exception | None = None
         known = "\n".join(
             f"- {c.path}:{c.start_line}: {c.reports[0].message[:200]}" for c in candidates
         )
@@ -629,7 +629,7 @@ class Adjudicator:
             prompt = f"{self._context()}\n\nAlready known, do not repeat:\n{known or '(nothing)'}\n\nDiff:\n{part}"
             try:
                 found_here = self.session.run(SWEEP_PROMPT, prompt, Sweep).findings
-            except AdjudicationError as exc:
+            except Exception as exc:
                 failure = exc
                 if isinstance(exc, NoAnswerError):
                     continue

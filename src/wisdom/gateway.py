@@ -6,6 +6,7 @@ The adjudicator uses the same `Lane.call`, so every model call Wisdom makes is m
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import json
 import math
@@ -119,7 +120,7 @@ class Lane:
         max_output = payload.setdefault(cap_key, DEFAULT_MAX_OUTPUT)
         if not isinstance(max_output, int) or max_output < 1:
             return _error(400, f"invalid {cap_key}")
-        self._restore_reasoning(payload)
+        conversation = self._restore_reasoning(payload)
         # Source code averages well over three bytes per token, so this errs towards overestimating.
         prompt_tokens = math.ceil(len(json.dumps(payload).encode()) / 3)
         granted = self._reserve(prompt_tokens, max_output)
@@ -134,28 +135,37 @@ class Lane:
             timeout,
         )
         choice = _choice(reply.body)
-        self._remember_reasoning(choice.get("message"))
-        self.cut_short |= granted < max_output and choice.get("finish_reason") == "length"
+        self._remember_reasoning(conversation, choice.get("message"))
+        if granted < max_output and choice.get("finish_reason") == "length":
+            self.cut_short = True
         return reply
 
-    def _remember_reasoning(self, message: Any) -> None:
+    def _remember_reasoning(self, conversation: str, message: Any) -> None:
         """Keep what OpenCodeReview drops: some models refuse a tool's result without it."""
         if not isinstance(message, dict):
             return
         key, details = _calls_key(message), message.get("reasoning_details")
         if key and details:
-            self._reasoning[key] = details
+            self._reasoning[key] = self._reasoning[conversation + key] = details
 
-    def _restore_reasoning(self, payload: dict[str, Any]) -> None:
+    def _restore_reasoning(self, payload: dict[str, Any]) -> str:
+        """Put it back, and return what identifies this conversation so far."""
         messages = payload.get("messages")
-        if not self._reasoning or not isinstance(messages, list):
-            return
-        payload["messages"] = [
-            {**m, "reasoning_details": self._reasoning[_calls_key(m)]}
-            if isinstance(m, dict) and "reasoning_details" not in m and _calls_key(m) in self._reasoning
-            else m
-            for m in messages
-        ]  # fmt: skip
+        if not isinstance(messages, list):
+            return ""
+        restored, so_far = [], hashlib.sha256()
+        for message in messages:
+            # Without an exact match, such as after an edit to the history, the same calls will do.
+            key = _calls_key(message)
+            details = key and (
+                self._reasoning.get(so_far.hexdigest() + key) or self._reasoning.get(key)
+            )
+            so_far.update(json.dumps(message).encode())
+            if details and "reasoning_details" not in message:
+                message = {**message, "reasoning_details": details}  # noqa: PLW2901
+            restored.append(message)
+        payload["messages"] = restored
+        return so_far.hexdigest()
 
     def _send(
         self, content: bytes, estimate: float, prompt_cost: float, timeout: float | None
@@ -304,7 +314,7 @@ def _choice(body: bytes) -> dict[str, Any]:
     return choice if isinstance(choice, dict) else {}
 
 
-def _calls_key(message: dict[str, Any]) -> str:
+def _calls_key(message: Any) -> str:
     """What identifies a message with tool calls. Some providers reuse the calls' ids."""
     try:
         calls = [(c["id"], c["function"]["name"], c["function"]["arguments"])
