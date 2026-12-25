@@ -151,9 +151,9 @@ pull request content).
   Don't change workflows or thresholds to get these passing.
 - An OCR upgrade is only ready when the integration tests pass against the proposed version. If they
   didn't run, say so.
-- When a review on the PR requests changes, make each change, disagree with it, or
-  leave it if "Worth Fixing" in `REVIEW.md` allows, and reply in the finding's thread saying what
-  you did. This includes nits in the lines the PR changed. Don't request another review.
+- When a bot's review on the PR requests changes, make each change, disagree with it, or leave it if
+  "Worth Fixing" in `REVIEW.md` allows, and reply in the finding's thread saying what you did. This
+  includes nits in the lines the PR changed. Don't request another review.
 - For a substantive PR, after local validation and before the first push, run
   `git fetch origin main`, then run the `surgical-reviewer` agent on the local diff against
   `origin/main`, without asking. If the fetch fails, stop and report that the review baseline
