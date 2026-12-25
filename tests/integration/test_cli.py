@@ -58,7 +58,8 @@ def test_review_then_publish(monkeypatch, local, tmp_path):
     assert data["budget_usd"] == 2.5
     # The base commit holds the file the review used.
     fake = FakeGitHub(head=head, files={(DEFAULT_PATH, "b" * 40): local[-1].read_text()})
-    monkeypatch.setattr(cli, "_github", lambda args: fake.github)
+    tokens = []
+    monkeypatch.setattr(cli, "_github", lambda args, token="": tokens.append(token) or fake.github)
     publish = ["publish", "--github-repo", "acme/shop", "--result", out, "--base", "b" * 40]
     assert wisdom(monkeypatch, *publish, "--pr", 8, "--head", head) == 2  # another pull request
     assert fake.writes == []
@@ -66,7 +67,10 @@ def test_review_then_publish(monkeypatch, local, tmp_path):
     assert wisdom(monkeypatch, *publish, "--pr", 7, "--head", head) == 2  # edited since the review
     assert fake.writes == []
     monkeypatch.setenv("WISDOM_CONFIG", "[limits]\nmax_usd = 2.5")
+    monkeypatch.setenv("WISDOM_APP_TOKEN", "app-token")
+    tokens.clear()
     assert wisdom(monkeypatch, *publish, "--pr", 7, "--head", head) == 0
+    assert tokens == ["", "app-token"]  # the app posts, but does not need to read the code
     assert fake.writes[0][2]["event"] == "REQUEST_CHANGES"
 
 
@@ -102,3 +106,28 @@ def test_resolve_says_why_it_does_not_review(monkeypatch, tmp_path):
     assert "review.when is 'manual'" in summary.read_text()
     assert wisdom(monkeypatch, *command, "--preflight") == 0
     assert "proceed=true" in outputs.read_text()
+
+
+@pytest.mark.parametrize(
+    ("app", "missing"),
+    [
+        (("", "", ""), ""),
+        (("Iv1", "my-wisdom", "set"), ""),
+        (("Iv1", "", ""), "app-slug, WISDOM_APP_PRIVATE_KEY"),
+        (("", "my-wisdom", "set"), "app-client-id"),
+        (("", "", "set"), "app-client-id, app-slug"),
+    ],
+)
+def test_a_partly_configured_app_stops_before_any_review(
+    monkeypatch, capsys, tmp_path, app, missing
+):
+    client_id, slug, key = app
+    monkeypatch.setattr(cli, "_github", lambda args: FakeGitHub().github)
+    monkeypatch.setenv("WISDOM_APP_PRIVATE_KEY", key)
+    monkeypatch.chdir(tmp_path)
+    command = ["resolve", "--github-repo", "acme/shop", "--pr", 7]
+    command += ["--app-client-id", client_id, "--app-slug", slug]
+    assert wisdom(monkeypatch, *command) == (2 if missing else 0)
+    assert (tmp_path / "pr.json").exists() is not bool(missing)
+    if missing:
+        assert f"missing: {missing}\n" in capsys.readouterr().err

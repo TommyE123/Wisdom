@@ -118,11 +118,17 @@ write to GitHub. The job that writes to GitHub has no provider key and no PR sou
   OpenRouter.
 - The default models are starting points, not measured winners.
 
-## GitHub App (later, optional)
+## GitHub App (optional)
 
-An App could own a check run with up to three buttons (for example "Re-run Wisdom") shown after the
-check completes, and give reviews their own identity. Only GitHub Apps can create check runs with
-actions, and a click arrives as a `check_run.requested_action` webhook, so **something must be
-hosted to receive it**. GitHub offers no way to add an arbitrary button beside Checks. v1 therefore
-uses what needs no server: the Actions "Re-run" button, a manual "Run workflow" button and a
-`/wisdom review` comment.
+With the owner's own GitHub App, `publish` posts under the app's name and picture. It uses the app's
+token only to post, and reads the configuration with the job's own token, so the app needs just one
+permission. `resolve` has no app key, which is why the app's name is a setting of its own: `"first"`
+mode has to recognise the app's earlier reviews.
+
+### Buttons (later)
+
+An App could also own a check run with up to three buttons (for example "Re-run Wisdom") shown after
+the check completes. Only GitHub Apps can create check runs with actions, and a click arrives as a
+`check_run.requested_action` webhook, so **something must be hosted to receive it**. GitHub offers
+no way to add an arbitrary button beside Checks. v1 therefore uses what needs no server: the Actions
+"Re-run" button, a manual "Run workflow" button and a `/wisdom review` comment.

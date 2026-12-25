@@ -45,3 +45,10 @@ def test_every_job_applies_the_same_settings():
     commands = re.findall(r"bin/wisdom (resolve|check|review|publish) ", REVIEW)
     assert sorted(commands) == ["check", "publish", "resolve", "review"]
     assert REVIEW.count("WISDOM_CONFIG: ${{ secrets.WISDOM_CONFIG }}") == len(commands)
+
+
+def test_only_publishing_receives_the_app_key():
+    before, publish = REVIEW.split("\n  publish:")
+    assert "secrets.WISDOM_APP_PRIVATE_KEY }}" not in before
+    assert publish.count("secrets.WISDOM_APP_PRIVATE_KEY }}") == 1
+    assert "steps.app.outputs.token" not in before

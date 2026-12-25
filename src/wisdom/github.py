@@ -29,6 +29,7 @@ log = logging.getLogger("wisdom")
 PAGE = 100
 BOT = "github-actions[bot]"
 type Attempt = tuple[Verdict, set[str], list[dict[str, Any]]]
+_SLUG = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?$")
 _REPO = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$")
 
 
@@ -53,6 +54,8 @@ class GitHub:
         if not _REPO.match(repo):
             raise GitHubError(f"invalid repository '{repo}'")
         self.repo = repo
+        # Accounts whose reviews and comments count as Wisdom's own. Anyone can copy a marker.
+        self.accounts = {BOT}
         self.client = client or httpx.Client()
         self.client.base_url = httpx.URL(api)
         self.client.timeout = httpx.Timeout(30)
@@ -63,6 +66,12 @@ class GitHub:
                 "X-GitHub-Api-Version": "2022-11-28",
             }
         )
+
+    def trust_app(self, slug: str) -> None:
+        """Also count the owner's app. The default account stays, for reviews from before the app."""
+        if not _SLUG.match(slug):
+            raise ConfigError("app-slug must be the last part of https://github.com/apps/...")
+        self.accounts = {BOT, f"{slug}[bot]"}
 
     def request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
         """Reads are retried. Writes are not, because a lost reply does not mean a lost write."""
@@ -145,7 +154,7 @@ def _skip_automatic(github: GitHub, number: int, action: str, config: Config) ->
         # Not `synchronize`: a push while the first review runs would cancel it and pay again.
         if action not in ("opened", "reopened", "ready_for_review"):
             return "only the first version is reviewed automatically (review.when is 'first')"
-        if _own_reviews(github, number, BOT):
+        if _own_reviews(github, number):
             return "Wisdom has already reviewed this pull request (review.when is 'first')"
     return ""
 
@@ -189,34 +198,35 @@ def resolve(
     )
 
 
-def _own_reviews(github: GitHub, number: int, login: str) -> list[dict[str, Any]]:
-    """Reviews Wisdom posted. Markers count only from our account: anyone can type one."""
+def _own_reviews(github: GitHub, number: int) -> list[dict[str, Any]]:
+    """Reviews Wisdom posted. Markers count only from our accounts: anyone can type one."""
     return [
         r
         for r in github.pages(f"pulls/{number}/reviews")
-        if (r.get("user") or {}).get("login") == login and REVIEW_MARK in (r.get("body") or "")
+        if (r.get("user") or {}).get("login") in github.accounts
+        and REVIEW_MARK in (r.get("body") or "")
     ]
 
 
-def _open_comments(github: GitHub, number: int, login: str) -> dict[str, str]:
+def _open_comments(github: GitHub, number: int) -> dict[str, str]:
     """Fingerprint to URL of our comments that still sit on the current diff."""
     return {
         mark: str(c["html_url"])
         for c in github.pages(f"pulls/{number}/comments")
-        if (c.get("user") or {}).get("login") == login
+        if (c.get("user") or {}).get("login") in github.accounts
         and c.get("line") is not None  # null once GitHub considers the comment outdated
         and (mark := marked_fingerprint(c.get("body") or ""))
     }
 
 
-def publish(github: GitHub, result: ReviewResult, config: Config, login: str = BOT) -> str:
+def publish(github: GitHub, result: ReviewResult, config: Config) -> str:
     """Publish one review and return its URL. Safe to run again for the same result."""
     number, policy = result.pr.number, config.publish
     if not result.files_reviewed:
         log.info("nothing was reviewed; not publishing")
         return ""
     identifier = f"{REVIEW_MARK}{run_id(result)} -->"
-    own = _own_reviews(github, number, login)
+    own = _own_reviews(github, number)
     for previous in own:
         if identifier in previous["body"]:
             log.info("this result is already published")
@@ -242,7 +252,7 @@ def publish(github: GitHub, result: ReviewResult, config: Config, login: str = B
     if stale or not allowed.get(verdict, True):
         event = Verdict.comment
 
-    open_comments = _open_comments(github, number, login)
+    open_comments = _open_comments(github, number)
     seen = set(open_comments)
     comments, inline = [], set()
     for finding in result.findings:

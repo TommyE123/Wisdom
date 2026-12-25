@@ -31,7 +31,11 @@ jobs:
     with:
       pr-number: ${{ github.event.pull_request.number || github.event.issue.number || inputs.pr-number }}
       preflight: ${{ inputs.preflight || false }}
+      # Optional: post as your own GitHub App. Both are empty, and unused, until you set them.
+      app-client-id: ${{ vars.WISDOM_APP_CLIENT_ID }}
+      app-slug: ${{ vars.WISDOM_APP_SLUG }}
     secrets:
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
       # Optional settings from an Actions variable. Passed here so that GitHub keeps them out of logs.
       WISDOM_CONFIG: ${{ vars.WISDOM_CONFIG }}
+      WISDOM_APP_PRIVATE_KEY: ${{ secrets.WISDOM_APP_PRIVATE_KEY }}

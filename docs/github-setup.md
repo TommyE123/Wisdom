@@ -90,11 +90,13 @@ it added.
 
 ### Workflow inputs
 
-| Input         | Default               | Meaning                         |
-|---------------|-----------------------|---------------------------------|
-| `pr-number`   | required              | The pull request to review      |
-| `config-path` | `.github/wisdom.toml` | Where the configuration file is |
-| `preflight`   | `false`               | Only check the setup            |
+| Input           | Default               | Meaning                                    |
+|-----------------|-----------------------|--------------------------------------------|
+| `pr-number`     | required              | The pull request to review                 |
+| `config-path`   | `.github/wisdom.toml` | Where the configuration file is            |
+| `preflight`     | `false`               | Only check the setup                       |
+| `app-client-id` | none                  | Your GitHub App's client ID                |
+| `app-slug`      | none                  | The last part of your GitHub App's address |
 
 ### Using a provider directly
 
@@ -102,6 +104,35 @@ The workflow also accepts `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`, `GEMINI_API_K
 `MOONSHOT_API_KEY`, `OPENAI_API_KEY`, `XAI_API_KEY` and `ZAI_API_KEY`. Add the secret, pass it under
 `secrets:` in your workflow file, and use the same name for `api_key_env` in your configuration. Pass
 only the keys you use. Don't use `secrets: inherit`, which hands over every secret you have.
+
+### Posting under its own name and picture
+
+Reviews normally come from `github-actions`. To give Wisdom its own name and picture, register a
+GitHub App. You don't need another account, and nothing has to be hosted.
+
+1. Under your account's or organisation's **Settings > Developer settings > GitHub Apps**, choose
+   **New GitHub App**.
+2. Give it a name and any homepage address, such as your repository's. Under **Webhook**, untick
+   **Active**.
+3. Under **Repository permissions**, set **Pull requests** to **Read and write**. It needs nothing
+   else. Keep **Only on this account**, and create it.
+4. On the app's page, note the **Client ID**, upload a picture under **Display information**, and
+   generate a **private key**. A `.pem` file downloads.
+5. Choose **Install App** and pick the repositories Wisdom reviews.
+6. In the repository or organisation, under **Settings > Secrets and variables > Actions**, add:
+
+| Kind     | Name                     | Value                                                     |
+|----------|--------------------------|-----------------------------------------------------------|
+| Variable | `WISDOM_APP_CLIENT_ID`   | The client ID                                             |
+| Variable | `WISDOM_APP_SLUG`        | The last part of the app's address, `github.com/apps/...` |
+| Secret   | `WISDOM_APP_PRIVATE_KEY` | Everything in the `.pem` file. Delete the file afterwards |
+
+The example workflow already passes these on. With only some of them set, a run stops before any
+review is paid for. The setup check catches that too, but can't tell whether the key works.
+
+You can switch while pull requests are open: Wisdom still recognises what it posted as
+`github-actions`. Going back isn't as tidy. Without the app's name, it no longer recognises the app's
+reviews, so dismiss any of its requests for changes by hand.
 
 ### Letting Wisdom approve
 

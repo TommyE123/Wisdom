@@ -19,6 +19,11 @@ Its design keeps those three apart.
   throwaway token for a local gateway, never the real key.
 - **The publishing job doesn't trust the result.** The pull request and its commits come from the
   `resolve` job, and the verdict is worked out again.
+- **Only the publishing job gets your GitHub App's private key**, if you use an app. It makes a token
+  that lasts for that job, covers that repository and can only read and write pull requests. The
+  `resolve` job's steps learn whether the key is set, not its value.
+- **Wisdom recognises its own earlier reviews by account**, `github-actions` or the app you name.
+  Anyone can copy the hidden marker, so a marker from another account is ignored.
 - **Every action is pinned to a full commit SHA.** Wisdom's own code comes from the exact commit you
   pinned.
 
@@ -48,6 +53,11 @@ Never call Wisdom from `pull_request_target`. It refuses to run on that event.
   could already do the same by pushing a workflow file that uses the key, so this trusts nobody new.
   Only organisation owners, and people they delegate it to, can edit organisation variables. To rule
   it out, remove the `WISDOM_CONFIG` line from your workflow file.
+- **Your GitHub App's private key works everywhere the app is installed.** Anyone who gets it can
+  read, comment on and approve pull requests in all of those repositories, though not change their
+  code. Install the app only where Wisdom runs, and give it no other permission.
+- **An app's reviews can start other workflows.** GitHub ignores events caused by `github-actions`,
+  but not those caused by an app. Check any workflow of yours that runs on `pull_request_review`.
 - **The cap is for each review, not each day.** By default, every push starts another review. Set a
   credit limit on the key itself, or
   [review less often](github-setup.md#choosing-how-often-it-runs).

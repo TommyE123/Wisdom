@@ -21,6 +21,7 @@ class FakeGitHub:
         self.permission = state.get("permission", "read")
         self.reject = state.get("reject", 0)
         self.files = state.get("files", {})
+        self.app = state.get("app", "")
         self.writes = []
 
     def __call__(self, request):
@@ -54,9 +55,12 @@ class FakeGitHub:
 
     @property
     def github(self):
-        return GitHub(
+        github = GitHub(
             "acme/shop", "token", client=httpx.Client(transport=httpx.MockTransport(self))
         )
+        if self.app:
+            github.trust_app(self.app)
+        return github
 
 
 def mine(state="COMMENTED", mark="0", **kw):
@@ -225,6 +229,45 @@ def test_who_may_start_a_review(event, fork, permission, allowed):
     pr, reason = resolve(fake.github, 7, Trigger(event, "someone"))
     assert (pr is not None) is allowed
     assert bool(reason) is not allowed
+
+
+def test_switching_to_an_app_keeps_earlier_reviews():
+    """Old comments are linked, and the old account's block is lifted."""
+    f = finding(severity="low")
+    comment = {"body": finding_mark(f), "line": 10, "html_url": "https://old"}
+    fake = FakeGitHub(
+        app="my-wisdom",
+        reviews=[
+            mine("CHANGES_REQUESTED"),
+            mine("CHANGES_REQUESTED", login="my-wisdom[bot]", id=6),
+        ],
+        comments=[comment | {"user": {"login": BOT}}],
+    )
+    publish(fake.github, result(f), Config())
+    assert fake.writes[0][2]["comments"] == []
+    assert [w[1] for w in fake.writes[1:]] == [
+        "pulls/7/reviews/5/dismissals",
+        "pulls/7/reviews/6/dismissals",
+    ]
+
+
+def test_only_the_named_app_is_trusted():
+    trigger = Trigger("pull_request", action="reopened")
+    for app, login, repeats in [
+        ("my-wisdom", "my-wisdom[bot]", False),
+        ("my-wisdom", BOT, False),
+        ("my-wisdom", "my-wisdom", True),
+        ("my-wisdom", "other[bot]", True),
+        ("", "my-wisdom[bot]", True),
+    ]:
+        fake = FakeGitHub(app=app, files=when("first"), reviews=[mine(login=login)])
+        assert (resolve(fake.github, 7, trigger)[0] is not None) is repeats
+
+
+@pytest.mark.parametrize("slug", ["My App", "my-wisdom[bot]", "https://github.com/apps/x", "-x"])
+def test_a_malformed_app_slug_is_refused(slug):
+    with pytest.raises(ConfigError, match="app-slug"):
+        FakeGitHub(app=slug).github  # noqa: B018 - building the client is the test
 
 
 def when(mode, path=DEFAULT_PATH):

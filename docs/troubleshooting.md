@@ -14,17 +14,20 @@ ticked. Errors appear at the top of the run's summary page.
 
 ## The run failed
 
-| Message                                          | What to do                                                                       |
-|--------------------------------------------------|----------------------------------------------------------------------------------|
-| `OPENROUTER_API_KEY is not set`                  | Add the secret, and pass it under `secrets:` in your workflow file               |
-| `requesting 'pull-requests: write'`              | Copy the `permissions:` block from the example. The setup check needs it too     |
-| `workflow was not found`                         | Check the commit SHA in `uses:`, and that your repository allows outside actions |
-| `... is not offered by provider 'openrouter'`    | The model was renamed or withdrawn. Choose another in the configuration          |
-| `could not load model prices`                    | The provider was unreachable. Run it again                                       |
-| `... not found`, naming your `config-path`       | The file must exist on the base branch                                           |
-| An error naming `WISDOM_CONFIG`                  | Correct or delete that Actions variable, then start a new run                    |
-| `WISDOM_CONFIG has changed since the review`     | Only part of the run was re-run. Restore the old value, or start a new run       |
-| `the result belongs to a different pull request` | Start a new run instead of re-running part                                       |
+| Message                                          | What to do                                                                                                                                  |
+|--------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------|
+| `OPENROUTER_API_KEY is not set`                  | Add the secret, and pass it under `secrets:` in your workflow file                                                                          |
+| `requesting 'pull-requests: write'`              | Copy the `permissions:` block from the example. The setup check needs it too                                                                |
+| `workflow was not found`                         | Check the commit SHA in `uses:`, and that your repository allows outside actions                                                            |
+| `... is not offered by provider 'openrouter'`    | The model was renamed or withdrawn. Choose another in the configuration                                                                     |
+| `could not load model prices`                    | The provider was unreachable. Run it again                                                                                                  |
+| `... not found`, naming your `config-path`       | The file must exist on the base branch                                                                                                      |
+| An error naming `WISDOM_CONFIG`                  | Correct or delete that Actions variable, then start a new run                                                                               |
+| `WISDOM_CONFIG has changed since the review`     | Only part of the run was re-run. Restore the old value, or start a new run                                                                  |
+| `the GitHub App is only partly set up`           | Set whatever it lists as missing, and check that your workflow file passes it on                                                            |
+| `Act as the GitHub App` failed                   | Check the client ID and key, and that the app is installed on this repository. Then re-run the failed job: the review is not paid for again |
+| `app-slug should be ...` (a warning)             | Set `WISDOM_APP_SLUG` to the name shown                                                                                                     |
+| `the result belongs to a different pull request` | Start a new run instead of re-running part                                                                                                  |
 
 ## The review looks wrong
 

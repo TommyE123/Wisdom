@@ -2,7 +2,8 @@
 #
 #   resolve  decides whether to review, and pins the commits. Read-only token.
 #   review   talks to the models. Holds the provider keys; cannot write to GitHub.
-#   publish  posts one review. Can write to the pull request; holds no provider key.
+#   publish  posts one review. Can write to the pull request; holds no provider key. The only job
+#            given your GitHub App's private key, if you use one.
 #
 # Pull request code is never checked out or run. The reasons are in docs/security.md.
 name: Wisdom review
@@ -22,8 +23,18 @@ on:
         description: Check the setup only. Calls no model, costs nothing and publishes nothing
         type: boolean
         default: false
+      app-client-id:
+        description: Client ID of your own GitHub App, to post as it instead of github-actions
+        type: string
+        default: ""
+      app-slug:
+        description: The app's name in its address, https://github.com/apps/<slug>
+        type: string
+        default: ""
     # All optional: pass only the ones your configuration uses.
     secrets:
+      WISDOM_APP_PRIVATE_KEY:
+        required: false
       WISDOM_CONFIG:
         description: Settings laid over the configuration file. A secret only so that GitHub masks it in logs
         required: false
@@ -104,10 +115,14 @@ jobs:
           CONFIG_PATH: ${{ inputs.config-path }}
           WISDOM_CONFIG: ${{ secrets.WISDOM_CONFIG }}
           PREFLIGHT: ${{ inputs.preflight && 'true' || '' }}
+          APP_CLIENT_ID: ${{ inputs.app-client-id }}
+          APP_SLUG: ${{ inputs.app-slug }}
+          WISDOM_APP_PRIVATE_KEY: ${{ secrets.WISDOM_APP_PRIVATE_KEY && 'set' }} # Not the key.
         run: >-
           wisdom/.venv/bin/wisdom resolve --github-repo "$GITHUB_REPOSITORY" --pr "$PR_NUMBER"
           --event "$GITHUB_EVENT_NAME" --action "$ACTION" --actor "$GITHUB_ACTOR"
-          --config-path "$CONFIG_PATH" ${PREFLIGHT:+--preflight} --out pr.json
+          --config-path "$CONFIG_PATH" ${PREFLIGHT:+--preflight}
+          --app-client-id "$APP_CLIENT_ID" --app-slug "$APP_SLUG" --out pr.json
 
       - name: Save the pull request's details
         if: steps.resolve.outputs.proceed == 'true'
@@ -238,7 +253,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read # Reads the configuration at the base commit.
-      pull-requests: write # Posts the review.
+      pull-requests: write # Posts the review. Unused with an app, but permissions can't be conditional.
     steps:
       - name: Check out Wisdom
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -264,10 +279,30 @@ jobs:
           name: wisdom-result
           path: result
 
+      # Made as late as possible, so that nothing installed above runs while it exists. It covers this
+      # repository only, and is revoked when the job ends. If this fails, fix the app and re-run the
+      # failed job: the review is not paid for again.
+      - name: Act as the GitHub App
+        id: app
+        if: inputs.app-client-id != ''
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ inputs.app-client-id }}
+          private-key: ${{ secrets.WISDOM_APP_PRIVATE_KEY }}
+          permission-pull-requests: write
+
+      - name: Check the app's name
+        if: inputs.app-client-id != '' && steps.app.outputs.app-slug != inputs.app-slug
+        env:
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+        run: echo "::warning title=Wisdom::app-slug should be '$APP_SLUG'"
+
       # The commits come from the resolve job, so the result cannot choose where it is published.
       - name: Publish the review
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          WISDOM_APP_TOKEN: ${{ steps.app.outputs.token }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
           PR_NUMBER: ${{ inputs.pr-number }}
           HEAD_SHA: ${{ needs.resolve.outputs.head }}
           BASE_SHA: ${{ needs.resolve.outputs.base }}
@@ -275,4 +310,5 @@ jobs:
           WISDOM_CONFIG: ${{ secrets.WISDOM_CONFIG }}
         run: >-
           wisdom/.venv/bin/wisdom publish --github-repo "$GITHUB_REPOSITORY"
-          --result result/result.json --pr "$PR_NUMBER" --head "$HEAD_SHA" --base "$BASE_SHA" --config-path "$CONFIG_PATH"
+          --result result/result.json --pr "$PR_NUMBER" --head "$HEAD_SHA" --base "$BASE_SHA"
+          --config-path "$CONFIG_PATH" --app-slug "$APP_SLUG"
