@@ -89,7 +89,7 @@ takes these settings, and all but `name` and `enabled` also work under `[adjudic
 | `enabled`      | `true`         | `false` keeps the entry but skips it                                 |
 | `max_usd`      | not set        | A cap for this model alone. Reviewers otherwise share equally        |
 | `input_price`  | not set        | US dollars per million tokens. Overrides the provider's own price    |
-| `output_price` | not set        | The same, for tokens the model writes                                |
+| `output_price` | not set        | The same, for tokens the model writes. Set both prices or neither    |
 | `extra_body`   | `{}`           | Extra fields for every request, such as a provider's reasoning level |
 
 - **Mix companies.** The point of a panel is that its members miss different things. Two models from

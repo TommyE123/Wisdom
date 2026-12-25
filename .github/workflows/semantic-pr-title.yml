@@ -29,7 +29,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          # The types CLAUDE.md lists, plus revert, which GitHub's Revert button needs.
+          # The types CLAUDE.md lists, plus revert. GitHub's Revert button writes `Revert "..."`,
+          # which has to be changed to `revert: ...`.
           types: |
             feat
             fix
