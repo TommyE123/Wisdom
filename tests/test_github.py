@@ -25,6 +25,7 @@ class FakeGitHub:
         self.base = state.get("base", "release/1")
         self.files = state.get("files", {})
         self.app = state.get("app", "")
+        self.state = state.get("state", "open")
         self.writes = []
         self.asked = []
 
@@ -41,7 +42,7 @@ class FakeGitHub:
             repo = {"full_name": "acme/shop"}
             head_repo = {"full_name": "mallory/shop"} if self.fork else repo
             pull = {
-                "state": "open",
+                "state": self.state,
                 "title": "T",
                 "body": self.body,
                 "head": {"sha": self.head, "repo": head_repo},
@@ -306,6 +307,11 @@ def test_who_may_start_a_review(event, fork, permission, allowed):
     pr, reason = resolve(fake.github, 7, Trigger(event, "someone"))
     assert (pr is not None) is allowed
     assert bool(reason) is not allowed
+
+
+def test_a_closed_pull_request_is_not_reviewed():
+    pr, reason = resolve(FakeGitHub(state="closed").github, 7, Trigger("workflow_dispatch"))
+    assert (pr, reason) == (None, "the pull request is not open")
 
 
 def test_switching_to_an_app_keeps_earlier_reviews():

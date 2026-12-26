@@ -9,3 +9,6 @@ dist/
 .env
 .env.*
 megalinter-reports/
+.coverage
+coverage.xml
+junit.xml

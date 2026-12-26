@@ -1,6 +1,6 @@
 ---
 name: surgical-reviewer
-description: Use when asked, or before the first push of a substantive PR, for a local, read-only review of the diff against the issue and REVIEW.md. Works before a PR exists.
+description: Use when asked, or before the first push of a substantive PR, for a local, read-only review of the diff against the issue and REVIEW.md. Works before a PR exists. Does not replace CodeRabbit.
 tools: Read, Grep, Glob, Bash, WebFetch
 model: sonnet
 hooks:
@@ -14,8 +14,9 @@ hooks:
 # Surgical Review
 
 Review the current diff and the directly affected code and tests against the issue's acceptance
-criteria and `REVIEW.md`. The default model is sonnet. The caller passes `model: opus` for complex
-changes and for edits to `CLAUDE.md` or `.claude/`, as `CLAUDE.md` describes.
+criteria and `REVIEW.md`. This local, evidence-based review does not replace CodeRabbit. The default
+model is sonnet. The caller passes `model: opus` for complex changes and for edits to `CLAUDE.md` or
+`.claude/`, as `CLAUDE.md` describes.
 
 Gather evidence first. Choose the path by what you were asked to review, not by whether a PR exists.
 If reviewing the pushed PR head:
