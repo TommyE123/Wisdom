@@ -543,6 +543,19 @@ def test_reads_are_retried_only_when_that_can_help(monkeypatch):
     assert (error.value.status, replies) == (404, [200])
 
 
+@pytest.mark.parametrize("body", ["<html>Bad gateway</html>", "[]"])
+def test_an_error_page_without_a_message_still_reports_the_status(body):
+    github = GitHub(
+        "acme/shop",
+        "token",
+        client=httpx.Client(
+            transport=httpx.MockTransport(lambda _: httpx.Response(403, text=body))
+        ),
+    )
+    with pytest.raises(GitHubError, match=r"^GET x: HTTP 403$"):
+        github.request("GET", "x")
+
+
 def test_every_page_is_read():
     fake = FakeGitHub(reviews=[{"id": i} for i in range(250)])
     assert [r["id"] for r in fake.github.pages("pulls/7/reviews")] == list(range(250))
