@@ -444,7 +444,7 @@ class Adjudicator:
         try:
             real = []
             for candidate in candidates:
-                if any(self.repo.has(r.path, r.start_line) for r in candidate.reports):
+                if self.repo.has(candidate.path, candidate.start_line):
                     real.append(candidate)
                 else:
                     self.findings[candidate.id] = _undecided(candidate, Status.rejected, NOT_REAL)
