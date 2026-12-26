@@ -329,6 +329,28 @@ def test_a_question_for_people_needs_no_link_to_the_change(judge):
     assert (findings["C1"].status, findings["C1"].reason) == (Status.needs_human, "read it")
 
 
+def test_a_malformed_submission_is_sent_back_with_the_reason(judge):
+    malformed = tool_call("submit", decisions=[{"id": "C1"}])
+    findings, *_, lane = judge(ONE, malformed, submit(confirmed()), SUMMARY)
+    assert told(lane).startswith("Invalid submission: decisions.0.status: Field required")
+    assert findings["C1"].status is Status.confirmed
+
+
+def test_a_diff_too_large_for_the_prompt_is_named_instead(judge, monkeypatch):
+    monkeypatch.setattr("wisdom.adjudicate.DIFF_CHARS", 120)
+    *_, lane = judge(ONE, submit(confirmed()), SUMMARY)
+    for payload in lane.payloads:
+        prompt = payload["messages"][1]["content"]
+        assert f"=== {PATH} [modified]\n(too large to include; use read_diff" in prompt
+        assert "+def average" not in prompt
+
+
+def test_the_adjudicator_sees_the_code_a_reviewer_suggested(judge):
+    raws = [raw("Alpha", "Division by zero", suggestion="    return 0")]
+    *_, lane = judge(raws, submit(confirmed()), SUMMARY)
+    assert "suggested code:\n    return 0" in lane.payloads[0]["messages"][1]["content"]
+
+
 def test_what_is_published_comes_from_the_decision_and_the_source(judge):
     full = confirmed(fix=" guard it ", replacement="    return 0", code=DIVISION.strip())
     findings, *_ = judge(ONE, submit(full), SUMMARY)
