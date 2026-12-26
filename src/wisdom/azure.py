@@ -3,8 +3,6 @@
 Wisdom only comments here. It never votes, so nothing it does can approve a pull request.
 """
 
-from __future__ import annotations
-
 import logging
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
@@ -74,7 +72,7 @@ class Azure:
             return reply
         try:
             message = str(reply.json().get("message", ""))[:200]
-        except (ValueError, AttributeError):
+        except ValueError, AttributeError:
             message = ""
         text = f"{method} {path}: HTTP {reply.status_code} {message}".strip()
         raise AzureError(text, reply.status_code)
