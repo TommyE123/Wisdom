@@ -1,8 +1,8 @@
 # Add Wisdom to an Azure DevOps repository
 
-Wisdom reviews a pull request in Azure Repos when you ask, and posts a summary and comments on the
-changed lines. Nobody else can spend your money: no pull request starts a review, and each one waits
-for your approval before it gets your key.
+Wisdom adds a check to each pull request that you start with a button. It then posts a summary and
+comments on the changed lines. No pull request starts a review by itself, and each review waits for
+your approval before it gets your key.
 
 > **Not yet tried on a real Azure DevOps project.** It is tested against a simulated one.
 
@@ -21,23 +21,29 @@ Wisdom, with a credit limit on it.
    group, turn off inheritance and remove everyone else. A project administrator may still be able
    to undo this.
 4. **Add the pipeline.** Copy [`examples/azure-pipelines.yml`](../examples/azure-pipelines.yml) to
-   your default branch as `wisdom.yml`, with `main` in `WISDOM_COMMIT` replaced by a full commit
-   SHA from this repository. Under **Pipelines**, create a pipeline from that file.
+   your default branch as `wisdom.yml`. Put your project and repository in `name`, and a full commit
+   SHA from this repository in `WISDOM_COMMIT`. If your default branch isn't `main`, change `ref`.
+   Under **Pipelines**, create a pipeline from that file.
 5. **Lock the pipeline's settings.** In the pipeline, open **Manage security**, turn off inheritance
    and allow only yourself to **Edit build pipeline**. By default every contributor can, and a
    variable added there reaches the step that holds your key.
 6. **Let it comment.** Under **Project settings > Repositories > Security**, give the account named
    *your project* **Build Service** the **Contribute to pull requests** permission. If posting is
    still refused, give it to **Project Collection Build Service** too.
+7. **Add the button.** Under **Project settings > Repositories**, open the policies of your default
+   branch and add a **Build validation** policy. Choose the pipeline, set the trigger to **Manual**
+   and the requirement to **Optional**, and call it `Wisdom`.
 
 ## Review a pull request
 
-Open the pipeline, press **Run pipeline**, keep the default branch and enter the pull request's
-number. Then approve the run.
+1. Look at the pull request's files. **If it changes `wisdom.yml`, don't review it.** Azure uses the
+   pull request's own version of that file, which could copy your key.
+2. In the pull request's checks, find **Wisdom** and queue it.
+3. Open the run and approve it.
 
-**Approve only runs you started yourself, from the default branch.** Editing the pipeline file can't
-remove the approval, but someone could edit it on another branch and ask you to approve a run that
-copies your key.
+Other people can press the button too, but nothing is spent until you approve. The run keeps the
+version of `wisdom.yml` it started with, even if the pull request changes afterwards. So if you didn't
+start it, reject it and start your own.
 
 If posting fails, for example because step 6 was missed, fix the cause and re-run only the failed
 **Publish** stage. The review isn't paid for again.
@@ -49,8 +55,9 @@ If posting fails, for example because step 6 was missed, fix the cause and re-ru
   only when it asks for changes.
 - **You always start it by hand**, so `when` under `[review]` does nothing. Neither does `approve` or
   `diagrams` under `[publish]`.
-- **It reviews only pull requests into the branch you run it from.** Whoever opens a pull request
-  picks its target, and that branch's settings decide where your key is sent.
-- **Settings come only from `.github/wisdom.toml`** on the target branch, with the same
+- **It reviews only pull requests into the default branch.** Whoever opens a pull request picks its
+  target, and that branch's settings decide where your key is sent. For the same reason, look twice at
+  any pull request that changes `.github/wisdom.toml`.
+- **Settings come only from `.github/wisdom.toml`** on the default branch, with the same
   [options](configuration.md). `WISDOM_CONFIG` isn't used. A key for another provider needs its own
   line beside `OPENROUTER_API_KEY` in the pipeline file.

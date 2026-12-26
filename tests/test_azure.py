@@ -19,7 +19,6 @@ ENV = {
     "SYSTEM_COLLECTIONURI": "https://dev.azure.com/acme/",
     "SYSTEM_TEAMPROJECTID": "p1",
     "BUILD_REPOSITORY_ID": "r1",
-    "BUILD_SOURCEBRANCH": "refs/heads/main",
     "SYSTEM_ACCESSTOKEN": "job-token",
 }
 PAGE = "https://dev.azure.com/acme/My%20Shop/_git/shop/pullrequest/7?discussionId="
@@ -45,6 +44,9 @@ class FakeAzure:
         path = request.url.path
         if path == "/acme/_apis/connectionData":
             return httpx.Response(self.me, json={"authenticatedUser": {"id": "wisdom"}})
+        if path == "/acme/p1/_apis/git/repositories/r1":
+            home = {"name": "shop", "project": {"name": "My Shop"}}
+            return httpx.Response(200, json=home | {"defaultBranch": "refs/heads/main"})
         path = path.removeprefix("/acme/p1/_apis/git/repositories/r1/")
         if request.method == "POST":
             thread = json.loads(request.content)
@@ -59,7 +61,6 @@ class FakeAzure:
             "status": self.status,
             "title": "T",
             "targetRefName": self.target,
-            "repository": {"name": "shop", "project": {"name": "My Shop"}},
         }
         pushes = [
             {"id": 1, "sourceRefCommit": {"commitId": "9" * 40}},
@@ -248,3 +249,9 @@ def test_the_example_keeps_the_key_and_the_token_apart():
     assert "- group:" not in publish
     assert EXAMPLE.count("- bash:") == EXAMPLE.count("workingDirectory: $(Pipeline.Workspace)")
     assert "\ntrigger: none\n" in EXAMPLE
+
+
+def test_the_example_never_checks_out_the_pull_request():
+    # In a pull request build, `self` is the pull request merged into its target.
+    assert set(re.findall(r"- checkout: (\w+)", EXAMPLE)) == {"target"}
+    assert "ref: refs/heads/main" in EXAMPLE

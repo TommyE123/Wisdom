@@ -51,12 +51,11 @@ class Azure:
             "SYSTEM_COLLECTIONURI",
             "SYSTEM_TEAMPROJECTID",
             "BUILD_REPOSITORY_ID",
-            "BUILD_SOURCEBRANCH",
             "SYSTEM_ACCESSTOKEN",
         )
         if missing := [name for name in names if not env.get(name)]:
             raise AzureError(f"not set: {', '.join(missing)}")
-        organization, project, repo, self.branch, token = (env[name] for name in names)
+        organization, project, repo, token = (env[name] for name in names)
         self.organization = organization.rstrip("/")
         self.number = number
         self.git = f"{project}/_apis/git/repositories/{repo}"
@@ -87,9 +86,10 @@ class Azure:
         if data["status"] != "active":
             raise AzureError("the pull request is not open")
         target = data["targetRefName"]
-        if target != self.branch:
+        home = self.request("GET", self.git, params=API).json()
+        if target != home["defaultBranch"]:
             # Its settings could send the key elsewhere, and whoever opens it picks the target.
-            raise AzureError(f"only pull requests into {self.branch} are reviewed in this run")
+            raise AzureError(f"only pull requests into {home['defaultBranch']} are reviewed")
         # The filter matches the start of a name, so it can also return other branches.
         params = API | {"filter": target.removeprefix("refs/")}
         refs = self.request("GET", f"{self.git}/refs", params=params).json()["value"]
@@ -100,7 +100,7 @@ class Azure:
         pushes = self.request("GET", f"{path}/iterations", params=API).json()["value"]
         newest = max(pushes, key=lambda push: push["id"])
         return PullRequest(
-            repo=f"{data['repository']['project']['name']}/{data['repository']['name']}",
+            repo=f"{home['project']['name']}/{home['name']}",
             number=self.number,
             title=data.get("title") or "",
             body=data.get("description") or "",

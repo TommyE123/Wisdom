@@ -120,11 +120,11 @@ write to GitHub. The job that writes to GitHub has no provider key and no PR sou
 **No server, no database.** Every run's `result.json` is a workflow artifact.
 
 **Azure DevOps only comments, and only when asked.** A vote would have to be withdrawn later, while
-Azure can already block merging on open comments. Its pipeline runs by hand, from the default
-branch, because Azure takes a pull request build's pipeline file from the pull request itself. There
-is no setting in Wisdom for who may ask: an approval on the variable group that holds the key
-enforces it, where no pipeline file can change it. Two stages replace GitHub's three jobs, because
-nothing needs checking before the review can start.
+Azure can already block merging on open comments. It starts from a check that someone queues
+on the pull request. Azure takes that run's pipeline file from the pull request itself, so the key is
+behind an approval that no pipeline file can remove. That approval also decides who may spend, so
+Wisdom has no setting for it. Two stages replace GitHub's three jobs, because nothing needs checking
+before the review can start.
 
 ## Assumptions
 
