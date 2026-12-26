@@ -14,6 +14,7 @@ reviews:
   path_filters:
     - "!**/*.lock"
     - "!engine/package-lock.json"
+    - "!**/coverage.xml"
   auto_review:
     enabled: false
   path_instructions:

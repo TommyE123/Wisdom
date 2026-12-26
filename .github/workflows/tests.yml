@@ -46,4 +46,25 @@ jobs:
 
       # Unit tests, and integration tests with the real engine and simulated models.
       - name: Run the tests
-        run: uv run --locked pytest -rs
+        run: uv run --locked pytest -rs --cov --cov-report=term-missing --cov-report=xml --junitxml=junit.xml -o junit_family=legacy
+
+      # Tokenless, so the job that runs pull request code holds no credential. Informational: a
+      # Codecov problem never fails the tests.
+      - name: Upload coverage to Codecov
+        if: ${{ matrix.python == '3.14' }}
+        continue-on-error: true
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
+        with:
+          files: coverage.xml
+          disable_search: true
+          fail_ci_if_error: false
+
+      - name: Upload test results to Codecov
+        if: ${{ !cancelled() && matrix.python == '3.14' }}
+        continue-on-error: true
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
+        with:
+          report_type: test_results
+          files: junit.xml
+          disable_search: true
+          fail_ci_if_error: false
