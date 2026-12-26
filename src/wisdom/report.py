@@ -4,8 +4,6 @@ Titles, descriptions and paths come from models that read untrusted code, so the
 no mentions, no raw HTML, no images or disguised links, no hidden comments.
 """
 
-from __future__ import annotations
-
 import hashlib
 import html
 import re
@@ -45,7 +43,7 @@ def clean(text: str, limit: int = 4000) -> str:
     text = re.sub(r"(`{2}|~{2})(?=[`~])", r"\1" + ZW, text)
     text = re.sub(r"&(?=#?\w+;)", "&" + ZW, text)  # an entity such as &commat; decodes to @
     text = re.sub(r"<(?=[A-Za-z/!?])", "<" + ZW, text)
-    text = re.sub(r"@(?=\w)", "@" + ZW, text)
+    text = re.sub(r"@(?=[\w<])", "@" + ZW, text)  # Azure DevOps mentions look like @<id>
     text = re.sub(r"#(?=\d)", "#" + ZW, text)
     return re.sub(r"\](?=[(\[:])", "]" + ZW, text)
 

@@ -1,18 +1,16 @@
 # Configuration
 
 Wisdom works without a configuration file. To change something, create `.github/wisdom.toml` with only
-the settings you want to change. A local run reads the same file from the working tree, or the one you
-name with `--config`.
+the settings you want to change.
 
 On GitHub, the file is read from the pull request's **base** commit. A change takes effect once it is
 merged, so a pull request can't change how it is reviewed.
 
 To change models or anything else without a merge, put the settings in an Actions variable,
 [`WISDOM_CONFIG`](github-setup.md#changing-models-without-editing-a-file). It is laid over the file.
-Locally, an environment variable of that name does the same.
 
 A misspelt setting is an error, not ignored. To check a file for free, run the workflow with **Only
-check the setup**, or run `wisdom check` locally.
+check the setup**.
 
 ## Every setting and its default
 
@@ -35,7 +33,7 @@ filter = true                  # OpenCodeReview's own filtering of weak findings
 language = "English"           # language the findings are written in
 
 [review]
-when = "every_push"            # or "first" or "manual"; see below
+when = "manual"                # or "first" or "every_push"; see below
 exclude = []                   # paths to leave out, such as ["vendor/**", "**/*.min.js"]
 include_pr_description = true  # show the models the title and description, marked as untrusted
 
@@ -79,8 +77,8 @@ name = "Grok"
 model = "x-ai/grok-4.7"
 ```
 
-**`when`** decides which reviews start by themselves on GitHub: one for every push, only the first for
-each pull request, or none. Asking for one works in every case.
+**`when`** decides which reviews start by themselves on GitHub: none, only the first for each pull
+request, or one for every push. Whatever it says, only the repository's owner can start a review.
 [Choosing how often it runs](github-setup.md#choosing-how-often-it-runs) has the details.
 
 **Approvals** are off because a bot's approval can satisfy a branch protection rule that was meant for
@@ -110,11 +108,7 @@ takes these settings, and all but `name` and `enabled` also work under `[adjudic
 - **Models need tool calling.** Reviewers and the adjudicator work by calling tools.
 
 The default models are starting points. They have not been measured against each other yet.
-The [benchmark](benchmark.md) can compare models on planted bugs, but there are no real scores yet.
-
-Once Wisdom has run for a while, `wisdom collect` downloads past results and `wisdom stats` compares
-the reviewers: what each found, what was rejected and what a confirmed bug cost. Drop those that
-don't earn their place.
+Each review shows what every reviewer raised, how much of it was confirmed and what it cost.
 
 ## Adding a provider
 
@@ -170,7 +164,7 @@ To spend less, in rough order of effect:
 2. **Exclude files that don't need review**, such as generated or vendored code.
 3. **Keep `effort = "low"`.** Each step up adds a round over the same files.
 4. **Turn off `sweep`.** You lose the search for bugs that everyone missed.
-5. **Review only when asked.** Delete the `pull_request` trigger from your workflow file.
+5. **Review only when asked.** This is the default, `when = "manual"`.
 
 For example, two reviewers and no sweep:
 

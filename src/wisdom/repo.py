@@ -4,8 +4,6 @@ Nothing here touches the working tree: file contents come from git objects, so p
 never written to disk, symlinks are never followed and no repository hook or filter runs.
 """
 
-from __future__ import annotations
-
 import os
 import re
 import subprocess

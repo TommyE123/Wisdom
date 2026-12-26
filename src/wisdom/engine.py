@@ -4,8 +4,6 @@ Everything Wisdom knows about OCR's command line and output format lives here. T
 the pinned binary, so an engine upgrade that breaks this contract fails them.
 """
 
-from __future__ import annotations
-
 import contextlib
 import json
 import math

@@ -17,14 +17,9 @@ concurrency:
 
 jobs:
   tests:
-    name: Python ${{ matrix.python }}
+    name: Unit Tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        # The oldest version the package supports, and the one the Dev Container uses.
-        python: ["3.12", "3.14"]
 
     steps:
       - name: Check out the code
@@ -36,7 +31,6 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.14.0"
-          python-version: ${{ matrix.python }}
 
       - name: Install the pinned OpenCodeReview engine
         run: npm ci --ignore-scripts --prefix engine
@@ -51,7 +45,6 @@ jobs:
       # Tokenless, so the job that runs pull request code holds no credential. Informational: a
       # Codecov problem never fails the tests.
       - name: Upload coverage to Codecov
-        if: ${{ matrix.python == '3.14' }}
         continue-on-error: true
         uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
@@ -60,7 +53,7 @@ jobs:
           fail_ci_if_error: false
 
       - name: Upload test results to Codecov
-        if: ${{ !cancelled() && matrix.python == '3.14' }}
+        if: ${{ !cancelled() }}
         continue-on-error: true
         uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:

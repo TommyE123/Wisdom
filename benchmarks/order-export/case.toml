@@ -1,9 +1,0 @@
-title = "Speed up exports for large shops"
-body = """
-OFFSET makes the database walk over every row it skips, so the last pages of a large export took seconds \
-each. Each page now starts where the one before it ended, which the existing index serves directly."""
-
-[[bugs]]
-description = "Orders that share a timestamp with the last row of a page are left out of the export"
-severity = "medium"
-places = [{ path = "orders/export.py", start = 12, end = 22 }]

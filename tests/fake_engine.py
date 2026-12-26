@@ -7,9 +7,12 @@ real binary, show that the real one behaves this way.
 import json
 import platform
 import sys
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 from wisdom.engine import PACKAGE, Engine
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 VERSION = "1.2.3"
 

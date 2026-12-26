@@ -1,7 +1,0 @@
-"""The usage page in account settings."""
-
-from storage.quota import Quota
-
-
-def usage(quota: Quota, account: str) -> dict[str, int]:
-    return {"limit": quota.limits[account], "left": quota.remaining(account)}

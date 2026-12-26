@@ -4,13 +4,12 @@
 
 [![Tests][tests-badge]][tests]
 [![Coverage][coverage-badge]][coverage]
-[![Mutation score][mutation-badge]](docs/mutation-testing.md)
 [![MegaLinter][lint-badge]][lint]
-[![Python 3.12 or later][python-badge]](pyproject.toml)
+[![Python 3.15][python-badge]](pyproject.toml)
 [![Licence: MIT][licence-badge]](LICENSE)
 
 Wisdom asks two or more AI models to review the same pull request, checks what they say against your
-code, and posts one GitHub review.
+code, and posts one review. It works in GitHub and Azure DevOps.
 
 A single model misses bugs and makes some up. Several models miss different ones, but nobody wants to
 read several reviews. Wisdom does the reading:
@@ -38,6 +37,8 @@ sequence of steps explains them best.*
 
 ## Quick start
 
+This is for GitHub. For Azure DevOps, follow [its own setup page](docs/azure-devops-setup.md).
+
 You need admin access to a repository and an [OpenRouter](https://openrouter.ai) account with some
 credit. One OpenRouter key covers every default model.
 
@@ -49,29 +50,14 @@ credit. One OpenRouter key covers every default model.
 4. **Check it for free.** Open **Actions > Wisdom > Run workflow**, enter a pull request number and
    tick **Only check the setup**. No model is called.
 
-Every push to a pull request should then start a review, and so should commenting `/wisdom review`.
+To start a review, comment `/wisdom review` on a pull request. Only the repository's owner can, because
+each review spends the owner's money. Nothing starts by itself.
 
-- **Prefer fewer reviews?** Set it to review
-  [once for each pull request, or only when asked](docs/github-setup.md#choosing-how-often-it-runs).
+- **Want automatic reviews?** Turn them on for
+  [your own pushes and pull requests](docs/github-setup.md#choosing-how-often-it-runs).
 - **Other models?** Change them in
   [a GitHub setting](docs/github-setup.md#changing-models-without-editing-a-file), with no code to edit.
 - **Its own name and owl?** Post as [your own GitHub App](docs/github-setup.md#posting-under-its-own-name-and-picture).
-
-### On your own computer
-
-This needs [uv](https://docs.astral.sh/uv/), Node.js and git. It is tested on Linux only:
-
-```bash
-git clone https://github.com/TommyE123/wisdom && cd wisdom
-uv sync --no-dev && npm ci --ignore-scripts --prefix engine
-
-# Free: shows the models, the spending cap and the files that would be reviewed.
-uv run --no-dev wisdom check --repo /path/to/project --base main
-
-# Paid: reviews the current branch against main and prints the review.
-export OPENROUTER_API_KEY=...
-uv run --no-dev wisdom review --repo /path/to/project --base main
-```
 
 ## How it works
 
@@ -87,7 +73,7 @@ flowchart TB
     verify --> sweep[Search for what everyone missed]
     sweep -->|same checks| verify
     sweep --> verdict{Verdict, by plain code}
-    verdict --> review([One GitHub review])
+    verdict --> review([One review])
 ```
 
 1. Each reviewer runs [OpenCodeReview][ocr] on its own.
@@ -108,7 +94,7 @@ You pay the model providers directly. Wisdom adds nothing.
   prices being right.
 - 40% is kept back for checking findings, so the reviewers can't use it all.
 - The published review shows what each model cost.
-- The cap is for each review, and every push starts another. Set a credit limit on the key as well.
+- The cap is for each review, not each month. Set a credit limit on the key as well.
 
 [Configuration](docs/configuration.md#controlling-cost) covers ways to spend less.
 
@@ -118,7 +104,7 @@ You pay the model providers directly. Wisdom adds nothing.
   request, so it can't change how it is reviewed.
 - The step that talks to models can't write to GitHub. The job that publishes has no provider key.
 - The review engine never sees your key. It gets a throwaway token for a local gateway.
-- Pull requests from forks are reviewed only when someone with write access asks.
+- Only the repository's owner can start a review. Forks are never reviewed automatically.
 - **Your code is sent to the model providers.** If it must not leave your organisation, don't use
   Wisdom on it.
 
@@ -132,9 +118,7 @@ You pay the model providers directly. Wisdom adds nothing.
 | [Add it to a repository](docs/github-setup.md) | [Contributing](CONTRIBUTING.md)                      |
 | [Configuration](docs/configuration.md)         | [Architecture](docs/architecture.md)                 |
 | [Security](docs/security.md)                   | [Upgrading OpenCodeReview](docs/upgrading-engine.md) |
-| [Troubleshooting](docs/troubleshooting.md)     | [Mutation testing](docs/mutation-testing.md)         |
-|                                                | [Benchmark](docs/benchmark.md)                       |
-|                                                | [Releasing](docs/releasing.md)                       |
+| [Troubleshooting](docs/troubleshooting.md)     | [Releasing](docs/releasing.md)                       |
 
 ## Thanks
 
@@ -147,10 +131,9 @@ finds the lines a comment belongs to.
 [tests-badge]: https://github.com/TommyE123/wisdom/actions/workflows/tests.yml/badge.svg?branch=main
 [coverage]: https://codecov.io/gh/TommyE123/wisdom
 [coverage-badge]: https://img.shields.io/codecov/c/github/TommyE123/wisdom?branch=main&label=Coverage
-[mutation-badge]: https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FTommyE123%2Fwisdom%2Fmain%2F.github%2Fbadges%2Fmutation.json
 [lint]: https://github.com/TommyE123/wisdom/actions/workflows/mega-linter.yml
 [lint-badge]: https://github.com/TommyE123/wisdom/actions/workflows/mega-linter.yml/badge.svg
-[python-badge]: https://img.shields.io/badge/Python-3.12%2B-3776ab?logo=python&logoColor=white
+[python-badge]: https://img.shields.io/badge/Python-3.15-3776ab?logo=python&logoColor=white
 [licence-badge]: https://img.shields.io/badge/Licence-MIT-yellow.svg
 [issue-6]: https://github.com/TommyE123/wisdom/issues/6
 [choose]: docs/configuration.md#choosing-models

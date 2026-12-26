@@ -5,7 +5,7 @@ description = "Many minds. One considered verdict. Multi-model AI code review bu
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-requires-python = ">=3.12"
+requires-python = "==3.15.*"
 dependencies = ["httpx>=0.28,<1", "pydantic>=2.11,<3"]
 
 [project.urls]
@@ -20,9 +20,6 @@ dev = [
     "pytest>=8.3",
     "pytest-cov>=7.1",
     "ruff>=0.11",
-]
-mutation = [
-    "mutmut>=3.10",
 ]
 
 [build-system]
@@ -43,15 +40,3 @@ markers = ["integration: runs the real OpenCodeReview binary against a fake mode
 [tool.coverage.run]
 source = ["wisdom"]
 branch = true
-
-[tool.mutmut]
-source_paths = ["src/wisdom"]
-also_copy = ["benchmarks"] # tests/test_bench.py reads the cases
-# These read files that don't exist inside mutants/ (.claude/, .github/, docs/, the installed engine), and
-# the integration tests take seconds each.
-pytest_add_cli_args_test_selection = [
-    "--ignore=tests/integration",
-    "--ignore=tests/test_claude_hooks.py",
-    "--ignore=tests/test_docs.py",
-    "--ignore=tests/test_workflow.py",
-]

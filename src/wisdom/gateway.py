@@ -4,8 +4,6 @@ OpenCodeReview talks to a localhost server with a throwaway token. The real key 
 The adjudicator uses the same `Lane.call`, so every model call Wisdom makes is metered in one place.
 """
 
-from __future__ import annotations
-
 import hashlib
 import hmac
 import json
@@ -284,7 +282,7 @@ class Lane:
             tokens = int(usage["prompt_tokens"]), int(usage["completion_tokens"])
             reported = usage.get("cost")
             cost = _bill(usage, reported) if _is_cost(reported) else self._price.cost(*tokens)
-        except (ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError):
+        except ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError:
             return None
         if min(tokens) < 0:  # it would give money back
             return None
@@ -307,7 +305,7 @@ def _only_an_error(body: bytes) -> bool:
     """OpenRouter answers 200 when a model fails after it started."""
     try:
         data = json.loads(body)
-    except (ValueError, RecursionError):
+    except ValueError, RecursionError:
         return False
     return (
         isinstance(data, dict)
@@ -319,7 +317,7 @@ def _only_an_error(body: bytes) -> bool:
 def _choice(body: bytes) -> dict[str, Any]:
     try:
         choice = json.loads(body)["choices"][0]
-    except (ValueError, KeyError, IndexError, TypeError, RecursionError):
+    except ValueError, KeyError, IndexError, TypeError, RecursionError:
         return {}
     return choice if isinstance(choice, dict) else {}
 
@@ -329,7 +327,7 @@ def _calls_key(message: Any) -> str:
     try:
         calls = [(c["id"], c["function"]["name"], c["function"]["arguments"])
                  for c in message["tool_calls"]]  # fmt: skip
-    except (KeyError, TypeError):
+    except KeyError, TypeError:
         return ""
     return json.dumps(calls) if calls else ""
 

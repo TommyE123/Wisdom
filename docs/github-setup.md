@@ -26,29 +26,40 @@ which files would be reviewed. No model is called and nothing is published.
 
 ## When it runs
 
-| Event                                    | What happens                                         |
-|------------------------------------------|------------------------------------------------------|
-| Pull request opened, updated or reopened | Reviewed, unless it is a draft or `when` says not to |
-| Draft marked ready for review            | Reviewed, unless `when` says not to                  |
-| Pull request from a fork or Dependabot   | Not reviewed until someone with write access asks    |
-| Comment starting `/wisdom review`        | Reviewed, if the commenter has write access          |
-| **Run workflow** button                  | Reviewed, or only checked if you tick the box        |
+| Event                                    | What happens                                       |
+|------------------------------------------|----------------------------------------------------|
+| Pull request opened, updated or reopened | Not reviewed, unless you turn that on with `when`  |
+| Draft marked ready for review            | The same                                           |
+| Pull request from a fork or Dependabot   | Not reviewed until the owner asks                  |
+| Comment starting `/wisdom review`        | Reviewed, if the commenter is the owner            |
+| **Run workflow** button                  | Reviewed for the owner. Anyone else can only check |
 
 The run's summary shows the review and what it cost. An incomplete review, for example when a
 provider was down, is still published. It says what is missing and never approves.
+
+### Who can start a review
+
+Only the repository's owner, because each review spends the owner's money. That covers comments, the
+button and automatic reviews. Someone else re-running a workflow run doesn't start a review either.
+An organisation has no single owner, so there it means anyone with admin access to the repository.
+
+The free setup check is open to anyone who can press the button.
 
 ### Choosing how often it runs
 
 Set `when` under `[review]` in the [configuration](#configuration):
 
-| `when`                   | What starts a review automatically                                           |
-|--------------------------|------------------------------------------------------------------------------|
-| `"every_push"` (default) | Opening the pull request, and every push. Each one is a new, paid review     |
-| `"first"`                | Opening the pull request, until Wisdom has reviewed it once. Pushes never do |
-| `"manual"`               | Nothing                                                                      |
+| `when`               | What starts a review automatically                                           |
+|----------------------|------------------------------------------------------------------------------|
+| `"every_push"`       | Opening the pull request, and every push. Each one is a new, paid review     |
+| `"first"`            | Opening the pull request, until Wisdom has reviewed it once. Pushes never do |
+| `"manual"` (default) | Nothing                                                                      |
 
-A `/wisdom review` comment and the **Run workflow** button work in every mode. With `"every_push"`,
-a push cancels a review that is still running.
+Automatic reviews start only for what the owner does. When anyone else opens a pull request or pushes
+to one, the owner has to ask.
+
+The owner's `/wisdom review` comment and the **Run workflow** button work in every mode. With
+`"every_push"`, the owner's next push cancels a review that is still running.
 
 With `"first"`, opening includes reopening and marking a draft ready. A review counts, even one you
 asked for, once it is published. Reopening or marking ready before then cancels the running review
@@ -133,9 +144,6 @@ review is paid for. The setup check catches that too, but can't tell whether the
 You can switch while pull requests are open: Wisdom still recognises what it posted as
 `github-actions`. Going back isn't as tidy. Without the app's name, it no longer recognises the app's
 reviews, so dismiss any of its requests for changes by hand.
-
-If you gather statistics with `wisdom collect`, add `--app-slug` with the app's name, or people's
-reactions to its comments are missed.
 
 ### Letting Wisdom approve
 

@@ -1,9 +1,0 @@
-title = "Share profile requests that are already running"
-body = """
-A page asks for the same profile several times while it loads. Caching the request itself means only one \
-call goes to the profile service."""
-
-[[bugs]]
-description = "A rejected request stays cached, so one failure keeps failing for that user"
-severity = "high"
-places = [{ path = "src/profiles.ts", start = 9, end = 17 }]

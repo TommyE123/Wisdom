@@ -4,8 +4,6 @@ There is no voting. The adjudicator is never told who, or how many, raised a can
 enough either: `confirmed` requires quoted code that Wisdom finds at the head commit and can tie to the diff.
 """
 
-from __future__ import annotations
-
 import json
 import logging
 import time
@@ -323,7 +321,7 @@ class Session:
                     message = json.loads(reply.body)["choices"][0]["message"]
                     if isinstance(message, dict):
                         return message
-                except (ValueError, KeyError, IndexError, TypeError):
+                except ValueError, KeyError, IndexError, TypeError:
                     pass  # some gateways report upstream errors with status 200
             elif reply.status == HTTPStatus.PAYMENT_REQUIRED:
                 raise AdjudicationError("the spending limit, or the provider's credit, ran out")
@@ -382,7 +380,7 @@ def _mend(call: dict[str, Any]) -> bool:
     except ValueError:
         call["function"]["arguments"] = "{}"
         return True
-    except (KeyError, TypeError, AttributeError):
+    except KeyError, TypeError, AttributeError:
         pass
     return False
 
@@ -392,7 +390,7 @@ def _arguments(call: dict[str, Any]) -> tuple[str, dict[str, Any]]:
         function = call["function"]
         arguments = json.loads(function.get("arguments") or "{}")
         return str(function["name"]), arguments if isinstance(arguments, dict) else {}
-    except (KeyError, TypeError, ValueError, AttributeError):
+    except KeyError, TypeError, ValueError, AttributeError:
         return "", {}
 
 

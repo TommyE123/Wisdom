@@ -32,16 +32,31 @@ Its design keeps those three apart.
   afterwards. On any other base, Wisdom never approves and never lifts an earlier request for changes.
   It can't undo an approval if the base changes later, so check the base before you merge.
 
+## Azure DevOps
+
+The same rules hold, with these differences:
+
+- **The key waits for your approval.** It is in a variable group whose approval check is outside the
+  pipeline file. Azure runs the pull request's own version of that file, which could copy the key, so
+  don't approve a run on a pull request that changes it.
+- **Only pull requests into the default branch are reviewed**, so nobody can point Wisdom at a branch
+  whose settings send the key elsewhere. `WISDOM_CONFIG` isn't used.
+- **Whoever can change the default branch or the pipeline's settings can reach the key** in a run you
+  approve. The setup guide limits the second to you.
+- **Wisdom never votes**, so it can't approve a pull request.
+- **Both stages run as the project's build account**, which may comment. The step with the provider
+  key isn't given that account's token, and the publishing stage isn't given the key.
+
 ## Threats
 
-| Threat                                     | What Wisdom does                                                                                    |
-|--------------------------------------------|-----------------------------------------------------------------------------------------------------|
-| A fork's pull request spends your money    | Never automatic: someone with write access must ask                                                 |
-| An outsider comments `/wisdom review`      | Access is checked before any key is used, and the comment cannot cancel a running review            |
-| Code tells the models to approve           | Plain code decides the verdict. Quotes are checked against the source. Approvals are off by default |
-| A model's text contains mentions or HTML   | Neutralised before publishing                                                                       |
-| A huge pull request runs up a bill         | A spending cap for each review, checked before every call                                           |
-| A title or comment contains shell commands | Never placed in a script                                                                            |
+| Threat                                     | What Wisdom does                                                                                     |
+|--------------------------------------------|------------------------------------------------------------------------------------------------------|
+| A fork's pull request spends your money    | Never automatic: the owner must ask                                                                  |
+| Someone else asks for or re-runs a review  | Only the owner can start one. That is checked before any key is used, and can't cancel a running one |
+| Code tells the models to approve           | Plain code decides the verdict. Quotes are checked against the source. Approvals are off by default  |
+| A model's text contains mentions or HTML   | Neutralised before publishing                                                                        |
+| A huge pull request runs up a bill         | A spending cap for each review, checked before every call                                            |
+| A title or comment contains shell commands | Never placed in a script                                                                             |
 
 Never call Wisdom from `pull_request_target`. It refuses to run on that event.
 
@@ -54,9 +69,9 @@ Never call Wisdom from `pull_request_target`. It refuses to run on that event.
   `dist/` and types it doesn't know, such as `setup.cfg`. The review lists what it skipped, so read
   that list before you trust an approval, and keep a human reviewer if it matters.
 - **Anyone who can push a branch can reach your secrets.** They can edit a workflow file on that
-  branch. This is true of every repository secret on GitHub, with or without Wisdom. A bot that may
-  push but not edit workflows could still open a pull request against its own branch, whose settings
-  send your code and key to another provider. Don't let such a bot open pull requests.
+  branch. This is true of every repository secret on GitHub, with or without Wisdom, so the owner-only
+  rule can't stop them. A pull request against a branch with its own settings could send your code and
+  key to another provider. Check its base branch before you ask for a review.
 - **`WISDOM_CONFIG` skips code review.** Anyone with write access to an organisation's repository,
   or any collaborator on a personal one, can edit repository variables. They could raise the
   spending cap, turn on approvals (with an app, nothing else stands in the way) or send code and the
@@ -69,9 +84,8 @@ Never call Wisdom from `pull_request_target`. It refuses to run on that event.
   code. Install the app only where Wisdom runs, and give it no other permission.
 - **An app's reviews can start other workflows.** GitHub ignores events caused by `github-actions`,
   but not those caused by an app. Check any workflow of yours that runs on `pull_request_review`.
-- **The cap is for each review, not each day.** By default, every push starts another review. Set a
-  credit limit on the key itself, or
-  [review less often](github-setup.md#choosing-how-often-it-runs).
+- **The cap is for each review, not each day.** Set a credit limit on the key itself, above all if you
+  turn on [automatic reviews](github-setup.md#choosing-how-often-it-runs).
 - **A commit pushed to a fork just after you ask is the one reviewed.** It still isn't run, and the
   review names the commit it covers.
 - **Results are kept as workflow artifacts.** They quote code and include findings that were not

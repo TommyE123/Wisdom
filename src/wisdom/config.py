@@ -1,7 +1,5 @@
 """Configuration, from the base commit and the owner's overlay. Never from the pull request."""
 
-from __future__ import annotations
-
 import hashlib
 import tomllib
 from typing import TYPE_CHECKING, Any, Literal, Self
@@ -105,8 +103,8 @@ class Limits(Section):
 class Review(Section):
     """What is reviewed, and when."""
 
-    # Pull request events only: a comment or the "Run workflow" button always works.
-    when: Literal["every_push", "first", "manual"] = "every_push"
+    # Pull request events only: the owner's comment or "Run workflow" button always works.
+    when: Literal["every_push", "first", "manual"] = "manual"
     exclude: list[str] = Field(default_factory=list)
     include_pr_description: bool = True
 

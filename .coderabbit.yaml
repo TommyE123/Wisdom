@@ -15,8 +15,6 @@ reviews:
     - "!**/*.lock"
     - "!engine/package-lock.json"
     - "!**/coverage.xml"
-    # Planted bugs for the benchmark.
-    - "!benchmarks/**"
   auto_review:
     enabled: false
   path_instructions:
