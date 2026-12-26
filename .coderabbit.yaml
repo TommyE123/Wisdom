@@ -2,7 +2,7 @@
 language: en-GB
 
 reviews:
-  review_status: false
+  review_status: true
   collapse_walkthrough: false
   finishing_touches:
     docstrings:
@@ -17,8 +17,9 @@ reviews:
     - "!**/coverage.xml"
     # Planted bugs for the benchmark.
     - "!benchmarks/**"
+  # The free allowance would run out, so the owner starts each review by hand.
   auto_review:
-    enabled: true
+    enabled: false
   path_instructions:
     - path: "src/wisdom/**/*.py"
       instructions: >
