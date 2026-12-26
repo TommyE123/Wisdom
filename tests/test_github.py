@@ -19,7 +19,7 @@ class FakeGitHub:
         self.fork = state.get("fork", False)
         self.reviews = state.get("reviews", [])
         self.comments = state.get("comments", [])
-        self.permission = state.get("permission", "read")
+        self.permission = state.get("permission", "admin")
         self.reject = state.get("reject", 0)
         self.body = state.get("body")
         self.base = state.get("base", "release/1")
@@ -139,7 +139,7 @@ def test_moved_branch_never_approves_or_blocks():
 @pytest.mark.parametrize(("base", "trusted"), [("release/1", True), ("mallory/old", False)])
 def test_a_review_compares_with_the_tip_of_the_base_branch(base, trusted):
     fake = FakeGitHub(base=base)
-    pr, _ = resolve(fake.github, 7, Trigger("workflow_dispatch"))
+    pr, _ = resolve(fake.github, 7, Trigger("workflow_dispatch", "owner"))
     assert pr
     assert (pr.base_sha, pr.on_default_branch) == ("b" * 40, trusted)
     assert f"git/ref/heads/{base}" in fake.asked
@@ -290,16 +290,19 @@ def test_nothing_reviewed_publishes_nothing():
 @pytest.mark.parametrize(
     ("event", "fork", "permission", "allowed"),
     [
-        ("pull_request", False, "read", True),
+        ("pull_request", False, "admin", True),
+        ("pull_request", False, "write", False),
         ("pull_request", True, "admin", False),
-        ("workflow_dispatch", True, "read", True),
-        ("issue_comment", True, "write", True),
+        ("workflow_dispatch", True, "admin", True),
+        ("workflow_dispatch", False, "write", False),
+        ("issue_comment", True, "admin", True),
+        ("issue_comment", False, "write", False),
         ("issue_comment", False, "read", False),
         ("pull_request_target", False, "admin", False),
     ],
 )
 def test_who_may_start_a_review(event, fork, permission, allowed):
-    fake = FakeGitHub(fork=fork, permission=permission)
+    fake = FakeGitHub(fork=fork, permission=permission, files=when("every_push"))
     pr, reason = resolve(fake.github, 7, Trigger(event, "someone"))
     assert (pr is not None) is allowed
     assert bool(reason) is not allowed
@@ -326,7 +329,7 @@ def test_switching_to_an_app_keeps_earlier_reviews():
 
 
 def test_only_the_named_app_is_trusted():
-    trigger = Trigger("pull_request", action="reopened")
+    trigger = Trigger("pull_request", "owner", action="reopened")
     for app, login, repeats in [
         ("my-wisdom", "my-wisdom[bot]", False),
         ("my-wisdom", BOT, False),
@@ -368,7 +371,7 @@ def when(mode, path=DEFAULT_PATH):
 )
 def test_when_automatic_reviews_run(mode, action, reviews, allowed):
     fake = FakeGitHub(files=when(mode), reviews=reviews)
-    pr, reason = resolve(fake.github, 7, Trigger("pull_request", action=action))
+    pr, reason = resolve(fake.github, 7, Trigger("pull_request", "owner", action=action))
     assert (pr is not None) is allowed
     assert (f"'{mode}'" in reason) is not allowed
 
@@ -376,8 +379,8 @@ def test_when_automatic_reviews_run(mode, action, reviews, allowed):
 @pytest.mark.parametrize("mode", ["first", "manual"])
 @pytest.mark.parametrize("event", ["workflow_dispatch", "issue_comment"])
 def test_requests_by_hand_work_in_every_mode(mode, event):
-    fake = FakeGitHub(files=when(mode), reviews=[mine()], permission="write")
-    assert resolve(fake.github, 7, Trigger(event, "someone", "created"))[0]
+    fake = FakeGitHub(files=when(mode), reviews=[mine()])
+    assert resolve(fake.github, 7, Trigger(event, "owner", "created"))[0]
 
 
 def test_preflight_ignores_when_but_not_the_fork_rule():
@@ -387,9 +390,21 @@ def test_preflight_ignores_when_but_not_the_fork_rule():
     assert not resolve(fork.github, 7, trigger)[0]
 
 
+def test_nothing_starts_by_itself_unless_turned_on():
+    trigger = Trigger("pull_request", "owner", action="opened")
+    pr, reason = resolve(FakeGitHub().github, 7, trigger)
+    assert pr is None
+    assert "'manual'" in reason
+
+
+def test_the_free_setup_check_needs_no_owner():
+    trigger = Trigger("workflow_dispatch", "someone", preflight=True)
+    assert resolve(FakeGitHub(permission="write").github, 7, trigger)[0]
+
+
 def test_when_is_read_from_the_chosen_path():
-    fake = FakeGitHub(files=when("manual", "ci/wisdom.toml"))
-    trigger = Trigger("pull_request", action="opened")
+    fake = FakeGitHub(files=when("every_push") | when("manual", "ci/wisdom.toml"))
+    trigger = Trigger("pull_request", "owner", action="opened")
     assert resolve(fake.github, 7, trigger)[0]
     assert not resolve(fake.github, 7, trigger, "ci/wisdom.toml")[0]
     with pytest.raises(ConfigError, match="not found"):
@@ -399,16 +414,16 @@ def test_when_is_read_from_the_chosen_path():
 @pytest.mark.parametrize("text", ['[review]\nwhen = "never"', "[review"])
 @pytest.mark.parametrize("event", ["pull_request", "issue_comment", "workflow_dispatch"])
 def test_an_invalid_configuration_starts_no_review(text, event):
-    trigger = Trigger(event, "someone", "opened")
-    fake = FakeGitHub(files={(DEFAULT_PATH, "b" * 40): text}, permission="write")
+    trigger = Trigger(event, "owner", "opened")
+    fake = FakeGitHub(files={(DEFAULT_PATH, "b" * 40): text})
     with pytest.raises(ConfigError):
         resolve(fake.github, 7, trigger)
     with pytest.raises(ConfigError, match="WISDOM_CONFIG"):
-        resolve(FakeGitHub(permission="write").github, 7, trigger, overlay=text)
+        resolve(FakeGitHub().github, 7, trigger, overlay=text)
 
 
 def test_the_overlay_decides_when_with_or_without_a_file():
-    trigger = Trigger("pull_request", action="opened")
+    trigger = Trigger("pull_request", "owner", action="opened")
     manual = '[review]\nwhen = "manual"'
     assert not resolve(FakeGitHub().github, 7, trigger, overlay=manual)[0]
     assert not resolve(FakeGitHub(files=when("every_push")).github, 7, trigger, overlay=manual)[0]
@@ -417,11 +432,11 @@ def test_the_overlay_decides_when_with_or_without_a_file():
 def test_repository_and_user_names_are_checked():
     with pytest.raises(GitHubError):
         GitHub("../evil", "t")
-    assert not FakeGitHub(permission="admin").github.can_write("a/../b")
+    assert not FakeGitHub(permission="admin").github.is_admin("a/../b")
 
 
 def test_resolve_pins_the_commits_and_keeps_the_text():
-    trigger = Trigger("pull_request", "someone")
+    trigger = Trigger("workflow_dispatch", "owner")
     pr, _ = resolve(FakeGitHub().github, 7, trigger)
     assert pr
     assert (pr.repo, pr.number, pr.title, pr.body) == ("acme/shop", 7, "T", "")
@@ -431,15 +446,15 @@ def test_resolve_pins_the_commits_and_keeps_the_text():
     assert described.body == "Why"
 
 
-def test_write_access_is_never_assumed():
+def test_admin_access_is_never_assumed():
     def client(handler):
         return httpx.Client(transport=httpx.MockTransport(handler))
 
     refused = client(lambda _: httpx.Response(403, json={"message": "no"}))
-    assert not GitHub("acme/shop", "t", client=refused).can_write("someone")
-    for permission, allowed in [("admin", True), ("write", True), ("read", False), (None, False)]:
+    assert not GitHub("acme/shop", "t", client=refused).is_admin("someone")
+    for permission, allowed in [("admin", True), ("write", False), ("read", False), (None, False)]:
         fake = FakeGitHub(permission=permission)
-        assert fake.github.can_write("Someone-1") is allowed
+        assert fake.github.is_admin("Someone-1") is allowed
 
 
 def test_two_findings_on_the_same_code_become_one_comment():

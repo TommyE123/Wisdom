@@ -33,7 +33,7 @@ filter = true                  # OpenCodeReview's own filtering of weak findings
 language = "English"           # language the findings are written in
 
 [review]
-when = "every_push"            # or "first" or "manual"; see below
+when = "manual"                # or "first" or "every_push"; see below
 exclude = []                   # paths to leave out, such as ["vendor/**", "**/*.min.js"]
 include_pr_description = true  # show the models the title and description, marked as untrusted
 
@@ -77,8 +77,8 @@ name = "Grok"
 model = "x-ai/grok-4.7"
 ```
 
-**`when`** decides which reviews start by themselves on GitHub: one for every push, only the first for
-each pull request, or none. Asking for one works in every case.
+**`when`** decides which reviews start by themselves on GitHub: none, only the first for each pull
+request, or one for every push. Whatever it says, only the repository's owner can start a review.
 [Choosing how often it runs](github-setup.md#choosing-how-often-it-runs) has the details.
 
 **Approvals** are off because a bot's approval can satisfy a branch protection rule that was meant for
@@ -164,7 +164,7 @@ To spend less, in rough order of effect:
 2. **Exclude files that don't need review**, such as generated or vendored code.
 3. **Keep `effort = "low"`.** Each step up adds a round over the same files.
 4. **Turn off `sweep`.** You lose the search for bugs that everyone missed.
-5. **Review only when asked.** Delete the `pull_request` trigger from your workflow file.
+5. **Review only when asked.** This is the default, `when = "manual"`.
 
 For example, two reviewers and no sweep:
 

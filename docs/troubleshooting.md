@@ -8,7 +8,9 @@ ticked. Errors appear at the top of the run's summary page.
 - **Everything was skipped.** The pull request is a draft, comes from a fork or Dependabot, or the
   comment doesn't start with `/wisdom review`.
 - **Only `Resolve` ran.** The run's summary gives the reason. Usually the pull request is closed, the
-  commenter lacks write access, or the `when` setting says not to review.
+  person who started it isn't the repository's owner, or the `when` setting says not to review.
+- **`Resolve` passed but `Review` was skipped.** Someone other than the person who started the run
+  re-ran it. Ask for a new review instead.
 - **There was no run at all.** Comments and the **Run workflow** button need the workflow file on the
   default branch. GitHub also doesn't run `pull_request` workflows while there is a merge conflict.
 
@@ -48,8 +50,8 @@ each model.
 
 ## The review was cancelled
 
-A new push replaces a review that is still running, and so does reopening the pull request or
-marking it ready. With `when` set to `"first"` a push doesn't, and with `"manual"` none of them do.
-While one runs, only the newest further request waits, so an older waiting one is cancelled. If
-neither explains it, remove any `concurrency` setting from your own workflow file. Wisdom has its
-own.
+With `when` set to `"every_push"`, the owner's next push replaces a review that is still running, and
+so does reopening the pull request or marking it ready. With `"first"` a push doesn't, and with
+`"manual"`, the default, none of them do. While one runs, only the newest further request waits, so
+an older waiting one is cancelled. If neither explains it, remove any `concurrency` setting from your
+own workflow file. Wisdom has its own.

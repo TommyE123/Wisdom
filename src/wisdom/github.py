@@ -111,14 +111,14 @@ class GitHub:
         data: dict[str, Any] = self.request("GET", f"pulls/{number}").json()
         return data
 
-    def can_write(self, user: str) -> bool:
+    def is_admin(self, user: str) -> bool:
         if not re.fullmatch(r"[A-Za-z0-9-]+(\[bot\])?", user):
             return False
         try:
             data = self.request("GET", f"collaborators/{user}/permission").json()
         except GitHubError:
             return False
-        return data.get("permission") in ("admin", "write")
+        return bool(data.get("permission") == "admin")
 
     def config_at(self, sha: str, path: str = DEFAULT_PATH, overlay: str = "") -> Config:
         try:
@@ -180,9 +180,10 @@ def resolve(
         return None, "the pull request is not open"
     head_repo = (data["head"].get("repo") or {}).get("full_name")
     if event == "pull_request" and head_repo != data["base"]["repo"]["full_name"]:
-        return None, "pull requests from forks are reviewed only when a maintainer asks"
-    if event == "issue_comment" and not github.can_write(trigger.actor):
-        return None, "only people with write access can request a review"
+        return None, "pull requests from forks are reviewed only when the owner asks"
+    # A review spends the owner's money. In a personal repository only the owner has admin access.
+    if not trigger.preflight and not github.is_admin(trigger.actor):
+        return None, "only the repository's owner, or an organisation's admin, can start a review"
     # The branch as it is now. The pull request's own record of it can be older, and comparing with an
     # old commit would hide that newer work, such as a security fix, was undone.
     base = data["base"]
