@@ -17,7 +17,6 @@ reviews:
     - "!**/coverage.xml"
     # Planted bugs for the benchmark.
     - "!benchmarks/**"
-  # The free allowance would run out, so the owner starts each review by hand.
   auto_review:
     enabled: false
   path_instructions:
