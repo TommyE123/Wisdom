@@ -32,6 +32,17 @@ Its design keeps those three apart.
   afterwards. On any other base, Wisdom never approves and never lifts an earlier request for changes.
   It can't undo an approval if the base changes later, so check the base before you merge.
 
+## Azure DevOps
+
+The same rules hold, with these differences:
+
+- **The key waits for your approval.** It is in a variable group whose approval check is outside the
+  pipeline file. Anyone who can edit the file on a branch could write one that copies the key, so
+  approve only runs you started from the default branch.
+- **Wisdom never votes**, so it can't approve a pull request.
+- **Both stages run as the project's build account**, which may comment. The step with the provider
+  key isn't given that account's token, and the publishing stage isn't given the key.
+
 ## Threats
 
 | Threat                                     | What Wisdom does                                                                                    |

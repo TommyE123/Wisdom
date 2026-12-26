@@ -32,9 +32,10 @@ def test_long_file_names_cannot_make_the_review_too_long_to_post():
 
 def test_untrusted_text_is_neutralised():
     text = clean(
-        "@octocat <img src=x> ![a](http://evil) [ok](http://evil) <!-- hide --> closes #12"
+        "@octocat <img src=x> @<1234-ab> ![a](http://evil) [ok](http://evil) <!-- hide --> closes #12"
     )
     assert "@octocat" not in text
+    assert "@<" not in text
     assert "<img" not in text
     assert "](" not in text
     assert "<!--" not in text

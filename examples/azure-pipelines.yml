@@ -1,0 +1,101 @@
+# Reviews one Azure DevOps pull request, only when you run it and approve it.
+# Copy to your repository's default branch as wisdom.yml. Setup: docs/azure-devops-setup.md
+trigger: none
+
+parameters:
+  - name: pullRequest
+    displayName: Pull request number
+    type: number
+
+variables:
+  # This pipeline is given your provider key, so replace `main` with a full commit SHA.
+  WISDOM_COMMIT: main
+
+pool:
+  vmImage: ubuntu-latest
+
+stages:
+  - stage: Review
+    variables:
+      # Holds OPENROUTER_API_KEY. Its approval check stops this stage until you approve the run.
+      - group: wisdom
+    jobs:
+      - job: Review
+        timeoutInMinutes: 0 # As long as your plan allows.
+        steps:
+          - checkout: self
+            path: target
+            fetchDepth: 0 # The merge base is needed.
+
+          - bash: |
+              set -euo pipefail
+              git init --quiet wisdom
+              git -C wisdom fetch --quiet --depth 1 https://github.com/TommyE123/wisdom "$WISDOM_COMMIT"
+              git -C wisdom checkout --quiet FETCH_HEAD
+              pipx run uv sync --frozen --no-dev --project wisdom
+              npm ci --ignore-scripts --no-audit --no-fund --prefix wisdom/engine
+            workingDirectory: $(Pipeline.Workspace)
+            displayName: Install Wisdom
+
+          # Checks out the target branch. The pull request's commits are only added as git objects.
+          - bash: |
+              set -euo pipefail
+              wisdom/.venv/bin/wisdom azure-resolve --pr "$PR_NUMBER" --out pr.json
+              base=$(jq -r .base_sha pr.json)
+              head=$(jq -r .head_sha pr.json)
+              git -C target fetch --quiet --no-tags --no-recurse-submodules origin "$base" "$head"
+              git -C target checkout --quiet "$base"
+            workingDirectory: $(Pipeline.Workspace)
+            displayName: Fetch the pull request's commits
+            env:
+              PR_NUMBER: ${{ parameters.pullRequest }}
+              SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+              # Signs git in for this step only, without storing the token.
+              GIT_CONFIG_COUNT: 1
+              GIT_CONFIG_KEY_0: http.extraheader
+              GIT_CONFIG_VALUE_0: "AUTHORIZATION: bearer $(System.AccessToken)"
+
+          # The only step that receives the provider key. It has no Azure DevOps token. The output
+          # quotes the pull request, so it isn't shown, and Azure is told not to act on it.
+          - bash: >-
+              wisdom/.venv/bin/wisdom review --repo target --engine wisdom/engine --pr-file pr.json
+              --allow-incomplete --out result.json > /dev/null
+            workingDirectory: $(Pipeline.Workspace)
+            displayName: Review
+            target:
+              commands: restricted
+              settableVariables: none
+            env:
+              OPENROUTER_API_KEY: $(OPENROUTER_API_KEY)
+
+          - publish: $(Pipeline.Workspace)/result.json
+            artifact: wisdom-result
+
+  - stage: Publish
+    jobs:
+      - job: Publish
+        steps:
+          - checkout: self
+            path: target
+            fetchDepth: 1
+
+          - bash: |
+              set -euo pipefail
+              git init --quiet wisdom
+              git -C wisdom fetch --quiet --depth 1 https://github.com/TommyE123/wisdom "$WISDOM_COMMIT"
+              git -C wisdom checkout --quiet FETCH_HEAD
+              pipx run uv sync --frozen --no-dev --project wisdom
+            workingDirectory: $(Pipeline.Workspace)
+            displayName: Install Wisdom
+
+          - download: current
+            artifact: wisdom-result
+
+          - bash: >-
+              wisdom/.venv/bin/wisdom azure-publish --pr "$PR_NUMBER"
+              --result wisdom-result/result.json
+            workingDirectory: $(Pipeline.Workspace)
+            displayName: Post the comments
+            env:
+              PR_NUMBER: ${{ parameters.pullRequest }}
+              SYSTEM_ACCESSTOKEN: $(System.AccessToken)
