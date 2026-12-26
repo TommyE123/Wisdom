@@ -253,10 +253,11 @@ def test_git_gets_no_secrets_and_a_time_limit(monkeypatch, repo):
     [
         ("shop/pricing.py", 10, True),
         ("shop/pricing.py", 0, True),  # about the whole file
-        ("shop/pricing.py", 500, False),
+        ("shop/pricing.py", 11, False),
         ("shop/cart.py", 5, True),  # not changed here
-        ("shop/cart.py", 500, False),
+        ("shop/cart.py", 6, False),
         ("docs/old.md", 1, True),  # deleted
+        ("docs/old.md", 2, False),
         ("shop/nowhere.py", 1, False),
     ],
 )
@@ -267,9 +268,11 @@ def test_whether_a_finding_points_at_a_real_place(repo, path, line, real):
 def test_removed_lines_and_old_names_are_real_places(tmp_path):
     git(tmp_path, "init", "-q")
     text = "".join(f"line number {i}\n" for i in range(20))
-    base = commit(tmp_path, {"old.py": text, "cut.py": text})
-    head = commit(tmp_path, {"new.py": text, "cut.py": "line number 0\n"}, remove=("old.py",))
+    base = commit(tmp_path, {"old.py": text, "cut.py": text, "logo.png": "\0"})
+    after = {"new.py": text, "cut.py": "line number 0\n", "logo.png": "\0\0"}
+    head = commit(tmp_path, after, remove=("old.py",))
     repo = Repo(tmp_path, base, head)
-    assert repo.has("old.py", 3)
-    assert repo.has("cut.py", 20)
-    assert not repo.has("cut.py", 99)
+    for path in ("old.py", "new.py", "cut.py"):
+        assert repo.has(path, 20)
+        assert not repo.has(path, 21)
+    assert repo.has("logo.png", 1)  # changed, but there are no lines to count
