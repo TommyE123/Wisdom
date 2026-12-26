@@ -4,8 +4,6 @@ Titles, descriptions and paths come from models that read untrusted code, so the
 no mentions, no raw HTML, no images or disguised links, no hidden comments.
 """
 
-from __future__ import annotations
-
 import hashlib
 import html
 import re

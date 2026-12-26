@@ -25,8 +25,7 @@ uvx ruff format --config .linter-rules/.ruff.toml src tests
 npx markdownlint-cli2 --config .linter-rules/.markdownlint.jsonc README.md "docs/*.md"
 ```
 
-CI runs the tests on the oldest and newest supported Python versions, and
-[MegaLinter](https://megalinter.io) on everything.
+CI runs the tests on Python 3.15, and [MegaLinter](https://megalinter.io) on everything.
 
 - Keep a pull request to one change, and say why it is needed.
 - Add a test for changed behaviour, and update the documentation if it is no longer true.

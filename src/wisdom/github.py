@@ -1,7 +1,5 @@
 """GitHub access: resolving pull requests and publishing one review."""
 
-from __future__ import annotations
-
 import logging
 import re
 import time
@@ -91,7 +89,7 @@ class GitHub:
                 return reply
             try:
                 message = str(reply.json().get("message", ""))[:200]
-            except (ValueError, AttributeError):
+            except ValueError, AttributeError:
                 message = ""
             error = GitHubError(
                 f"{method} {path}: HTTP {reply.status_code} {message}".strip(), reply.status_code

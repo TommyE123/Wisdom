@@ -41,9 +41,10 @@ VALIDATE_ALL_CODEBASE: true
 PYTHON_DEFAULT_STYLE: ruff
 
 # Pyright needs the third-party packages to resolve their types. The fallback is for branches that
-# don't have the Python package yet.
+# don't have the Python package yet. MegaLinter's own Python is older than the one Wisdom requires,
+# which doesn't matter here because nothing is run.
 PYTHON_PYRIGHT_PRE_COMMANDS:
-  - command: "if [ -f pyproject.toml ]; then pip install --no-cache-dir --group dev .; else pip install --no-cache-dir pytest; fi"
+  - command: "if [ -f pyproject.toml ]; then pip install --no-cache-dir --ignore-requires-python --group dev .; else pip install --no-cache-dir pytest; fi"
     cwd: workspace
     continue_if_failed: false
 

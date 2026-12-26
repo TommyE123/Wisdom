@@ -5,7 +5,7 @@
 [![Tests][tests-badge]][tests]
 [![Coverage][coverage-badge]][coverage]
 [![MegaLinter][lint-badge]][lint]
-[![Python 3.12 or later][python-badge]](pyproject.toml)
+[![Python 3.15][python-badge]](pyproject.toml)
 [![Licence: MIT][licence-badge]](LICENSE)
 
 Wisdom asks two or more AI models to review the same pull request, checks what they say against your
@@ -130,7 +130,7 @@ finds the lines a comment belongs to.
 [coverage-badge]: https://img.shields.io/codecov/c/github/TommyE123/wisdom?branch=main&label=Coverage
 [lint]: https://github.com/TommyE123/wisdom/actions/workflows/mega-linter.yml
 [lint-badge]: https://github.com/TommyE123/wisdom/actions/workflows/mega-linter.yml/badge.svg
-[python-badge]: https://img.shields.io/badge/Python-3.12%2B-3776ab?logo=python&logoColor=white
+[python-badge]: https://img.shields.io/badge/Python-3.15-3776ab?logo=python&logoColor=white
 [licence-badge]: https://img.shields.io/badge/Licence-MIT-yellow.svg
 [issue-6]: https://github.com/TommyE123/wisdom/issues/6
 [choose]: docs/configuration.md#choosing-models

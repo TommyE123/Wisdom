@@ -4,8 +4,6 @@ Deliberately cautious: wrongly merging two bugs loses one, while a missed duplic
 adjudicator. Only reports with the same wording about the same code are merged here.
 """
 
-from __future__ import annotations
-
 import hashlib
 import re
 

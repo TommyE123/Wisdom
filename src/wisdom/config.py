@@ -1,7 +1,5 @@
 """Configuration, from the base commit and the owner's overlay. Never from the pull request."""
 
-from __future__ import annotations
-
 import hashlib
 import tomllib
 from typing import TYPE_CHECKING, Any, Literal, Self
