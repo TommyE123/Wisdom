@@ -224,3 +224,9 @@ def test_the_client_uses_the_token_and_api_of_the_workflow(monkeypatch):
     )
     monkeypatch.setenv("GITHUB_API_URL", "https://api.example.com")
     assert cli._github(args).client.base_url.host == "api.example.com"
+
+
+def test_the_named_app_counts_as_wisdom(monkeypatch):
+    monkeypatch.setenv("GITHUB_TOKEN", "ghs")
+    args = argparse.Namespace(github_repo="acme/shop", app_slug="my-wisdom")
+    assert "my-wisdom[bot]" in cli._github(args).accounts

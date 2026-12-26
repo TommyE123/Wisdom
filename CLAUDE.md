@@ -142,18 +142,20 @@ pull request content).
   and their configuration). Docs, comments, formatting, or metadata only is not substantive, except
   for agent-governance files, which are substantive even when the diff is only documentation or
   configuration. If in doubt, treat it as substantive.
-- CodeRabbit isn't used. `.coderabbit.yaml` only keeps its automatic reviews off while its GitHub App
-  is installed. Never request a review from it (`@coderabbitai full review` or `@coderabbitai review`)
-  unless the user tells you to.
+- CodeRabbit isn't installed on this repository. `.coderabbit.yaml` keeps its automatic reviews
+  disabled if the user installs it. Never request a CodeRabbit full review or follow-up review
+  (`@coderabbitai full review` or `@coderabbitai review`) unless the user tells you to. When the
+  user does, run the `coderabbit-review` skill. It is an independent gate, not a step in a sequence
+  with the agents.
 - A PR is only ready for the owner when CI is green on the current head, including MegaLinter and the
   `Tests` workflow, which runs the unit and integration tests and mypy. Fix issues the PR
   introduced. A check that is still pending, or skipped without a verified reason, is not green.
   Don't change workflows or thresholds to get these passing.
 - An OCR upgrade is only ready when the integration tests pass against the proposed version. If they
   didn't run, say so.
-- When a bot's review on the PR requests changes, make each change, disagree with it, or leave it if
-  "Worth Fixing" in `REVIEW.md` allows, and reply in the finding's thread saying what you did. This
-  includes nits in the lines the PR changed. Don't request another review.
+- When a CodeRabbit review completes with requested changes, make each change, disagree with it, or
+  leave it if "Worth Fixing" in `REVIEW.md` allows, and reply in the finding's thread saying what
+  you did. This includes nits in the lines the PR changed. Don't request another review.
 - For a substantive PR, after local validation and before the first push, run
   `git fetch origin main`, then run the `surgical-reviewer` agent on the local diff against
   `origin/main`, without asking. If the fetch fails, stop and report that the review baseline
@@ -161,7 +163,7 @@ pull request content).
   and give your reasons for those you don't. Report that it ran, which commit it covered, and what
   it found. If you skipped it, say so and why. Before any later push, rerun it on the unpushed
   commits only when they change behaviour, add real scope, or touch an area it already flagged; skip
-  it for small fixes.
+  it for small fixes. It does not replace CodeRabbit.
 - For a substantive PR of about 300 or more changed lines, or with tests several times the size of
   the code, run the `simplification-review` skill on the local diff before the `surgical-reviewer`
   run, so the reviewer reads the trimmed diff. Commit any accepted cuts first, because the reviewer
