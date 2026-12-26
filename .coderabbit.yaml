@@ -18,7 +18,7 @@ reviews:
     # Planted bugs for the benchmark.
     - "!benchmarks/**"
   auto_review:
-    enabled: false
+    enabled: true
   path_instructions:
     - path: "src/wisdom/**/*.py"
       instructions: >

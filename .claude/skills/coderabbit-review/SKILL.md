@@ -5,9 +5,9 @@ description: "Use only when the user asks, after pushing a substantive PR to `ma
 
 # CodeRabbit PR Review
 
-Run this only when the user tells you to, for a pushed substantive PR targeting `main`. GitHub
-automatic reviews stay disabled. Never merge; the owner decides.
-If CodeRabbit isn't installed on this repository, say so and stop.
+Run this only when the user tells you to, for a pushed substantive PR targeting `main`. CodeRabbit
+also reviews pull requests automatically, so there may already be a review. Never merge; the owner
+decides. If CodeRabbit isn't installed on this repository, say so and stop.
 
 ## Ground rules
 
