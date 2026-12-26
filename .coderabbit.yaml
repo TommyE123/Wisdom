@@ -2,7 +2,7 @@
 language: en-GB
 
 reviews:
-  review_status: true
+  review_status: false
   collapse_walkthrough: false
   finishing_touches:
     docstrings:
