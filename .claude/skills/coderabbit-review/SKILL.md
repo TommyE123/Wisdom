@@ -11,9 +11,9 @@ If CodeRabbit isn't installed on this repository, say so and stop.
 
 ## Ground rules
 
-- Never post `@coderabbitai full review` or `@coderabbitai review`, including follow-up reviews
-  after fix pushes, unless the user has told you to. Without that instruction, stop and report that
-  no CodeRabbit review has been requested.
+- Never post `@coderabbitai full review` or `@coderabbitai review`, or tick "Trigger review" in
+  CodeRabbit's comment, including follow-up reviews after fix pushes, unless the user has told you
+  to. Without that instruction, stop and report that no CodeRabbit review has been requested.
 - All evidence must be for the current pushed head (`head.sha` from
   `gh api repos/<owner>/<repo>/pulls/<PR>`). Recheck the head and its checks immediately before
   requesting a review or reporting the PR ready. If the head changed, go back to the CI gate.
