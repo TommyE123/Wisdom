@@ -44,10 +44,7 @@ class FakeAzure:
         path = request.url.path
         if path == "/acme/_apis/connectionData":
             return httpx.Response(self.me, json={"authenticatedUser": {"id": "wisdom"}})
-        if path == "/acme/p1/_apis/git/repositories/r1":
-            home = {"name": "shop", "project": {"name": "My Shop"}}
-            return httpx.Response(200, json=home | {"defaultBranch": "refs/heads/main"})
-        path = path.removeprefix("/acme/p1/_apis/git/repositories/r1/")
+        path = path.removeprefix("/acme/p1/_apis/git/repositories/r1").removeprefix("/")
         if request.method == "POST":
             thread = json.loads(request.content)
             if self.reject_lines and "threadContext" in thread:
@@ -70,7 +67,13 @@ class FakeAzure:
             {"name": "refs/heads/main-old", "objectId": "0" * 40},
             {"name": "refs/heads/main", "objectId": "b" * 40},
         ]
+        home = {
+            "name": "shop",
+            "project": {"name": "My Shop"},
+            "defaultBranch": "refs/heads/main",
+        }
         return httpx.Response(200, json={
+            "": home,
             "pullRequests/7": pull,
             "pullRequests/7/iterations": {"value": pushes},
             "pullRequests/7/threads": {"value": self.threads},
