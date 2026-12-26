@@ -34,7 +34,8 @@ ticked. Errors appear at the top of the run's summary page.
 ## The review looks wrong
 
 - **"Incomplete".** The review says why: too few models finished or named the commit they
-  reviewed, the spending cap was reached, or a file was too large. Raise the limit concerned, or comment `/wisdom review` to try again.
+  reviewed, the spending cap was reached, or a file was too large. Raise the limit concerned, or
+  comment `/wisdom review` to try again.
 - **It commented but didn't approve or request changes.** Approvals are off by default. Wisdom also
   only comments when the branch has moved on since the review, or when GitHub refuses its verdict.
 - **Findings are in the summary, not on the lines.** GitHub accepts comments only on lines near a

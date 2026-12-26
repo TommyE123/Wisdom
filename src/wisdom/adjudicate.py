@@ -39,7 +39,7 @@ DIFF_CHARS = 60_000
 TOOL_CHARS = 24_000
 MAX_CORRECTIONS = 2
 NO_DECISION = "Adjudication did not reach a usable decision."
-NOT_REAL = "Rejected by Wisdom: the code it points at is not in the head commit."
+NOT_REAL = "Rejected by Wisdom: the code it points at was not found at the head commit."
 RETRYABLE = {408, 429, 500, 502, 503, 504, 524, 529}
 # What must be echoed back in history. Some providers require their reasoning fields to be preserved.
 _KEEP = ("role", "content", "tool_calls", "reasoning_details", "reasoning_content")

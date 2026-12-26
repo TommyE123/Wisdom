@@ -255,7 +255,13 @@ def test_git_gets_no_secrets_and_a_time_limit(monkeypatch, repo):
         ("shop/pricing.py", "len(items)", 0, True),  # part of a line
         ("shop/pricing.py", "+def average(items):\n+    ...", 0, True),  # copied from the diff
         ("shop/pricing.py", "    if percent < 0 or percent > 100:", 0, True),  # removed here
+        ("shop/pricing.py", "return total(\n    items,\n) / len(items)", 0, True),  # wrapped
+        ("shop/pricing.py", "10: return total(items) / len(items)  # crashes", 0, True),
+        ("shop/pricing.py", "`return total(...)`", 0, True),
+        ("shop/cart.py", "return total(items) / len(items)", 0, True),  # in another changed file
+        ("shop/nowhere.py", "return total(items) / len(items)", 0, True),
         ("shop/pricing.py", "launch_missiles()", 1, False),
+        ("shop/pricing.py", "session.delete(user.account)", 1, False),
         ("shop/pricing.py", "", 0, True),  # about the whole file
         ("shop/pricing.py", "}", 10, True),  # too little to look for, so the line decides
         ("shop/pricing.py", "", 500, False),
