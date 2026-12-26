@@ -38,13 +38,6 @@
       "pinDigests": true
     },
     {
-      "description": "Update every Python image tag in one PR, because the Dockerfile's stages must match, and the Dev Container should use the same version.",
-      "matchDatasources": ["docker"],
-      "matchPackageNames": ["python", "mcr.microsoft.com/devcontainers/python"],
-      "groupName": "Python image",
-      "minimumReleaseAge": "7 days"
-    },
-    {
       "description": "An image digest often comes without a release date, and the seven-day wait would then never end, so it applies only when there is a date.",
       "matchDatasources": ["docker"],
       "matchUpdateTypes": ["digest", "pinDigest"],

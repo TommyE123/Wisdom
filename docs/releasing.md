@@ -5,8 +5,8 @@ open. It collects everything merged since the last release and works out the nex
 pull request titles: `fix:` raises the last number and `feat:` the middle one. Before 1.0, a
 breaking change (`feat!:`) also raises the middle one. The first release is 0.1.0.
 
-Merging that pull request tags the version, creates the GitHub release with its notes and publishes
-the image to `ghcr.io/tommye123/wisdom`, for amd64 and arm64. Nothing is released until you merge it.
+Merging that pull request tags the version and creates the GitHub release with its notes. Nothing is
+released until you merge it.
 
 ## Set it up once
 
@@ -22,8 +22,5 @@ Until this is done the workflow says that releases are off and does nothing else
    title as the default commit message. Release Please reads those commits.
 
 When the token expires the workflow fails until you replace it.
-
-A new image is private. To let others use it, open the package from your GitHub profile, then
-**Package settings > Change visibility**.
 
 [token]: https://github.com/settings/personal-access-tokens/new
