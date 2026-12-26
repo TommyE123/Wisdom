@@ -24,7 +24,7 @@
         v
   normalise -> deduplicate mechanically (attribution kept)
         v
-  drop findings that point at code the head commit doesn't have (plain code)
+  drop findings whose file or line doesn't exist (plain code)
         v
   adjudicate: check each finding against source, merge duplicates, blind to who raised it
         v
@@ -65,11 +65,11 @@ duplicates, rejects what is clearly wrong and leaves what it can't settle as a q
 version also searched the diff for bugs that everyone had missed. That cost more model calls and made
 the adjudicator the judge of its own findings.
 
-**Findings must point at real code before the adjudicator sees them.** Plain code rejects a finding
-if fewer than half the words it quotes are in the file it names, or in any one changed file, counting
-lines the pull request removed. Without a usable quote, the file and line must exist. That saves model
-calls on invented code. The check is lenient, because a model that quotes badly may still be right;
-only `confirmed` needs an exact quote. Rejected findings stay in `result.json`.
+**Findings must point at a real place before the adjudicator sees them.** Plain code rejects a finding
+only if its file or line doesn't exist, neither at the head commit nor among what the pull request
+removed. It doesn't compare the quoted code: reviewers quote loosely, and every rule tried for that
+also dropped valid findings. The adjudicator settles those, and `confirmed` still needs an exact
+quote. Rejected findings stay in `result.json`.
 
 **A reviewer that doesn't name its commit is kept, with a note.** OCR reports the commit it reviewed.
 If that is another commit, the reviewer failed. If it is missing, throwing the findings away could

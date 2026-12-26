@@ -177,31 +177,26 @@ def test_forgotten_candidate_is_unverified_not_dropped(judge):
     assert record.verified is False
 
 
-def test_a_finding_about_code_that_is_not_there_never_reaches_the_adjudicator(judge):
+def test_a_finding_about_a_line_that_is_not_there_never_reaches_the_adjudicator(judge):
     raws = [
-        raw("Alpha", "Imaginary problem", existing_code="launch_missiles()"),
+        raw("Alpha", "Imaginary problem", start=500),
         raw("Beta", "Division by zero"),
     ]
-    findings, record, _, lane = judge(raws, submit(confirmed("C2")), SUMMARY)
+    findings, record, _, lane = judge(raws, submit(confirmed("C1")), SUMMARY)
     assert {i: f.status for i, f in findings.items()} == {
-        "C1": Status.rejected,
-        "C2": Status.confirmed,
+        "C1": Status.confirmed,
+        "C2": Status.rejected,
     }
-    assert findings["C1"].reason.startswith("Rejected by Wisdom")
+    assert findings["C2"].reason.startswith("Rejected by Wisdom")
     assert "Imaginary" not in json.dumps(lane.payloads)
     assert record.verified
 
 
-def test_one_real_report_is_enough_to_be_judged(judge):
-    raws = [
-        raw("Alpha", "Division by zero", existing_code="nope(nope)"),
-        raw("Beta", "Division by zero"),
-    ]
-    findings, *_ = judge(raws, submit(confirmed()), SUMMARY)
-    assert (findings["C1"].status, findings["C1"].reviewers) == (
-        Status.confirmed,
-        ["Alpha", "Beta"],
+def test_a_badly_quoted_finding_still_reaches_the_adjudicator(judge):
+    findings, *_ = judge(
+        [raw("Alpha", "By zero", existing_code="nope()")], submit(confirmed()), SUMMARY
     )
+    assert findings["C1"].status is Status.confirmed
 
 
 def test_the_adjudicator_only_judges_what_was_reported(judge):

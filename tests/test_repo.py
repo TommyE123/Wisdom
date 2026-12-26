@@ -249,26 +249,27 @@ def test_git_gets_no_secrets_and_a_time_limit(monkeypatch, repo):
 
 
 @pytest.mark.parametrize(
-    ("path", "quote", "line", "real"),
+    ("path", "line", "real"),
     [
-        ("shop/pricing.py", "    return total(items) / len(items)", 0, True),
-        ("shop/pricing.py", "len(items)", 0, True),  # part of a line
-        ("shop/pricing.py", "+def average(items):\n+    ...", 0, True),  # copied from the diff
-        ("shop/pricing.py", "    if percent < 0 or percent > 100:", 0, True),  # removed here
-        ("shop/pricing.py", "return total(\n    items,\n) / len(items)", 0, True),  # wrapped
-        ("shop/pricing.py", "10: return total(items) / len(items)  # crashes", 0, True),
-        ("shop/pricing.py", "`return total(...)`", 0, True),
-        ("shop/cart.py", "return total(items) / len(items)", 0, True),  # in another changed file
-        ("shop/nowhere.py", "return total(items) / len(items)", 0, True),
-        ("shop/pricing.py", "launch_missiles()", 1, False),
-        ("shop/pricing.py", "session.delete(user.account)", 1, False),
-        ("shop/pricing.py", "", 0, True),  # about the whole file
-        ("shop/pricing.py", "}", 10, True),  # too little to look for, so the line decides
-        ("shop/pricing.py", "", 500, False),
-        ("shop/cart.py", "return discount(", 0, True),  # not changed here, but real
-        ("docs/old.md", "old notes", 1, True),  # deleted
-        ("shop/nowhere.py", "", 0, False),
+        ("shop/pricing.py", 10, True),
+        ("shop/pricing.py", 0, True),  # about the whole file
+        ("shop/pricing.py", 500, False),
+        ("shop/cart.py", 5, True),  # not changed here
+        ("shop/cart.py", 500, False),
+        ("docs/old.md", 1, True),  # deleted
+        ("shop/nowhere.py", 1, False),
     ],
 )
-def test_whether_a_finding_points_at_real_code(repo, path, quote, line, real):
-    assert repo.shows(path, quote, line) is real
+def test_whether_a_finding_points_at_a_real_place(repo, path, line, real):
+    assert repo.has(path, line) is real
+
+
+def test_removed_lines_and_old_names_are_real_places(tmp_path):
+    git(tmp_path, "init", "-q")
+    text = "".join(f"line number {i}\n" for i in range(20))
+    base = commit(tmp_path, {"old.py": text, "cut.py": text})
+    head = commit(tmp_path, {"new.py": text, "cut.py": "line number 0\n"}, remove=("old.py",))
+    repo = Repo(tmp_path, base, head)
+    assert repo.has("old.py", 3)
+    assert repo.has("cut.py", 20)
+    assert not repo.has("cut.py", 99)

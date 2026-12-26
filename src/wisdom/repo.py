@@ -21,7 +21,6 @@ SEARCH_MEMORY_KB = 1024 * 1024
 MIN_QUOTE_CHARS = 3  # word characters; a lone brace or `else:` identifies nothing
 MIN_FRAGMENT_CHARS = 12  # shortest part of a line accepted as a quote
 _HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
-_WORD = re.compile(r"\w+")
 _SHA = re.compile(r"^[0-9a-f]{40}([0-9a-f]{24})?$")
 
 
@@ -265,27 +264,13 @@ class Repo:
         blocks = groupby(diff.removed, key=lambda line: line[0])
         return any(find_lines([_squash(text) for _, text in block], needle) for _, block in blocks)
 
-    @lru_cache(maxsize=512)  # noqa: B019 - few and short-lived Repos per process
-    def _words(self, path: str) -> frozenset[str]:
-        """Every word in a file at head, or in what this change removed from it."""
-        diff = self.files.get(path)
-        removed = [text for _, text in diff.removed] if diff else []
-        return frozenset(_WORD.findall("\n".join([self.read(path) or "", *removed])))
-
-    def shows(self, path: str, quote: str, line: int) -> bool:
-        """Whether a finding points at code that is in the head commit, or that this change removed.
-
-        Deliberately lenient, because a model that quotes badly or names the wrong file may still be
-        right: half the quote's words, in that file or a changed one, are enough. `locate` is strict.
-        """
+    def has(self, path: str, line: int) -> bool:
+        """Whether a file and line exist at head, or did before this change removed them."""
         content = self.read(path)
-        if content is None and path in self.files:  # deleted or unreadable: nothing to compare with
-            return True
-        if quote_lines(quote):
-            words = set(_WORD.findall(quote))
-            return any(2 * len(words & self._words(p)) >= len(words) for p in (path, *self.files))
+        if content is None:  # deleted, renamed or unreadable
+            return any(path in (diff.path, diff.old_path) for diff in self.files.values())
         removed = len(self.files[path].removed) if path in self.files else 0
-        return content is not None and line <= len(content.split("\n")) + removed
+        return line <= len(content.split("\n")) + removed
 
     def lines(self, path: str, start: int, end: int) -> str:
         content = self.read(path) or ""

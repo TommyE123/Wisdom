@@ -75,8 +75,8 @@ flowchart TB
 ```
 
 1. Each reviewer runs [OpenCodeReview][ocr] on its own.
-2. Plain code does the basic checks: was the right commit reviewed, and does each finding point at code
-   that exists? It also merges identical reports.
+2. Plain code does the basic checks: was the right commit reviewed, and does each finding point at a
+   file and line that exist? It also merges identical reports.
 3. The judge, a different model that the settings call the adjudicator, reads the code behind each
    finding. It merges duplicates, drops findings that are clearly wrong and turns the ones it can't
    settle into questions for you. It doesn't look for new bugs, and isn't told who reported a finding,

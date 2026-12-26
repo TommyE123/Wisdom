@@ -39,7 +39,7 @@ DIFF_CHARS = 60_000
 TOOL_CHARS = 24_000
 MAX_CORRECTIONS = 2
 NO_DECISION = "Adjudication did not reach a usable decision."
-NOT_REAL = "Rejected by Wisdom: the code it points at was not found at the head commit."
+NOT_REAL = "Rejected by Wisdom: the file or line it points at does not exist."
 RETRYABLE = {408, 429, 500, 502, 503, 504, 524, 529}
 # What must be echoed back in history. Some providers require their reasoning fields to be preserved.
 _KEEP = ("role", "content", "tool_calls", "reasoning_details", "reasoning_content")
@@ -444,10 +444,7 @@ class Adjudicator:
         try:
             real = []
             for candidate in candidates:
-                if any(
-                    self.repo.shows(r.path, r.existing_code, r.start_line)
-                    for r in candidate.reports
-                ):
+                if any(self.repo.has(r.path, r.start_line) for r in candidate.reports):
                     real.append(candidate)
                 else:
                     self.findings[candidate.id] = _undecided(candidate, Status.rejected, NOT_REAL)
