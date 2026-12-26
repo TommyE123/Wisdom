@@ -22,7 +22,7 @@ def sample():
         for i, (r, cost, count) in enumerate(zip(DEFAULT_REVIEWERS, spent, raised, strict=True))
     ]  # fmt: skip
     judge = Adjudication(
-        provider="openrouter", model=Adjudicator().model, verified=True, swept=True,
+        provider="openrouter", model=Adjudicator().model, verified=True,
         duration_s=148, usage=Usage(cost_usd=0.634),
     )  # fmt: skip
     checkout, pricing = "shop/checkout.py", "shop/pricing.py"

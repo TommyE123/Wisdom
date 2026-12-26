@@ -133,7 +133,6 @@ def test_numbers_in_the_review_match_the_result():
         result(
             finding("C1", reviewers=["Alpha", "Beta"]),
             finding("C2", reviewers=["Beta"], status="rejected"),
-            finding("S1", reviewers=["adjudicator"]),
             reviewers=[
                 run("Alpha"),
                 run("Beta", state="partial", error="1 of 2 | files"),
@@ -143,9 +142,24 @@ def test_numbers_in_the_review_match_the_result():
     )
     assert "| Alpha | `lab/alpha` | complete | 0 | 1 | $0.100 | 10s |" in body
     assert "| Beta | `lab/beta` | partial: 1 of 2 / files | 0 | 1 | $0.100 | 10s |" in body
-    assert "| Adjudicator | `lab/judge` | complete | | 1 missed by all | $0.000 | 0s |" in body
+    assert "| Adjudicator | `lab/judge` | complete | | | $0.000 | 0s |" in body
     assert "about $1.23 of $5.00 · 12,345 tokens in, 678 out · 1.0 min" in body
     assert f"Commit {'a' * 12} ·" in body
+
+
+def test_reviewers_whose_commit_is_unknown_are_mentioned():
+    runs = [
+        run("Alpha", commit_confirmed=False),
+        run("Beta"),
+        run("Gamma", state="partial", commit_confirmed=False),
+    ]
+    assert "> The commit that 2 of 3 reviewers looked at couldn't be" in render(
+        result(reviewers=runs)
+    )
+    # A failed reviewer contributed nothing, so there is nothing to warn about.
+    assert "looked at" not in render(
+        result(reviewers=[run(state="failed", commit_confirmed=False)])
+    )
 
 
 def test_a_finding_shows_everything_a_person_needs():

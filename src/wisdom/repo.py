@@ -264,6 +264,15 @@ class Repo:
         blocks = groupby(diff.removed, key=lambda line: line[0])
         return any(find_lines([_squash(text) for _, text in block], needle) for _, block in blocks)
 
+    def has(self, path: str, line: int) -> bool:
+        """Whether a file and line exist at head, or did before this change."""
+        diff = next((d for d in self.files.values() if path in (d.path, d.old_path)), None)
+        old = self.read(diff.old_path if diff else path, "base")
+        texts = [text for text in (self.read(path), old) if text is not None]
+        if not texts:  # missing, unless this change touched it: then it is only unreadable
+            return diff is not None
+        return line <= max(len(text.removesuffix("\n").split("\n")) for text in texts)
+
     def lines(self, path: str, start: int, end: int) -> str:
         content = self.read(path) or ""
         return "\n".join(content.split("\n")[start - 1 : end])

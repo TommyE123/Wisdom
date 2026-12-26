@@ -92,6 +92,16 @@ def test_unusable_output_is_a_failure_not_a_clean_review(text):
     assert parse_output(text, 0, "A", HEAD).state is ReviewerState.failed
 
 
+@pytest.mark.parametrize(
+    ("named", "sure"),
+    [({"resolved_head": HEAD}, True), ({"resolved_head": ""}, False), ({}, False)],
+)
+def test_findings_are_kept_when_the_commit_is_not_named(named, sure):
+    outcome = parse_output(output(comments=[COMMENT], input=named), 0, "A", HEAD)
+    assert (outcome.state, len(outcome.findings)) == (ReviewerState.complete, 1)
+    assert outcome.commit_confirmed is sure
+
+
 def test_wrong_commit_is_a_failure():
     result = parse_output(output(input={"resolved_head": "b" * 40}), 0, "A", HEAD)
     assert result.state is ReviewerState.failed
