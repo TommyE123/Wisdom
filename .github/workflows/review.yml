@@ -63,7 +63,7 @@ defaults:
 
 jobs:
   resolve:
-    name: Resolve
+    name: Find the pull request
     # Forks and Dependabot get no secrets on pull_request events, so those wait for the owner's
     # request. `wisdom resolve` checks again, and checks that the owner started this.
     if: >-
@@ -136,7 +136,7 @@ jobs:
           overwrite: true
 
   review:
-    name: ${{ inputs.preflight && 'Preflight' || 'Review' }}
+    name: ${{ inputs.preflight && 'Check the setup' || 'Review' }}
     needs: resolve
     # A re-run keeps the first person as `actor`, and need not repeat the owner check above. So nobody
     # else can pay for a review again by re-running it.
@@ -251,7 +251,7 @@ jobs:
           overwrite: true
 
   publish:
-    name: Publish
+    name: Post the review
     needs: [resolve, review]
     if: ${{ !inputs.preflight }}
     runs-on: ubuntu-latest
