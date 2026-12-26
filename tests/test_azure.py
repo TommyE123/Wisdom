@@ -34,11 +34,15 @@ class FakeAzure:
         self.config = state.get("config")
         self.reject_lines = state.get("reject_lines", False)
         self.reply = state.get("reply")
+        self.config_status = state.get("config_status")
+        self.branches = state.get("branches", ("main-old", "main"))
         self.me = state.get("me", 200)
         self.threads = []
 
     def __call__(self, request):
         assert request.headers["authorization"] == "Bearer job-token"
+        if isinstance(self.reply, Exception):
+            raise self.reply
         if self.reply:
             return self.reply
         path = request.url.path
@@ -52,8 +56,8 @@ class FakeAzure:
             return httpx.Response(200, json={"id": self.add(thread, "wisdom")})
         if path == "items":
             assert request.url.params["versionDescriptor.version"] == "b" * 40
-            missing = self.config is None
-            return httpx.Response(404 if missing else 200, text=self.config or "{}")
+            status = self.config_status or (404 if self.config is None else 200)
+            return httpx.Response(status, text=self.config or "{}")
         pull = {
             "status": self.status,
             "title": "T",
@@ -63,10 +67,8 @@ class FakeAzure:
             {"id": 1, "sourceRefCommit": {"commitId": "9" * 40}},
             {"id": 2, "sourceRefCommit": {"commitId": self.head}},
         ]
-        refs = [
-            {"name": "refs/heads/main-old", "objectId": "0" * 40},
-            {"name": "refs/heads/main", "objectId": "b" * 40},
-        ]
+        commits = {"main-old": "0" * 40, "main": "b" * 40}
+        refs = [{"name": f"refs/heads/{b}", "objectId": commits[b]} for b in self.branches]
         home = {
             "name": "shop",
             "project": {"name": "My Shop"},
@@ -208,6 +210,8 @@ def test_resolve_pins_the_commits(wisdom, tmp_path):
         # What a rejected token can get: a sign-in page that looks like success.
         {"reply": httpx.Response(203, text="<html>Sign in</html>")},
         {"reply": httpx.Response(500, json=[])},
+        {"reply": httpx.ConnectError("no route")},
+        {"branches": ("main-old",)},
     ],
 )
 def test_resolve_stops_before_anything_is_spent(wisdom, tmp_path, state):
@@ -232,6 +236,21 @@ def test_publish_checks_the_pull_request_and_the_configuration(wisdom, tmp_path)
     path.write_text(review.model_dump_json())
     fake = FakeAzure(config=text)
     assert wisdom(fake, "azure-publish", "--pr", 7, "--result", path) == 2
+    assert fake.threads == []
+
+
+def test_nothing_is_posted_without_a_readable_configuration_or_a_review(wisdom, tmp_path):
+    review = result(finding(), config_sha256=Config().sha256())
+    review.pr.repo = "My Shop/shop"
+    path = tmp_path / "result.json"
+    path.write_text(review.model_dump_json())
+    fake = FakeAzure(config_status=500)
+    assert wisdom(fake, "azure-publish", "--pr", 7, "--result", path) == 2
+    assert fake.threads == []
+    review.files_reviewed = []
+    path.write_text(review.model_dump_json())
+    fake = FakeAzure()
+    assert wisdom(fake, "azure-publish", "--pr", 7, "--result", path) == 0
     assert fake.threads == []
 
 
