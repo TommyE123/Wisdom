@@ -9,7 +9,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from . import __version__
+from . import __version__, azure
 from .config import DEFAULT_PATH, OVERLAY_ENV, Config, ConfigError, load_config
 from .engine import Engine, EngineError
 from .gateway import Gateway
@@ -152,6 +152,29 @@ def cmd_publish(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_azure_resolve(args: argparse.Namespace) -> int:
+    """Find the commits of an Azure DevOps pull request."""
+    pr = azure.Azure(os.environ, args.pr).pull()
+    args.out.write_text(pr.model_dump_json(indent=2), encoding="utf-8")
+    log.info("reviewing #%d at %s against %s", pr.number, pr.head_sha, pr.base_sha)
+    return 0
+
+
+def cmd_azure_publish(args: argparse.Namespace) -> int:
+    """Post a result as comments, after checking it belongs to this pull request."""
+    result = ReviewResult.model_validate_json(args.result.read_bytes())
+    client = azure.Azure(os.environ, args.pr)
+    pr = client.pull()
+    if (result.pr.repo, result.pr.number) != (pr.repo, pr.number):
+        raise ConfigError("the result belongs to a different pull request")
+    config = client.config_at(pr.base_sha)
+    if config.sha256() != result.config_sha256:
+        raise ConfigError("the configuration has changed since the review; start a new review")
+    if url := azure.publish(client, result, config, pr):
+        log.info("published %s", url)
+    return 0
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="wisdom", description="Many minds. One considered verdict."
@@ -208,6 +231,16 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--config-path", default=DEFAULT_PATH)
     p.set_defaults(run=cmd_publish)
 
+    p = commands.add_parser("azure-resolve", help="find the commits, in Azure DevOps")
+    p.add_argument("--pr", type=int, required=True)
+    p.add_argument("--out", type=Path, default=Path("pr.json"))
+    p.set_defaults(run=cmd_azure_resolve)
+
+    p = commands.add_parser("azure-publish", help="post a result as comments, in Azure DevOps")
+    p.add_argument("--pr", type=int, required=True)
+    p.add_argument("--result", type=Path, required=True)
+    p.set_defaults(run=cmd_azure_publish)
+
     return parser
 
 
@@ -218,7 +251,9 @@ def main() -> None:
     args = _parser().parse_args()
     try:
         sys.exit(args.run(args))
-    except (ConfigError, EngineError, RepoError, GitHubError, ValidationError, OSError) as exc:
+    except (
+        ConfigError, EngineError, RepoError, GitHubError, azure.AzureError, ValidationError, OSError,
+    ) as exc:  # fmt: skip
         text = (
             f"invalid data ({exc.error_count()} problems)"
             if isinstance(exc, ValidationError)

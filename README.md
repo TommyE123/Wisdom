@@ -9,7 +9,7 @@
 [![Licence: MIT][licence-badge]](LICENSE)
 
 Wisdom asks two or more AI models to review the same pull request, checks what they say against your
-code, and posts one GitHub review.
+code, and posts one review. It works in GitHub and Azure DevOps.
 
 A single model misses bugs and makes some up. Several models miss different ones, but nobody wants to
 read several reviews. Wisdom does the reading:
@@ -36,6 +36,8 @@ diff, with a suggested fix that you can apply when there is one. Serious bugs ge
 sequence of steps explains them best.*
 
 ## Quick start
+
+This is for GitHub. For Azure DevOps, follow [its own setup page](docs/azure-devops-setup.md).
 
 You need admin access to a repository and an [OpenRouter](https://openrouter.ai) account with some
 credit. One OpenRouter key covers every default model.
@@ -71,7 +73,7 @@ flowchart TB
     verify --> sweep[Search for what everyone missed]
     sweep -->|same checks| verify
     sweep --> verdict{Verdict, by plain code}
-    verdict --> review([One GitHub review])
+    verdict --> review([One review])
 ```
 
 1. Each reviewer runs [OpenCodeReview][ocr] on its own.

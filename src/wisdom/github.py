@@ -11,7 +11,7 @@ import httpx
 
 from .config import DEFAULT_PATH, Config, ConfigError, Publish, parse_config
 from .models import PullRequest, ReviewResult, Verdict
-from .pipeline import decide, gaps
+from .pipeline import recheck
 from .report import (
     REVIEW_MARK,
     inline_comment,
@@ -266,21 +266,11 @@ def publish(
     mine = (i for i, r in enumerate(own) if r["body"].rstrip().endswith(identifier))
     published = next(mine, None)
 
-    # Recomputed here, so an edited artifact cannot turn findings or gaps into an approval.
-    missing = gaps(result.reviewers, result.adjudication, config)
-    complete = result.complete and not missing
-    verdict = decide(result.findings, complete, policy)
-    result = result.model_copy(
-        update={
-            "verdict": verdict,
-            "complete": complete,
-            "incomplete_reasons": result.incomplete_reasons or missing,
-        }
-    )
+    result = recheck(result, config)
     if not policy.diagrams:
         result = without_diagrams(result)
     event, notes, current = _event(github, result, policy, trusted_base)
-    clean = complete and current and verdict is not Verdict.request_changes
+    clean = result.complete and current and result.verdict is not Verdict.request_changes
     if published is not None:
         log.info("this result is already published")
         if clean:  # lifting an earlier request for changes may have failed; a later one stands

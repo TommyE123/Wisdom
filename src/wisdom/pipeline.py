@@ -88,6 +88,19 @@ def gaps(runs: list[ReviewerRun], adjudication: Adjudication, config: Config) ->
     return reasons
 
 
+def recheck(result: ReviewResult, config: Config) -> ReviewResult:
+    """Work out the verdict again, so an edited artifact can't turn findings or gaps into approval."""
+    missing = gaps(result.reviewers, result.adjudication, config)
+    complete = result.complete and not missing
+    return result.model_copy(
+        update={
+            "verdict": decide(result.findings, complete, config.publish),
+            "complete": complete,
+            "incomplete_reasons": result.incomplete_reasons or missing,
+        }
+    )
+
+
 def _could_hide_code(entry: dict[str, Any], repo: Repo) -> bool:
     path = str(entry["path"])
     if entry.get("will_review"):
