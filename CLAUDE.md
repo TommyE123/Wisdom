@@ -142,9 +142,10 @@ pull request content).
   and their configuration). Docs, comments, formatting, or metadata only is not substantive, except
   for agent-governance files, which are substantive even when the diff is only documentation or
   configuration. If in doubt, treat it as substantive.
-- CodeRabbit isn't installed on this repository. `.coderabbit.yaml` keeps its automatic reviews
-  disabled if the user installs it. Never request a CodeRabbit full review or follow-up review
-  (`@coderabbitai full review` or `@coderabbitai review`) unless the user tells you to. When the
+- CodeRabbit is installed, and `.coderabbit.yaml` keeps its automatic reviews off so they don't use
+  up the free allowance. The user starts each review by ticking "Trigger review" in its comment on
+  the PR. Never tick that box, or request a CodeRabbit full review or follow-up review
+  (`@coderabbitai full review` or `@coderabbitai review`), unless the user tells you to. When the
   user does, run the `coderabbit-review` skill. It is an independent gate, not a step in a sequence
   with the agents.
 - A PR is only ready for the owner when CI is green on the current head, including MegaLinter and the
