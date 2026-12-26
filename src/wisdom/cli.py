@@ -169,7 +169,7 @@ def cmd_azure_publish(args: argparse.Namespace) -> int:
     pr = client.pull()
     if (result.pr.repo, result.pr.number) != (pr.repo, pr.number):
         raise ConfigError("the result belongs to a different pull request")
-    config = client.config_at(pr.base_sha, _overlay())
+    config = client.config_at(pr.base_sha)
     if config.sha256() != result.config_sha256:
         raise ConfigError("the configuration has changed since the review; start a new review")
     if url := azure.publish(client, result, config, pr):

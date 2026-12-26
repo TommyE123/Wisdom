@@ -19,6 +19,7 @@ ENV = {
     "SYSTEM_COLLECTIONURI": "https://dev.azure.com/acme/",
     "SYSTEM_TEAMPROJECTID": "p1",
     "BUILD_REPOSITORY_ID": "r1",
+    "BUILD_SOURCEBRANCH": "refs/heads/main",
     "SYSTEM_ACCESSTOKEN": "job-token",
 }
 PAGE = "https://dev.azure.com/acme/My%20Shop/_git/shop/pullrequest/7?discussionId="
@@ -29,6 +30,7 @@ class FakeAzure:
 
     def __init__(self, **state):
         self.status = state.get("status", "active")
+        self.target = state.get("target", "refs/heads/main")
         self.head = state.get("head", HEAD)
         self.config = state.get("config")
         self.reject_lines = state.get("reject_lines", False)
@@ -56,16 +58,20 @@ class FakeAzure:
         pull = {
             "status": self.status,
             "title": "T",
-            "targetRefName": "refs/heads/main",
-            "lastMergeSourceCommit": {"commitId": self.head},
+            "targetRefName": self.target,
             "repository": {"name": "shop", "project": {"name": "My Shop"}},
         }
+        pushes = [
+            {"id": 1, "sourceRefCommit": {"commitId": "9" * 40}},
+            {"id": 2, "sourceRefCommit": {"commitId": self.head}},
+        ]
         refs = [
             {"name": "refs/heads/main-old", "objectId": "0" * 40},
             {"name": "refs/heads/main", "objectId": "b" * 40},
         ]
         return httpx.Response(200, json={
             "pullRequests/7": pull,
+            "pullRequests/7/iterations": {"value": pushes},
             "pullRequests/7/threads": {"value": self.threads},
             "refs": {"value": refs},
         }[path])  # fmt: skip
@@ -193,7 +199,8 @@ def test_resolve_pins_the_commits(wisdom, tmp_path):
     "state",
     [
         {"status": "completed"},
-        {"head": None},
+        # Whoever opens a pull request picks its target, and with it the settings.
+        {"target": "refs/heads/main-old"},
         # What a rejected token can get: a sign-in page that looks like success.
         {"reply": httpx.Response(203, text="<html>Sign in</html>")},
         {"reply": httpx.Response(500, json=[])},
@@ -235,6 +242,7 @@ def test_the_example_keeps_the_key_and_the_token_apart():
     assert len(keyed) == 1
     assert "AccessToken" not in keyed[0]
     assert "commands: restricted" in keyed[0]
+    assert 'WISDOM_CONFIG: ""' in keyed[0]
     review, publish = EXAMPLE.split("- stage: Publish")
     assert review.count("- group:") == 1
     assert "- group:" not in publish

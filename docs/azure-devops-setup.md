@@ -11,8 +11,9 @@ Wisdom, with a credit limit on it.
 
 ## Set it up
 
-1. **Store the key.** Under **Pipelines > Library**, add a variable group called `wisdom`. Add a
-   variable called `OPENROUTER_API_KEY` and lock it, so that it is secret.
+1. **Store the key.** Under **Pipelines > Library**, add a variable group called `wisdom`. Create it
+   yourself, because its creator always stays an administrator. Add a variable called
+   `OPENROUTER_API_KEY` and lock it, so that it is secret.
 2. **Require your approval.** In that group, open **Approvals and checks**, add **Approvals** and
    name only yourself. Allow approvers to approve their own runs.
 3. **Be the group's only administrator.** Its administrators can bypass the approval, and by
@@ -22,8 +23,12 @@ Wisdom, with a credit limit on it.
 4. **Add the pipeline.** Copy [`examples/azure-pipelines.yml`](../examples/azure-pipelines.yml) to
    your default branch as `wisdom.yml`, with `main` in `WISDOM_COMMIT` replaced by a full commit
    SHA from this repository. Under **Pipelines**, create a pipeline from that file.
-5. **Let it comment.** Under **Project settings > Repositories > Security**, give the account named
-   *your project* **Build Service** the **Contribute to pull requests** permission.
+5. **Lock the pipeline's settings.** In the pipeline, open **Manage security**, turn off inheritance
+   and allow only yourself to **Edit build pipeline**. By default every contributor can, and a
+   variable added there reaches the step that holds your key.
+6. **Let it comment.** Under **Project settings > Repositories > Security**, give the account named
+   *your project* **Build Service** the **Contribute to pull requests** permission. If posting is
+   still refused, give it to **Project Collection Build Service** too.
 
 ## Review a pull request
 
@@ -34,7 +39,7 @@ number. Then approve the run.
 remove the approval, but someone could edit it on another branch and ask you to approve a run that
 copies your key.
 
-If posting fails, for example because step 5 was missed, fix the cause and re-run only the failed
+If posting fails, for example because step 6 was missed, fix the cause and re-run only the failed
 **Publish** stage. The review isn't paid for again.
 
 ## What is different from GitHub
@@ -44,5 +49,8 @@ If posting fails, for example because step 5 was missed, fix the cause and re-ru
   only when it asks for changes.
 - **You always start it by hand**, so `when` under `[review]` does nothing. Neither does `approve` or
   `diagrams` under `[publish]`.
-- **Everything else is the same**, including the [configuration](configuration.md). Wisdom reads
-  `.github/wisdom.toml` from the target branch.
+- **It reviews only pull requests into the branch you run it from.** Whoever opens a pull request
+  picks its target, and that branch's settings decide where your key is sent.
+- **Settings come only from `.github/wisdom.toml`** on the target branch, with the same
+  [options](configuration.md). `WISDOM_CONFIG` isn't used. A key for another provider needs its own
+  line beside `OPENROUTER_API_KEY` in the pipeline file.

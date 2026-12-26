@@ -51,11 +51,12 @@ class Azure:
             "SYSTEM_COLLECTIONURI",
             "SYSTEM_TEAMPROJECTID",
             "BUILD_REPOSITORY_ID",
+            "BUILD_SOURCEBRANCH",
             "SYSTEM_ACCESSTOKEN",
         )
         if missing := [name for name in names if not env.get(name)]:
             raise AzureError(f"not set: {', '.join(missing)}")
-        organization, project, repo, token = (env[name] for name in names)
+        organization, project, repo, self.branch, token = (env[name] for name in names)
         self.organization = organization.rstrip("/")
         self.number = number
         self.git = f"{project}/_apis/git/repositories/{repo}"
@@ -86,23 +87,28 @@ class Azure:
         if data["status"] != "active":
             raise AzureError("the pull request is not open")
         target = data["targetRefName"]
+        if target != self.branch:
+            # Its settings could send the key elsewhere, and whoever opens it picks the target.
+            raise AzureError(f"only pull requests into {self.branch} are reviewed in this run")
         # The filter matches the start of a name, so it can also return other branches.
         params = API | {"filter": target.removeprefix("refs/")}
         refs = self.request("GET", f"{self.git}/refs", params=params).json()["value"]
         base = next((ref["objectId"] for ref in refs if ref["name"] == target), None)
-        head = (data.get("lastMergeSourceCommit") or {}).get("commitId")
-        if not base or not head:
-            raise AzureError("could not find the pull request's commits")
+        if not base:
+            raise AzureError(f"{target} was not found")
+        # Not `lastMergeSourceCommit`, which stays behind until Azure has tried the merge again.
+        pushes = self.request("GET", f"{path}/iterations", params=API).json()["value"]
+        newest = max(pushes, key=lambda push: push["id"])
         return PullRequest(
             repo=f"{data['repository']['project']['name']}/{data['repository']['name']}",
             number=self.number,
             title=data.get("title") or "",
             body=data.get("description") or "",
             base_sha=base,
-            head_sha=head,
+            head_sha=newest["sourceRefCommit"]["commitId"],
         )
 
-    def config_at(self, sha: str, overlay: str = "") -> Config:
+    def config_at(self, sha: str) -> Config:
         """The configuration file at a commit, or the defaults if there is none."""
         version = {"versionDescriptor.version": sha, "versionDescriptor.versionType": "commit"}
         params = API | version | {"path": f"/{DEFAULT_PATH}", "download": "true"}
@@ -112,7 +118,7 @@ class Azure:
             if exc.status != HTTPStatus.NOT_FOUND:
                 raise
             text = ""
-        return parse_config(text, overlay)
+        return parse_config(text)
 
     def own_threads(self) -> dict[int, str]:
         """The first comment of each thread Wisdom started. Anyone can copy a marker."""

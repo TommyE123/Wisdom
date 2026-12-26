@@ -67,6 +67,7 @@ stages:
               settableVariables: none
             env:
               OPENROUTER_API_KEY: $(OPENROUTER_API_KEY)
+              WISDOM_CONFIG: "" # Settings come only from the target branch.
 
           - publish: $(Pipeline.Workspace)/result.json
             artifact: wisdom-result
