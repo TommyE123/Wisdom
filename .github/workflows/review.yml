@@ -64,8 +64,8 @@ defaults:
 jobs:
   resolve:
     name: Resolve
-    # Forks and Dependabot get no secrets on pull_request events, so those wait for a maintainer's
-    # request. `wisdom resolve` checks again, and checks that a commenter has write access.
+    # Forks and Dependabot get no secrets on pull_request events, so those wait for the owner's
+    # request. `wisdom resolve` checks again, and checks that the owner started this.
     if: >-
       inputs.preflight ||
       github.event_name == 'workflow_dispatch' ||
@@ -138,7 +138,11 @@ jobs:
   review:
     name: ${{ inputs.preflight && 'Preflight' || 'Review' }}
     needs: resolve
-    if: needs.resolve.outputs.proceed == 'true'
+    # A re-run keeps the first person as `actor`, and need not repeat the owner check above. So nobody
+    # else can pay for a review again by re-running it.
+    if: >-
+      needs.resolve.outputs.proceed == 'true' &&
+      (inputs.preflight || github.triggering_actor == github.actor)
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:
@@ -149,6 +153,7 @@ jobs:
     concurrency:
       group: >-
         ${{ needs.resolve.outputs.proceed == 'true'
+        && (inputs.preflight || github.triggering_actor == github.actor)
         && format('wisdom-{0}-{1}', inputs.preflight && 'preflight' || 'review', inputs.pr-number)
         || format('wisdom-skipped-{0}', github.run_id) }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}

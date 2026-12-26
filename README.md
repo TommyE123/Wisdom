@@ -48,10 +48,11 @@ credit. One OpenRouter key covers every default model.
 4. **Check it for free.** Open **Actions > Wisdom > Run workflow**, enter a pull request number and
    tick **Only check the setup**. No model is called.
 
-Every push to a pull request should then start a review, and so should commenting `/wisdom review`.
+To start a review, comment `/wisdom review` on a pull request. Only the repository's owner can, because
+each review spends the owner's money. Nothing starts by itself.
 
-- **Prefer fewer reviews?** Set it to review
-  [once for each pull request, or only when asked](docs/github-setup.md#choosing-how-often-it-runs).
+- **Want automatic reviews?** Turn them on for
+  [your own pushes and pull requests](docs/github-setup.md#choosing-how-often-it-runs).
 - **Other models?** Change them in
   [a GitHub setting](docs/github-setup.md#changing-models-without-editing-a-file), with no code to edit.
 - **Its own name and owl?** Post as [your own GitHub App](docs/github-setup.md#posting-under-its-own-name-and-picture).
@@ -91,7 +92,7 @@ You pay the model providers directly. Wisdom adds nothing.
   prices being right.
 - 40% is kept back for checking findings, so the reviewers can't use it all.
 - The published review shows what each model cost.
-- The cap is for each review, and every push starts another. Set a credit limit on the key as well.
+- The cap is for each review, not each month. Set a credit limit on the key as well.
 
 [Configuration](docs/configuration.md#controlling-cost) covers ways to spend less.
 
@@ -101,7 +102,7 @@ You pay the model providers directly. Wisdom adds nothing.
   request, so it can't change how it is reviewed.
 - The step that talks to models can't write to GitHub. The job that publishes has no provider key.
 - The review engine never sees your key. It gets a throwaway token for a local gateway.
-- Pull requests from forks are reviewed only when someone with write access asks.
+- Only the repository's owner can start a review. Forks are never reviewed automatically.
 - **Your code is sent to the model providers.** If it must not leave your organisation, don't use
   Wisdom on it.
 

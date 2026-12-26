@@ -162,7 +162,7 @@ def test_resolve_hands_the_commits_to_the_next_job(wisdom, monkeypatch, tmp_path
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
     fake = FakeGitHub(fork=True)
     monkeypatch.setattr(cli, "_github", lambda _: fake.github)
-    args = ["resolve", "--github-repo", "acme/shop", "--pr", 7, "--out", out]
+    args = ["resolve", "--github-repo", "acme/shop", "--pr", 7, "--actor", "owner", "--out", out]
     assert wisdom(*args) == 0
     assert PullRequest.model_validate_json(out.read_text()).head_sha == HEAD
     assert output.read_text() == f"proceed=true\nbase={'b' * 40}\nhead={HEAD}\ntrusted-base=true\n"

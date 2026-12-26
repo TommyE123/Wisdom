@@ -116,7 +116,7 @@ def test_resolve_says_why_it_does_not_review(monkeypatch, tmp_path):
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
     monkeypatch.chdir(tmp_path)
     command = ["resolve", "--github-repo", "acme/shop", "--pr", 7, "--event", "pull_request"]
-    command += ["--action", "opened", "--config-path", "ci/w.toml"]
+    command += ["--actor", "owner", "--action", "opened", "--config-path", "ci/w.toml"]
     assert wisdom(monkeypatch, *command) == 0
     assert outputs.read_text() == "proceed=false\n"
     assert "review.when is 'manual'" in summary.read_text()
@@ -141,7 +141,7 @@ def test_a_partly_configured_app_stops_before_any_review(
     monkeypatch.setattr(cli, "_github", lambda args: FakeGitHub().github)
     monkeypatch.setenv("WISDOM_APP_PRIVATE_KEY", key)
     monkeypatch.chdir(tmp_path)
-    command = ["resolve", "--github-repo", "acme/shop", "--pr", 7]
+    command = ["resolve", "--github-repo", "acme/shop", "--pr", 7, "--actor", "owner"]
     command += ["--app-client-id", client_id, "--app-slug", slug]
     assert wisdom(monkeypatch, *command) == (2 if missing else 0)
     assert (tmp_path / "pr.json").exists() is not bool(missing)
