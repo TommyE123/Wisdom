@@ -587,6 +587,34 @@ def test_what_the_sweep_found_before_it_failed_is_still_checked(judge, monkeypat
     assert "503" in record.error
 
 
+def test_a_part_the_sweep_got_no_answer_for_makes_it_incomplete(repo, config, pr, monkeypatch):
+    monkeypatch.setattr("wisdom.adjudicate.DIFF_CHARS", 120)
+    short = config.adjudicator.model_copy(update={"max_steps": 3})
+    config = config.model_copy(update={"adjudicator": short})
+    silent = [{"role": "assistant", "content": "hm"}]
+    lane = FakeLane(*[silent] * 6, *[MISSED] * 3, submit(confirmed("S1")), SUMMARY)
+    findings, record, _ = Adjudicator(repo, config, lane, pr, [PATH]).run([])
+    assert [f.status for f in findings] == [Status.confirmed]  # the later parts were still searched
+    assert not record.swept
+    assert record.error == "the adjudicator did not submit a usable answer"
+
+
+@pytest.mark.parametrize(
+    ("ref", "cached"),
+    [
+        ({"provider": "openrouter", "model": "anthropic/claude-opus-5.6"}, True),
+        ({"provider": "openrouter", "model": "openai/gpt-6.2-sol"}, False),
+        ({"provider": "fake", "model": "anthropic/claude-opus-5.6"}, False),
+    ],
+)
+def test_caching_is_requested_where_it_is_opt_in(repo, config, pr, ref, cached):
+    chosen = config.adjudicator.model_copy(update=ref)
+    config = config.model_copy(update={"adjudicator": chosen})
+    lane = FakeLane(submit(confirmed()), EMPTY_SWEEP, SUMMARY)
+    Adjudicator(repo, config, lane, pr, [PATH]).run(cluster(ONE, repo))
+    assert all(("cache_control" in payload) is cached for payload in lane.payloads)
+
+
 def test_an_empty_answer_is_sent_back_in_a_valid_form(judge):
     *_, lane = judge(ONE, [{"content": None}], submit(confirmed()), EMPTY_SWEEP, SUMMARY)
     assert lane.payloads[1]["messages"][-2] == {"role": "assistant", "content": "(no answer)"}
