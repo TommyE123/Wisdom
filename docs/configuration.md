@@ -44,10 +44,9 @@ approve = false                # allow approvals; see below
 show_reviewers = true          # say who found what, and what each model cost
 diagrams = true                # draw how critical and high bugs happen, when that helps
 
-[adjudicator]                  # checks every finding
+[adjudicator]                  # checks what the reviewers found
 provider = "openrouter"
 model = "anthropic/claude-opus-5.6"
-sweep = true                   # also look for bugs that every reviewer missed
 batch_size = 8                 # findings checked in one conversation, 1-30
 max_steps = 30                 # roughly, model calls in one conversation, 3-100
 timeout_minutes = 20           # for all of adjudication
@@ -163,15 +162,11 @@ To spend less, in rough order of effect:
 1. **Use fewer or cheaper reviewers.** Two different companies already give you a second opinion.
 2. **Exclude files that don't need review**, such as generated or vendored code.
 3. **Keep `effort = "low"`.** Each step up adds a round over the same files.
-4. **Turn off `sweep`.** You lose the search for bugs that everyone missed.
-5. **Review only when asked.** This is the default, `when = "manual"`.
+4. **Review only when asked.** This is the default, `when = "manual"`.
 
-For example, two reviewers and no sweep:
+For example, a panel of two:
 
 ```toml
-[adjudicator]
-sweep = false
-
 [[reviewers]]
 name = "DeepSeek"
 model = "deepseek/deepseek-v4.1-flash-1214"

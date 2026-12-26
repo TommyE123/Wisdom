@@ -246,3 +246,23 @@ def test_git_gets_no_secrets_and_a_time_limit(monkeypatch, repo):
     # A command that waits for a password would hang the whole review.
     assert options["env"]["GIT_TERMINAL_PROMPT"] == "0"
     assert options["timeout"] > 0
+
+
+@pytest.mark.parametrize(
+    ("path", "quote", "line", "real"),
+    [
+        ("shop/pricing.py", "    return total(items) / len(items)", 0, True),
+        ("shop/pricing.py", "len(items)", 0, True),  # part of a line
+        ("shop/pricing.py", "+def average(items):\n+    ...", 0, True),  # copied from the diff
+        ("shop/pricing.py", "    if percent < 0 or percent > 100:", 0, True),  # removed here
+        ("shop/pricing.py", "launch_missiles()", 1, False),
+        ("shop/pricing.py", "", 0, True),  # about the whole file
+        ("shop/pricing.py", "}", 10, True),  # too little to look for, so the line decides
+        ("shop/pricing.py", "", 500, False),
+        ("shop/cart.py", "return discount(", 0, True),  # not changed here, but real
+        ("docs/old.md", "old notes", 1, True),  # deleted
+        ("shop/nowhere.py", "", 0, False),
+    ],
+)
+def test_whether_a_finding_points_at_real_code(repo, path, quote, line, real):
+    assert repo.shows(path, quote, line) is real

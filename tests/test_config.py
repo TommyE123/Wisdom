@@ -96,7 +96,7 @@ name = "B"
 model = "b/b"
 [adjudicator]
 model = "judge/old"
-sweep = false
+batch_size = 3
 input_price = 0.1
 output_price = 0.2
 """
@@ -116,9 +116,9 @@ def test_an_empty_overlay_changes_nothing(empty):
 
 def test_a_new_model_does_not_keep_the_old_models_prices():
     adjudicator = parse_config(FILE, '[adjudicator]\nmodel = "judge/new"').adjudicator
-    assert (adjudicator.model, adjudicator.sweep) == ("judge/new", False)
+    assert (adjudicator.model, adjudicator.batch_size) == ("judge/new", 3)
     assert (adjudicator.input_price, adjudicator.output_price) == (None, None)
-    assert parse_config(FILE, "[adjudicator]\nsweep = true").adjudicator.input_price == 0.1
+    assert parse_config(FILE, "[adjudicator]\nbatch_size = 4").adjudicator.input_price == 0.1
 
 
 @pytest.mark.parametrize(

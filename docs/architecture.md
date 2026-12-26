@@ -24,11 +24,11 @@
         v
   normalise -> deduplicate mechanically (attribution kept)
         v
-  adjudicate: verify each candidate against source, blind to who raised it
+  drop findings that point at code the head commit doesn't have (plain code)
         v
-  sweep: look for what everyone missed -> verified by a fresh session, same rules
+  adjudicate: check each finding against source, merge duplicates, blind to who raised it
         v
-  compose: merge remaining duplicates, write the summary
+  compose: write the summary
         v
   verdict (plain code, not a model) -> result.json (artifact)
         |
@@ -48,7 +48,7 @@
 | `engine.py`     | OpenCodeReview: version check, isolated run, output parsing     |
 | `panel.py`      | Parallel, failure-tolerant execution of the reviewers           |
 | `findings.py`   | Normalisation and mechanical deduplication                      |
-| `adjudicate.py` | Verification, sweep and composition                             |
+| `adjudicate.py` | Verification and composition                                    |
 | `pipeline.py`   | Ties the stages together and computes the verdict               |
 | `report.py`     | Renders the review; neutralises untrusted text                  |
 | `github.py`     | GitHub API access and publishing                                |
@@ -56,10 +56,25 @@
 
 ## Decisions and why
 
-**OpenCodeReview is the review engine.** Wisdom never asks a model to "review this diff" itself,
-apart from the adjudicator's sweep. OCR selects files, groups them, runs its agent loop and locates
-comments. OCR's own concurrency parallelises files within one model; Wisdom's panel is separate OCR
-processes.
+**OpenCodeReview is the review engine.** Wisdom never asks a model to "review this diff" itself.
+OCR selects files, groups them, runs its agent loop and locates comments. OCR's own concurrency
+parallelises files within one model; Wisdom's panel is separate OCR processes.
+
+**The adjudicator doesn't look for bugs.** It makes one pass over what the reviewers found: it merges
+duplicates, rejects what is clearly wrong and leaves what it can't settle as a question. An earlier
+version also searched the diff for bugs that everyone had missed. That cost more model calls and made
+the adjudicator the judge of its own findings.
+
+**Findings must point at real code before the adjudicator sees them.** Plain code rejects a finding
+if none of the lines it quotes is in the file at the head commit or among the lines the pull request
+removed. That saves model calls on invented code. The check is lenient, because a model that quotes
+badly may still be right: part of one line is enough. Rejected findings stay in `result.json`.
+
+**A reviewer that doesn't name its commit is kept, with a note.** OCR reports the commit it reviewed.
+If that is another commit, the reviewer failed. If it is missing, throwing the findings away could
+lose a real bug, so they go through the same checks and the review says that the commit couldn't be
+confirmed. Such a reviewer doesn't count towards the `min_reviewers` that a complete review needs, so
+it can never be what makes a review clean.
 
 **The base commit is checked out, never the head.** OCR 1.15.1 loads `.opencodereview/rule.json`
 from the working tree. With the PR head checked out, a PR can add an `exclude` rule and hide its own

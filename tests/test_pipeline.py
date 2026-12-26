@@ -21,12 +21,10 @@ BUG = {"path": PATH, "content": "Division by zero", "start_line": 10, "end_line"
 
 
 def judge(request):
-    """An adjudicator that confirms everything and finds nothing new."""
+    """An adjudicator that confirms everything."""
     system = json.loads(request.content)["messages"][0]["content"]
     if "Write a short summary" in system:
         answer = {"summary": "Adds average."}
-    elif "Look for important defects they missed" in system:
-        answer = {"findings": []}
     else:
         decision = {
             "id": "C1", "status": "confirmed", "severity": "high", "title": "Crashes", "problem": "p",
@@ -66,8 +64,8 @@ def test_a_whole_review(go, repo, pr):
     assert (first.files_selected, first.files_completed) == (1, 1)
     assert (outcome.files_reviewed, outcome.files_excluded) == ([PATH], ["logo.png"])
     assert (outcome.pr, outcome.merge_base, outcome.engine_version) == (pr, repo.base, VERSION)
-    assert (outcome.total.calls, outcome.total.input_tokens) == (3, 30)
-    assert outcome.total.cost_usd == pytest.approx(0.03)
+    assert (outcome.total.calls, outcome.total.input_tokens) == (2, 20)
+    assert outcome.total.cost_usd == pytest.approx(0.02)
     assert outcome.budget_usd == 5
     assert outcome.summary == "Adds average."
 
@@ -191,16 +189,33 @@ def test_preview_without_files(fake_engine, repo, config):
 def test_every_gap_is_reported(config):
     record = result().adjudication
     assert gaps([run("Alpha"), run("Beta")], record, config) == []
-    unfinished = record.model_copy(update={"verified": False, "swept": False, "error": "timed out"})
+    unfinished = record.model_copy(update={"verified": False, "error": "timed out"})
     assert gaps([run("Alpha"), run("Beta", state="partial")], unfinished, config) == [
         "only 1 of 2 reviewers finished (2 required)",
         "not every finding could be adjudicated",
-        "the search for missed defects did not finish",
         "adjudication stopped: timed out",
     ]
     # Only the summary failed: the review itself is complete.
     late = record.model_copy(update={"error": "timed out"})
     assert gaps([run("Alpha"), run("Beta")], late, config) == []
+
+
+def test_a_clean_result_needs_enough_reviewers_with_a_confirmed_commit(go, repo):
+    clean, unnamed = report(head=repo.head), report(head=None)
+    enough = go(alpha=clean, beta=clean, gamma=unnamed)
+    assert (enough.complete, enough.verdict) == (True, Verdict.approve)
+    short = go(alpha=clean, beta=unnamed, gamma=unnamed)
+    assert short.incomplete_reasons == [
+        "only 1 of 3 reviewers finished on a confirmed commit (2 required)"
+    ]
+    assert short.verdict is Verdict.comment
+
+
+def test_an_unnamed_commit_loses_no_finding(go, repo):
+    clean = report(head=repo.head)
+    outcome = go(alpha=report(BUG, head=None), beta=clean, gamma=clean)
+    assert [f.reviewers for f in outcome.findings] == [["Alpha"]]
+    assert outcome.verdict is Verdict.request_changes
 
 
 def test_one_reviewer_listed_twice_counts_once(config):

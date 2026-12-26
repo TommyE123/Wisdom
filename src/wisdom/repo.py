@@ -264,6 +264,23 @@ class Repo:
         blocks = groupby(diff.removed, key=lambda line: line[0])
         return any(find_lines([_squash(text) for _, text in block], needle) for _, block in blocks)
 
+    def shows(self, path: str, quote: str, line: int) -> bool:
+        """Whether a finding points at code that is in the head commit, or that this change removed.
+
+        Deliberately lenient: one quoted line, or part of one, is enough. A model that quotes badly may
+        still be right, and what passes is checked properly afterwards.
+        """
+        content, diff = self.read(path), self.files.get(path)
+        if content is None:  # deleted or unreadable, so there is nothing to compare with
+            return diff is not None
+        lines = content.split("\n")
+        lines += [text for _, text in diff.removed] if diff else []
+        quoted = [_squash(q.lstrip("+- \t")) for q in quote.split("\n") if quote_lines(q)]
+        if not quoted:
+            return line <= len(lines)
+        real = [_squash(text) for text in lines]
+        return any(q in text for q in quoted for text in real)
+
     def lines(self, path: str, start: int, end: int) -> str:
         content = self.read(path) or ""
         return "\n".join(content.split("\n")[start - 1 : end])

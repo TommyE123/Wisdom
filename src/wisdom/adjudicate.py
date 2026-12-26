@@ -1,4 +1,4 @@
-"""Adjudication: verify every candidate against the source, then look for what everyone missed.
+"""Adjudication: one pass over the reviewers' findings, against the source. It never looks for new ones.
 
 There is no voting. The adjudicator is never told who, or how many, raised a candidate. Its own word is not
 enough either: `confirmed` requires quoted code that Wisdom finds at the head commit and can tie to the diff.
@@ -13,14 +13,13 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from .findings import cluster, fingerprint
+from .findings import fingerprint
 from .models import (
     Adjudication,
     Anchor,
     Candidate,
     Finding,
     PullRequest,
-    RawFinding,
     Severity,
     Status,
     Steps,
@@ -36,10 +35,11 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("wisdom")
 
-SWEEP = "adjudicator"  # attribution for findings the panel missed
 DIFF_CHARS = 60_000
 TOOL_CHARS = 24_000
 MAX_CORRECTIONS = 2
+NO_DECISION = "Adjudication did not reach a usable decision."
+NOT_REAL = "Rejected by Wisdom: the code it points at is not in the head commit."
 RETRYABLE = {408, 429, 500, 502, 503, 504, 524, 529}
 # What must be echoed back in history. Some providers require their reasoning fields to be preserved.
 _KEEP = ("role", "content", "tool_calls", "reasoning_details", "reasoning_content")
@@ -115,22 +115,6 @@ class Decisions(Submission):
     decisions: list[Decision]
 
 
-class Missed(Submission):
-    """A defect the panel did not report."""
-
-    path: str
-    code: str = Field(description="The faulty lines copied verbatim from the file at head")
-    severity: Severity
-    category: str = "bug"
-    message: str = Field(description="What is wrong, how it happens and the consequence")
-
-
-class Sweep(Submission):
-    """Defects the panel missed. May be empty."""
-
-    findings: list[Missed]
-
-
 class Summary(Submission):
     """The review's opening summary."""
 
@@ -151,13 +135,13 @@ VERIFY = (
     + """
 
 You receive candidate findings. Each is a claim that may be wrong. For each one, read the real code, its \
-callers and its definitions, and try to disprove the claim. Then choose:
+callers and its definitions, and try to disprove the claim. Do not look for other defects. Then choose:
 - confirmed: you traced it in the source, it is a real defect, and this pull request introduces, exposes or \
 worsens it. Quote the faulty code verbatim.
-- needs_human: plausible and important, but it depends on something the repository cannot settle, such as \
-intent, configuration or external behaviour. Say exactly what a person must check. Not a dumping ground for doubt.
-- rejected: wrong, unsupported, already handled elsewhere, pre-existing and unaffected by this change, or \
-merely a matter of taste.
+- needs_human: you could neither confirm it nor show that it is wrong, for example because it depends on \
+intent, configuration or external behaviour. Say exactly what a person must check.
+- rejected: clearly wrong. The source shows that it cannot happen, is already handled elsewhere, or is \
+pre-existing and unaffected by this change. Also anything that is merely a matter of taste.
 - duplicate: the same underlying defect as another listed id. Set duplicate_of. Two different defects on \
 the same line are not duplicates.
 
@@ -172,17 +156,6 @@ DIAGRAM = """
 For a confirmed critical or high finding, also give `steps` if a sequence of 2-8 events shows how it goes wrong \
 better than the prose does. Use at most 6 parts of the system, with names of at most 40 characters. \
 Otherwise leave `steps` out."""
-
-SWEEP_PROMPT = (
-    RULES
-    + """
-
-Several reviewers have already examined this pull request. Look for important defects they missed: broken \
-logic, unhandled failure, security holes, data loss, races, broken callers of changed code. Read the \
-surrounding code, not just the diff. Report only defects this change introduces or exposes that you can \
-trace in the source. No style, no speculation, nothing on the known list. An empty list is a good answer. \
-Then call submit."""
-)
 
 COMPOSE = (
     RULES
@@ -427,7 +400,7 @@ def _near(decision: Decision, candidate: Candidate) -> int:
 
 
 class Adjudicator:
-    """Runs verification, the sweep and composition for one pull request."""
+    """Runs verification and composition for one pull request."""
 
     def __init__(
         self, repo: Repo, config: Config, lane: Caller, pr: PullRequest, reviewable: list[str]
@@ -450,8 +423,6 @@ class Adjudicator:
         try:
             self._verify(candidates)
             self.record.verified = True
-            if self.config.adjudicator.sweep:
-                self.record.swept = self._sweep(candidates)
             summary = self._compose()
         except AdjudicationError as exc:
             self.record.error = str(exc)
@@ -471,10 +442,19 @@ class Adjudicator:
     def _verify(self, candidates: list[Candidate]) -> None:
         """Decide every candidate. Any that couldn't be decided stay, as unverified."""
         try:
-            self._verify_batches(candidates)
+            real = []
+            for candidate in candidates:
+                if any(
+                    self.repo.shows(r.path, r.existing_code, r.start_line)
+                    for r in candidate.reports
+                ):
+                    real.append(candidate)
+                else:
+                    self.findings[candidate.id] = _undecided(candidate, Status.rejected, NOT_REAL)
+            self._verify_batches(real)
         finally:
             for candidate in candidates:
-                self.findings.setdefault(candidate.id, _unverified(candidate))
+                self.findings.setdefault(candidate.id, _undecided(candidate))
 
     def _verify_batches(self, candidates: list[Candidate]) -> None:
         size = self.config.adjudicator.batch_size
@@ -495,7 +475,7 @@ class Adjudicator:
             for candidate in batch:
                 decision = decided.get(candidate.id)
                 self.findings[candidate.id] = (
-                    self._finding(candidate, decision) if decision else _unverified(candidate)
+                    self._finding(candidate, decision) if decision else _undecided(candidate)
                 )
 
     def _verify_prompt(self, batch: list[Candidate]) -> str:
@@ -582,7 +562,7 @@ class Adjudicator:
         elif status not in (Status.duplicate, Status.needs_human) and self._problem(
             d, candidate, {}
         ):
-            return _unverified(candidate)
+            return _undecided(candidate)
         whole = anchor and self.repo.locate(d.path, d.code, _near(d, candidate))
         return Finding(
             id=candidate.id,
@@ -622,63 +602,6 @@ class Adjudicator:
                 finding.duplicate_of = target.id
                 target.reviewers = sorted({*target.reviewers, *finding.reviewers})
 
-    # Sweep
-
-    def _sweep(self, candidates: list[Candidate]) -> bool:
-        """Look for what everyone missed. False if part of the diff wasn't searched."""
-        failure: Exception | None = None
-        known = "\n".join(
-            f"- {c.path}:{c.start_line}: {c.reports[0].message[:200]}" for c in candidates
-        )
-        missed: list[RawFinding] = []
-        parts = self._sweep_parts()
-        for number, part in enumerate(parts, 1):
-            log.info("sweeping for missed defects (%d of %d)", number, len(parts))
-            prompt = f"{self._context()}\n\nAlready known, do not repeat:\n{known or '(nothing)'}\n\nDiff:\n{part}"
-            try:
-                found_here = self.session.run(SWEEP_PROMPT, prompt, Sweep).findings
-            except Exception as exc:
-                failure = exc
-                if isinstance(exc, NoAnswerError):
-                    continue
-                break  # what earlier parts found still has to be checked, or at least reported
-            for item in found_here:
-                found = self.repo.locate(item.path, item.code)
-                missed.append(
-                    RawFinding(
-                        reviewer=SWEEP, path=item.path, severity=item.severity, category=item.category[:40],
-                        message=item.message, existing_code=item.code,
-                        start_line=found.start if found else 0, end_line=found.end if found else 0,
-                    )
-                )  # fmt: skip
-        # A fresh session verifies these under the same rules, without knowing where they came from.
-        extra = [
-            c.model_copy(update={"id": f"S{i}"})
-            for i, c in enumerate(cluster(missed, self.repo), 1)
-        ]
-        self._verify(extra)
-        if failure is None:
-            return True
-        self.record.error = str(failure)
-        if not isinstance(failure, NoAnswerError):
-            raise failure
-        return False
-
-    def _sweep_parts(self) -> list[str]:
-        """The reviewable diff in prompt-sized parts, split between hunks, nothing dropped."""
-        parts: list[str] = []
-        current = ""
-        for path in self.reviewable:
-            diff = self.repo.files.get(path)
-            for hunk in diff.hunks if diff else []:
-                for i in range(0, len(hunk.text), DIFF_CHARS):
-                    piece = f"{diff.header}\n{hunk.text[i : i + DIFF_CHARS]}\n\n"  # type: ignore[union-attr]
-                    if current and len(current) + len(piece) > DIFF_CHARS:
-                        parts.append(current)
-                        current = ""
-                    current += piece
-        return [*parts, current] if current else parts
-
     # Composition
 
     def _compose(self) -> str:
@@ -703,16 +626,19 @@ def _describe(candidate: Candidate) -> str:
     return "\n".join(parts)
 
 
-def _unverified(candidate: Candidate) -> Finding:
+def _undecided(
+    candidate: Candidate, status: Status = Status.unverified, reason: str = NO_DECISION
+) -> Finding:
+    """A finding in the reviewer's own words, because the adjudicator gave none."""
     report = candidate.reports[0]
     return Finding(
         id=candidate.id,
-        status=Status.unverified,
+        status=status,
         reviewers=candidate.reviewers,
         path=candidate.path,
         severity=candidate.severity,
         category=candidate.category,
         title=report.message.split("\n")[0][:100],
         problem=report.message,
-        reason="Adjudication did not reach a usable decision.",
+        reason=reason,
     )

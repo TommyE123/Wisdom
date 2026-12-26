@@ -193,12 +193,9 @@ def _reviewer_table(result: ReviewResult) -> str:
             f"| {confirmed} | ${run.usage.cost_usd:.3f} | {run.duration_s:.0f}s |"
         )
     a = result.adjudication
-    missed = sum(
-        f.status is Status.confirmed and "adjudicator" in f.reviewers for f in result.findings
-    )
     rows.append(
         f"| Adjudicator | {code_span(a.model)} | {'complete' if not a.error else line(a.error, 120)} | "
-        f"| {missed} missed by all | ${a.usage.cost_usd:.3f} | {a.duration_s:.0f}s |"
+        f"| | ${a.usage.cost_usd:.3f} | {a.duration_s:.0f}s |"
     )
     return "\n".join(rows)
 
@@ -293,6 +290,14 @@ def render(
             f"> ⚠️ **This review is incomplete:** {reasons}. Do not read it as a clean result."
         )
     parts += [f"> {line(n, 400)}" for n in notes or []]
+    unnamed = sum(
+        r.state is not ReviewerState.failed and not r.commit_confirmed for r in result.reviewers
+    )
+    if unnamed:
+        parts.append(
+            f"> The commit that {unnamed} of {len(result.reviewers)} reviewers looked at couldn't be "
+            "confirmed, because the review engine didn't name it. Their findings are included."
+        )
     if result.files_excluded:
         parts.append(
             f"> {len(result.files_excluded)} changed file(s) were not reviewed, listed below."

@@ -68,18 +68,19 @@ flowchart TB
         direction LR
         a[One model] ~~~ b[Another model] ~~~ c[More if you like]
     end
-    panel --> merge[Merge identical reports]
-    merge --> verify[Adjudicator checks each claim in the source]
-    verify --> sweep[Search for what everyone missed]
-    sweep -->|same checks| verify
-    sweep --> verdict{Verdict, by plain code}
+    panel --> checks[Basic checks, by plain code]
+    checks --> judge[One judge merges duplicates and drops what is clearly wrong]
+    judge --> verdict{Verdict, by plain code}
     verdict --> review([One review])
 ```
 
 1. Each reviewer runs [OpenCodeReview][ocr] on its own.
-2. The adjudicator, a different model, tries to disprove every finding by reading the code. It isn't
-   told who reported a finding, or how many did.
-3. It then looks for bugs that everyone missed. Those face the same checks.
+2. Plain code does the basic checks: was the right commit reviewed, and does each finding point at code
+   that exists? It also merges identical reports.
+3. The judge, a different model that the settings call the adjudicator, reads the code behind each
+   finding. It merges duplicates, drops findings that are clearly wrong and turns the ones it can't
+   settle into questions for you. It doesn't look for new bugs, and isn't told who reported a finding,
+   or how many did.
 4. Plain code decides the verdict: request changes for a confirmed bug that is serious enough,
    otherwise comment. Approving is off unless you turn it on.
 
