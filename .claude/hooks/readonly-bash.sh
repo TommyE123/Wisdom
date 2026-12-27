@@ -39,7 +39,7 @@ if printf '%s' "$cmd" | grep -Eq "$allowed"; then
 fi
 
 if printf '%s' "$cmd" | grep -Eq '^gh api ' &&
-  ! printf '%s' "$cmd" | grep -Eq -- '(^| )(-X|--method|--input|-f|-F|--field|--raw-field)'; then
+  ! printf '%s' "$cmd" | grep -Eq -- '(^| )(-[A-Za-z]*[XfF]|--method|--input|--field|--raw-field)'; then
   exit 0
 fi
 
