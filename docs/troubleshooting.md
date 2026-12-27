@@ -7,10 +7,11 @@ ticked. Errors appear at the top of the run's summary page.
 
 - **Everything was skipped.** The pull request is a draft, comes from a fork or Dependabot, or the
   comment doesn't start with `/wisdom review`.
-- **Only `Resolve` ran.** The run's summary gives the reason. Usually the pull request is closed, the
-  person who started it isn't the repository's owner, or the `when` setting says not to review.
-- **`Resolve` passed but `Review` was skipped.** Someone other than the person who started the run
-  re-ran it. Ask for a new review instead.
+- **Only `Find the pull request` ran.** The run's summary gives the reason. Usually the pull request
+  is closed, the person who started it isn't the repository's owner, or the `when` setting says not
+  to review.
+- **`Find the pull request` passed but `Review` was skipped.** Someone other than the person who
+  started the run re-ran it. Ask for a new review instead.
 - **There was no run at all.** Comments and the **Run workflow** button need the workflow file on the
   default branch. GitHub also doesn't run `pull_request` workflows while there is a merge conflict.
 

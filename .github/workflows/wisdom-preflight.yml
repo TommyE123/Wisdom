@@ -1,6 +1,6 @@
 # Runs the reusable workflow for real, short of calling a model or publishing. Costs nothing and is
 # given no real secrets.
-name: Wisdom preflight
+name: Wisdom dry run
 
 on:
   pull_request:
@@ -11,7 +11,7 @@ permissions: {}
 
 jobs:
   preflight:
-    name: Preflight
+    name: Dry run
     uses: ./.github/workflows/review.yml
     permissions:
       contents: read
