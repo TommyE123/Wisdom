@@ -3,7 +3,6 @@
 ![Wisdom: many minds, one considered verdict](docs/images/logo.svg)
 
 [![Tests][tests-badge]][tests]
-[![Coverage][coverage-badge]][coverage]
 [![MegaLinter][lint-badge]][lint]
 [![Python 3.15][python-badge]](pyproject.toml)
 [![Licence: MIT][licence-badge]](LICENSE)
@@ -130,8 +129,6 @@ finds the lines a comment belongs to.
 
 [tests]: https://github.com/TommyE123/wisdom/actions/workflows/tests.yml
 [tests-badge]: https://github.com/TommyE123/wisdom/actions/workflows/tests.yml/badge.svg?branch=main
-[coverage]: https://codecov.io/gh/TommyE123/wisdom
-[coverage-badge]: https://img.shields.io/codecov/c/github/TommyE123/wisdom?branch=main&label=Coverage
 [lint]: https://github.com/TommyE123/wisdom/actions/workflows/mega-linter.yml
 [lint-badge]: https://github.com/TommyE123/wisdom/actions/workflows/mega-linter.yml/badge.svg
 [python-badge]: https://img.shields.io/badge/Python-3.15-3776ab?logo=python&logoColor=white
