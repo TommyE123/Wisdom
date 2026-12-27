@@ -331,6 +331,29 @@ def test_a_malformed_submission_is_sent_back_with_the_reason(judge):
     assert findings["C1"].status is Status.confirmed
 
 
+def test_a_finding_in_unchanged_code_comes_without_a_diff(judge):
+    old = RawFinding(
+        reviewer="Alpha",
+        path="shop/cart.py",
+        start_line=4,
+        end_line=4,
+        message="Crashes on bad input",
+    )
+    question = {
+        "id": "C1",
+        "status": "needs_human",
+        "severity": "low",
+        "title": "T",
+        "problem": "P",
+    }
+    findings, _, lane = judge([old], *[submit(question | {"reason": "unsure"})] * 3)
+    assert (
+        "(none; the candidates concern unchanged files)"
+        in lane.payloads[0]["messages"][1]["content"]
+    )
+    assert findings["C1"].status is Status.needs_human
+
+
 def test_a_diff_too_large_for_the_prompt_is_named_instead(judge, monkeypatch):
     monkeypatch.setattr("wisdom.adjudicate.DIFF_CHARS", 120)
     *_, lane = judge(ONE, submit(confirmed()))

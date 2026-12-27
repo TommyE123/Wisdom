@@ -14,7 +14,6 @@ if TYPE_CHECKING:
     from .repo import Repo
 
 log = logging.getLogger("wisdom")
-PARALLEL = 6
 ATTEMPTS = 2
 
 
@@ -84,5 +83,5 @@ def run_panel(
         )  # fmt: skip
         return run
 
-    with ThreadPoolExecutor(max_workers=PARALLEL) as pool:
+    with ThreadPoolExecutor(max_workers=config.limits.parallel_reviewers) as pool:
         return list(pool.map(run, config.panel))

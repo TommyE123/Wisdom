@@ -29,7 +29,6 @@ if TYPE_CHECKING:
 PACKAGE = "@alibaba-group/open-code-review"
 EFFORT_ROUNDS = {"low": 1, "medium": 2, "high": 3}
 INTERRUPT_GRACE_S = 20
-CONCURRENCY = 4  # subtasks each reviewer runs at once
 _SEVERITY = {
     "critical": Severity.critical, "blocker": Severity.critical,
     "high": Severity.high, "major": Severity.high, "error": Severity.high,
@@ -123,7 +122,7 @@ class Engine:
     def review(
         self, repo: Repo, config: Config, reviewer: Reviewer, lane: Lane, background: str
     ) -> EngineOutcome:
-        effort = config.engine.effort
+        engine = config.engine
         deadline = config.limits.reviewer_timeout_minutes * 60
         with tempfile.TemporaryDirectory(prefix="wisdom-") as tmp:
             home = Path(tmp)
@@ -145,10 +144,10 @@ class Engine:
             env = _clean_env(home, repo.path)
             (home / "ocr" / "config.json").write_text(json.dumps(settings), encoding="utf-8")
             command = self._command(repo, config, output)
-            command += ["--effort", effort, "--concurrency", str(CONCURRENCY)]
+            command += ["--effort", engine.effort, "--concurrency", str(engine.concurrency)]
             command += [
                 "--timeout",
-                str(max(1, math.floor(deadline / 60 / EFFORT_ROUNDS[effort]))),
+                str(max(1, math.floor(deadline / 60 / EFFORT_ROUNDS[engine.effort]))),
             ]
             if background:
                 (home / "background.md").write_text(background, encoding="utf-8")

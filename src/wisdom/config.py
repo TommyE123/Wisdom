@@ -78,6 +78,7 @@ class Engine(Section):
     """How OpenCodeReview runs."""
 
     effort: Literal["low", "medium", "high"] = "low"
+    concurrency: int = Field(default=4, ge=1, le=32)
 
 
 class Limits(Section):
@@ -85,6 +86,7 @@ class Limits(Section):
 
     max_usd: float = Field(default=5.0, gt=0)
     adjudication_share: float = Field(default=0.4, gt=0, lt=1)
+    parallel_reviewers: int = Field(default=6, ge=1)
     min_reviewers: int = Field(default=2, ge=1)
     reviewer_timeout_minutes: float = Field(default=20, gt=0)
 

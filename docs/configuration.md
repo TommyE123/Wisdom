@@ -18,11 +18,13 @@ check the setup**.
 [limits]
 max_usd = 5.0                  # the most one review may spend, in US dollars
 adjudication_share = 0.4       # part of max_usd kept back for checking findings, between 0 and 1
+parallel_reviewers = 6         # how many run at once
 min_reviewers = 2              # fewer finished reviewers make the review incomplete
 reviewer_timeout_minutes = 20  # for each try
 
 [engine]                       # how OpenCodeReview runs
 effort = "low"                 # low, medium or high: 1, 2 or 3 rounds, so also what it costs
+concurrency = 4                # subtasks each reviewer runs at once, 1-32
 
 [review]
 when = "manual"                # or "first" or "every_push"; see below
@@ -57,6 +59,9 @@ model = "deepseek/deepseek-v4.1-flash-1214"
 **`when`** decides which reviews start by themselves on GitHub: none, only the first for each pull
 request, or one for every push. Whatever it says, only the repository's owner can start a review.
 [Choosing how often it runs](github-setup.md#choosing-how-often-it-runs) has the details.
+
+**`parallel_reviewers`** and **`concurrency`** are for providers that allow only a few requests a
+minute, as free models usually do. Lower both if you run into such a limit.
 
 **Approvals** are off because a bot's approval can satisfy a branch protection rule that was meant for
 people. When they are off, a clean review is posted as a comment.

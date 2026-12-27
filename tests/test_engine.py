@@ -177,10 +177,11 @@ def test_engine_gets_a_throwaway_token_and_nothing_secret(monkeypatch, fake_engi
 
 def test_effort_shares_the_deadline_between_rounds(fake_engine, repo, config):
     fake_engine.play(alpha=report(head=repo.head))
-    config = changed(config, "engine", effort="high")
+    config = changed(config, "engine", effort="high", concurrency=2)
     fake_engine.load().review(repo, config, config.panel[0], LANE, "")
     [call] = fake_engine.calls
     assert call["args"][call["args"].index("--timeout") + 1] == "6"
+    assert call["args"][call["args"].index("--concurrency") + 1] == "2"
     assert "--background-file" not in call["args"]
 
 
