@@ -69,6 +69,7 @@ def run_panel(
             duration_s=round(time.monotonic() - started, 1),
             files_selected=outcome.selected,
             files_completed=outcome.completed,
+            commit_confirmed=outcome.commit_confirmed,
             usage=lane.recorded(),
             findings=outcome.findings,
         )

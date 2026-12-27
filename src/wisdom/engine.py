@@ -50,6 +50,7 @@ class EngineOutcome:
     selected: int = 0
     completed: int = 0
     retryable: bool = False
+    commit_confirmed: bool = False
 
 
 @dataclass(frozen=True)
@@ -229,8 +230,9 @@ def parse_output(text: str, exit_code: int, reviewer: str, head: str) -> EngineO
         state = ReviewerState.partial if findings else ReviewerState.failed
         error = _failure(manifest)
     return EngineOutcome(
-        state, error, findings, selected, completed, retryable=state is ReviewerState.failed
-    )
+        state, error, findings, selected, completed,
+        retryable=state is ReviewerState.failed, commit_confirmed=reviewed == head,
+    )  # fmt: skip
 
 
 def _failure(manifest: dict[str, Any]) -> str:

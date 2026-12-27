@@ -75,14 +75,18 @@ def decide(findings: Iterable[Finding], complete: bool, policy: Publish) -> Verd
 def gaps(runs: list[ReviewerRun], adjudication: Adjudication, config: Config) -> list[str]:
     """What stopped this from being a complete review."""
     reasons = []
-    finished = len({r.name for r in runs if r.state is ReviewerState.complete})
+    complete = [r for r in runs if r.state is ReviewerState.complete]
+    finished = len({r.name for r in complete})
+    confirmed = len({r.name for r in complete if r.commit_confirmed})
     needed = config.limits.min_reviewers
     if finished < needed:
         reasons.append(f"only {finished} of {len(runs)} reviewers finished ({needed} required)")
+    elif confirmed < needed:
+        reasons.append(
+            f"only {confirmed} of {len(runs)} reviewers finished on a confirmed commit ({needed} required)"
+        )
     if not adjudication.verified:
         reasons.append("not every finding could be adjudicated")
-    if config.adjudicator.sweep and not adjudication.swept:
-        reasons.append("the search for missed defects did not finish")
     if reasons and adjudication.error:
         reasons.append(f"adjudication stopped: {adjudication.error}")
     return reasons

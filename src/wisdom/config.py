@@ -71,7 +71,6 @@ class Adjudicator(ModelRef):
     """The adjudicator's model and limits."""
 
     model: str = "anthropic/claude-opus-5.6"
-    sweep: bool = True
     batch_size: int = Field(default=8, ge=1, le=30)
     max_steps: int = Field(default=30, ge=3, le=100)
     timeout_minutes: float = Field(default=20, gt=0)

@@ -167,6 +167,7 @@ class ReviewerRun(Model):
     duration_s: float = 0.0
     files_selected: int = 0
     files_completed: int = 0
+    commit_confirmed: bool = False  # the engine named the head commit as what it reviewed
     usage: Usage = Field(default_factory=Usage)
     findings: list[RawFinding] = Field(default_factory=list)
 
@@ -177,7 +178,6 @@ class Adjudication(Model):
     provider: str
     model: str
     verified: bool = False  # every candidate received a decision
-    swept: bool = False  # the whole diff was searched for missed bugs
     error: str = ""
     duration_s: float = 0.0
     usage: Usage = Field(default_factory=Usage)

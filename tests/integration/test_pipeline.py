@@ -34,19 +34,10 @@ pytestmark = [
 
 
 def judge(body):
-    """Confirms the division, rejects the invention, finds the removed guard everybody missed."""
+    """Confirms the division, rejects the invention, and ties the removed guard to its caller."""
     system, user = body["messages"][0]["content"], body["messages"][1]["content"]
     if "Write a short summary" in system:
         return tool("submit", {"summary": "Adds an average helper and drops a range check."})
-    if "Look for important defects they missed" in system:
-        code = '    return discount(price, float(form["percent"]))'
-        missed = {
-            "path": "shop/cart.py",
-            "code": code,
-            "severity": "critical",
-            "message": "Unchecked percent lets customers get paid",
-        }
-        return tool("submit", {"findings": [missed]})
     decisions = []
     for block in user.split("--- ")[1:]:
         identifier = block.split(maxsplit=1)[0]
@@ -100,7 +91,10 @@ def test_full_flow(repo, pr, engine):
         engine,
         {
             "lab/alpha": [comment("Division by zero when items is empty")],
-            "lab/beta": [comment("Division by zero, when `items` is empty")],
+            "lab/beta": [
+                comment("Division by zero, when `items` is empty"),
+                comment("Unchecked percent lets customers get paid", GUARD),
+            ],
             "lab/gamma": [comment("The total is multiplied twice", severity="critical")],
         },
     )
@@ -114,8 +108,7 @@ def test_full_flow(repo, pr, engine):
     assert division.reviewers == ["Alpha", "Beta"]
     assert division.anchor
     assert (division.anchor.start_line, division.anchor.in_diff) == (10, True)
-    missed = found["A percent over 100 makes the price negative"]
-    assert missed.reviewers == ["adjudicator"]
+    assert found["A percent over 100 makes the price negative"].reviewers == ["Beta"]
     assert [f.status for f in result.findings if f.reviewers == ["Gamma"]] == [Status.rejected]
     assert result.verdict is Verdict.request_changes
 

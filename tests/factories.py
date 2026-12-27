@@ -34,7 +34,13 @@ def finding(identifier="C1", **kw):
 
 
 def run(name="Alpha", **kw):
-    base = {"name": name, "provider": "fake", "model": f"lab/{name.lower()}", "state": "complete"}
+    base = {
+        "name": name,
+        "provider": "fake",
+        "model": f"lab/{name.lower()}",
+        "state": "complete",
+        "commit_confirmed": True,
+    }
     usage = Usage(calls=1, input_tokens=100, output_tokens=10, cost_usd=0.1)
     return ReviewerRun.model_validate(base | {"usage": usage, "duration_s": 10} | kw)
 
@@ -57,7 +63,7 @@ def result(*findings, **kw):
         "incomplete_reasons": [] if complete else ["only 1 of 3 reviewers finished"],
         "summary": "Adds average.",
         "reviewers": [run("Alpha"), run("Beta")],
-        "adjudication": Adjudication(provider="fake", model="lab/judge", verified=True, swept=True),
+        "adjudication": Adjudication(provider="fake", model="lab/judge", verified=True),
         "findings": list(findings),
         "total": Usage(cost_usd=0.2),
         "budget_usd": 5,

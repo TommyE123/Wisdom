@@ -58,7 +58,6 @@ def confirmed(identifier="C1", **kw):
     return base | kw
 
 
-EMPTY_SWEEP = tool_call("submit", findings=[])
 SUMMARY = tool_call("submit", summary="Adds average.")
 
 
@@ -88,25 +87,25 @@ ONE = [raw("Alpha", "Division by zero")]
 
 
 def test_single_reviewer_finding_survives(judge):
-    findings, record, summary, _ = judge(ONE, submit(confirmed()), EMPTY_SWEEP, SUMMARY)
+    findings, record, summary, _ = judge(ONE, submit(confirmed()), SUMMARY)
     f = findings["C1"]
     assert (f.status, f.reviewers) == (Status.confirmed, ["Alpha"])
     assert (f.anchor.start_line, f.anchor.in_diff, f.anchor.code) == (10, True, DIVISION)
-    assert (record.verified, record.swept, record.error) == (True, True, "")
+    assert (record.verified, record.error) == (True, "")
     assert summary == "Adds average."
 
 
 def test_unanimous_false_positive_is_rejected(judge):
     raws = [raw(r, "Division by zero") for r in ("Alpha", "Beta", "Gamma")]
     rejected = {"id": "C1", "status": "rejected", "reason": "guarded by the caller"}
-    findings, *_ = judge(raws, submit(rejected), EMPTY_SWEEP, SUMMARY)
+    findings, *_ = judge(raws, submit(rejected), SUMMARY)
     assert findings["C1"].status is Status.rejected
     assert findings["C1"].reviewers == ["Alpha", "Beta", "Gamma"]
 
 
 def test_adjudicator_is_blind_to_attribution(judge):
     raws = [raw(r, "Division by zero") for r in ("Alpha", "Beta", "Gamma")]
-    *_, lane = judge(raws, submit(confirmed()), EMPTY_SWEEP, SUMMARY)
+    *_, lane = judge(raws, submit(confirmed()), SUMMARY)
     sent = json.dumps(lane.payloads)
     assert not any(name in sent for name in ("Alpha", "Beta", "Gamma", "lab/alpha"))
 
@@ -114,13 +113,13 @@ def test_adjudicator_is_blind_to_attribution(judge):
 def test_adjudicator_cannot_infer_how_many_reported_it(judge):
     text = "Division by zero"
     raws = [raw("Alpha", text, severity="high"), raw("Beta", text, severity="medium")]
-    *_, lane = judge(raws, submit(confirmed()), EMPTY_SWEEP, SUMMARY)
+    *_, lane = judge(raws, submit(confirmed()), SUMMARY)
     assert "claimed severity: high\n" in lane.payloads[0]["messages"][-1]["content"]
 
 
 def test_severity_must_be_stated(judge):
     vague = {k: v for k, v in confirmed().items() if k != "severity"}
-    script = (submit(vague), submit(confirmed()), EMPTY_SWEEP, SUMMARY)
+    script = (submit(vague), submit(confirmed()), SUMMARY)
     findings, *_, lane = judge([raw("Alpha", "Division by zero")], *script)
     assert "severity is required" in json.dumps(lane.payloads[1])
     assert findings["C1"].severity is Severity.high
@@ -128,26 +127,24 @@ def test_severity_must_be_stated(judge):
 
 def test_invented_quote_is_challenged_then_downgraded(judge):
     bad = submit(confirmed(code="    return items / 0  # not in the file"))
-    findings, _, _, lane = judge(ONE, bad, bad, bad, EMPTY_SWEEP, SUMMARY)
+    findings, _, _, lane = judge(ONE, bad, bad, bad, SUMMARY)
     assert findings["C1"].status is Status.needs_human
     assert findings["C1"].reason.startswith("Downgraded by Wisdom")
     assert "not found" in lane.payloads[1]["messages"][-1]["content"]
 
 
 def test_correction_is_accepted(judge):
-    findings, *_ = judge(
-        ONE, submit(confirmed(code="nope nope")), submit(confirmed()), EMPTY_SWEEP, SUMMARY
-    )
+    findings, *_ = judge(ONE, submit(confirmed(code="nope nope")), submit(confirmed()), SUMMARY)
     assert findings["C1"].status is Status.confirmed
 
 
 def test_unchanged_code_needs_a_link_to_the_change(judge):
     old = confirmed(path="shop/cart.py", code='    return discount(price, float(form["percent"]))')
-    findings, *_ = judge(ONE, submit(old), submit(old), submit(old), EMPTY_SWEEP, SUMMARY)
+    findings, *_ = judge(ONE, submit(old), submit(old), submit(old), SUMMARY)
     assert findings["C1"].status is Status.needs_human
 
     linked = old | {"change_path": PATH, "change_code": "    if percent < 0 or percent > 100:"}
-    findings, *_ = judge(ONE, submit(linked), EMPTY_SWEEP, SUMMARY)
+    findings, *_ = judge(ONE, submit(linked), SUMMARY)
     assert findings["C1"].status is Status.confirmed
     assert findings["C1"].anchor.path == "shop/cart.py"
     assert findings["C1"].anchor.in_diff is False
@@ -156,7 +153,7 @@ def test_unchanged_code_needs_a_link_to_the_change(judge):
 def test_duplicates_credit_every_reviewer(judge):
     raws = [raw("Alpha", "Division by zero"), raw("Beta", "Blows up without any products")]
     dup = {"id": "C2", "status": "duplicate", "duplicate_of": "C1", "reason": "same"}
-    findings, *_ = judge(raws, submit(confirmed(), dup), EMPTY_SWEEP, SUMMARY)
+    findings, *_ = judge(raws, submit(confirmed(), dup), SUMMARY)
     assert findings["C1"].reviewers == ["Alpha", "Beta"]
     assert findings["C2"].duplicate_of == "C1"
 
@@ -167,7 +164,7 @@ def test_circular_duplicates_are_not_lost(judge):
         {"id": "C1", "status": "duplicate", "duplicate_of": "C2", "reason": "x"},
         {"id": "C2", "status": "duplicate", "duplicate_of": "C1", "reason": "x"},
     )
-    findings, record, *_ = judge(raws, loop, loop, loop, EMPTY_SWEEP, SUMMARY)
+    findings, record, *_ = judge(raws, loop, loop, loop, SUMMARY)
     assert Status.unverified in {f.status for f in findings.values()}
     assert record.verified is False
 
@@ -175,39 +172,37 @@ def test_circular_duplicates_are_not_lost(judge):
 def test_forgotten_candidate_is_unverified_not_dropped(judge):
     raws = [raw("Alpha", "Division by zero"), raw("Beta", "Blows up without any products")]
     partial = submit(confirmed())
-    findings, record, *_ = judge(raws, partial, partial, partial, EMPTY_SWEEP, SUMMARY)
+    findings, record, *_ = judge(raws, partial, partial, partial, SUMMARY)
     assert findings["C2"].status is Status.unverified
     assert record.verified is False
 
 
-def test_sweep_findings_face_the_same_verification(judge):
-    missed = tool_call(
-        "submit",
-        findings=[
-            {"path": PATH, "code": DIVISION, "severity": "high", "message": "Division by zero"},
-            {
-                "path": PATH,
-                "code": "def total(items):",
-                "severity": "low",
-                "message": "Imaginary problem",
-            },
-        ],
-    )
-    findings, record, _, lane = judge(
-        [],
-        missed,
-        submit({"id": "S1", "status": "rejected", "reason": "no"}, confirmed("S2")),
-        SUMMARY,
-    )
+def test_a_finding_about_a_line_that_is_not_there_never_reaches_the_adjudicator(judge):
+    raws = [
+        raw("Alpha", "Imaginary problem", start=500),
+        raw("Beta", "Division by zero"),
+    ]
+    findings, record, _, lane = judge(raws, submit(confirmed("C1")), SUMMARY)
     assert {i: f.status for i, f in findings.items()} == {
-        "S1": Status.rejected,
-        "S2": Status.confirmed,
+        "C1": Status.confirmed,
+        "C2": Status.rejected,
     }
-    assert findings["S2"].reviewers == ["adjudicator"]
-    assert record.swept
-    assert (
-        len(lane.payloads[1]["messages"]) == 2
-    )  # a fresh conversation, not the one that found them
+    assert findings["C2"].reason.startswith("Rejected by Wisdom")
+    assert "Imaginary" not in json.dumps(lane.payloads)
+    assert record.verified
+
+
+def test_a_badly_quoted_finding_still_reaches_the_adjudicator(judge):
+    findings, *_ = judge(
+        [raw("Alpha", "By zero", existing_code="nope()")], submit(confirmed()), SUMMARY
+    )
+    assert findings["C1"].status is Status.confirmed
+
+
+def test_the_adjudicator_only_judges_what_was_reported(judge):
+    findings, record, summary, lane = judge([], SUMMARY)
+    assert (findings, record.verified, summary) == ({}, True, "Adds average.")
+    assert len(lane.payloads) == 1
 
 
 def test_outage_leaves_candidates_unverified(judge):
@@ -218,11 +213,16 @@ def test_outage_leaves_candidates_unverified(judge):
     assert "503" in record.error
 
 
+def test_a_reply_that_breaks_the_parser_loses_no_finding(judge):
+    findings, record, *_ = judge(ONE, [{"content": None, "tool_calls": ["not a call"]}])
+    assert findings["C1"].status is Status.unverified
+    assert (record.verified, record.error) == (False, "internal error: AttributeError")
+
+
 def test_budget_exhaustion_keeps_earlier_decisions(judge):
     findings, record, summary, _ = judge(ONE, submit(confirmed()), Response(402, b"{}"))
     assert findings["C1"].status is Status.confirmed
     assert record.verified
-    assert not record.swept
     assert "spending limit" in record.error
     assert summary == ""
 
@@ -234,7 +234,6 @@ def test_transient_failures_are_retried(repo, config, pr):
         Response(429, b"", "1"),
         Response(200, b'{"error": {}}'),
         submit(confirmed()),
-        EMPTY_SWEEP,
         SUMMARY,
     )
     _, record, _ = Adjudicator(repo, config, lane, pr, [PATH]).run(cluster(ONE, repo))
@@ -268,7 +267,7 @@ def test_tools_read_the_head_commit(judge):
         tool_call("run_shell", command="id"),
         tool_call("search"),
     ]
-    *_, lane = judge(ONE, *calls, submit(confirmed()), EMPTY_SWEEP, SUMMARY)
+    *_, lane = judge(ONE, *calls, submit(confirmed()), SUMMARY)
     outputs = [m["content"] for m in lane.payloads[8]["messages"] if m["role"] == "tool"]
     assert "10:     return total(items)" in outputs[0]
     assert "average" not in outputs[1]
@@ -276,19 +275,6 @@ def test_tools_read_the_head_commit(judge):
     assert "-    if percent < 0" in outputs[3]
     assert "shop/cart.py" in outputs[4]
     assert all(o.startswith("Error") for o in outputs[5:])
-
-
-def test_large_diffs_are_swept_in_parts_without_loss(judge, monkeypatch):
-    monkeypatch.setattr("wisdom.adjudicate.DIFF_CHARS", 120)
-    lane_script = [EMPTY_SWEEP] * 4
-    _, record, _, lane = judge([], *lane_script, SUMMARY, SUMMARY, SUMMARY)
-    assert (record.swept, record.error) == (True, "")
-    sweeps = [p["messages"][1]["content"] for p in lane.payloads if "Already known" in str(p)]
-    sent = "".join(s.split("\n\nDiff:\n", 1)[1] for s in sweeps)
-    assert len(sweeps) > 1
-    assert "-    if percent < 0" in sent  # early in the first hunk
-    assert "def average" in sent
-    assert "len(items)" in sent
 
 
 def told(lane, call=1):
@@ -311,7 +297,7 @@ def told(lane, call=1):
     ],
 )
 def test_an_unusable_decision_is_sent_back_with_the_reason(judge, change, complaint):
-    script = (submit(confirmed(**change)), submit(confirmed()), EMPTY_SWEEP, SUMMARY)
+    script = (submit(confirmed(**change)), submit(confirmed()), SUMMARY)
     findings, record, _, lane = judge(ONE, *script)
     assert f"C1: {complaint}" in told(lane)
     assert findings["C1"].status is Status.confirmed
@@ -323,7 +309,7 @@ def test_an_unusable_decision_is_sent_back_with_the_reason(judge, change, compla
 )
 def test_a_decision_that_stays_unusable_is_not_published_as_confirmed(judge, change):
     bad = submit(confirmed(**change))
-    findings, record, *_ = judge(ONE, bad, bad, bad, EMPTY_SWEEP, SUMMARY)
+    findings, record, *_ = judge(ONE, bad, bad, bad, SUMMARY)
     assert findings["C1"].status is Status.unverified
     assert findings["C1"].problem == "Division by zero"
     assert not record.verified
@@ -333,19 +319,41 @@ def test_naming_unrelated_changed_code_does_not_confirm_old_code(judge):
     blamed = submit(
         confirmed(code="def total(items):", change_path=PATH, change_code="never written")
     )
-    findings, *_ = judge(ONE, blamed, blamed, blamed, EMPTY_SWEEP, SUMMARY)
+    findings, *_ = judge(ONE, blamed, blamed, blamed, SUMMARY)
     assert findings["C1"].status is Status.needs_human
 
 
 def test_a_question_for_people_needs_no_link_to_the_change(judge):
     question = confirmed(status="needs_human", code="def total(items):", impact="")
-    findings, *_ = judge(ONE, submit(question), EMPTY_SWEEP, SUMMARY)
+    findings, *_ = judge(ONE, submit(question), SUMMARY)
     assert (findings["C1"].status, findings["C1"].reason) == (Status.needs_human, "read it")
+
+
+def test_a_malformed_submission_is_sent_back_with_the_reason(judge):
+    malformed = tool_call("submit", decisions=[{"id": "C1"}])
+    findings, *_, lane = judge(ONE, malformed, submit(confirmed()), SUMMARY)
+    assert told(lane).startswith("Invalid submission: decisions.0.status: Field required")
+    assert findings["C1"].status is Status.confirmed
+
+
+def test_a_diff_too_large_for_the_prompt_is_named_instead(judge, monkeypatch):
+    monkeypatch.setattr("wisdom.adjudicate.DIFF_CHARS", 120)
+    *_, lane = judge(ONE, submit(confirmed()), SUMMARY)
+    for payload in lane.payloads:
+        prompt = payload["messages"][1]["content"]
+        assert f"=== {PATH} [modified]\n(too large to include; use read_diff" in prompt
+        assert "+def average" not in prompt
+
+
+def test_the_adjudicator_sees_the_code_a_reviewer_suggested(judge):
+    raws = [raw("Alpha", "Division by zero", suggestion="    return 0")]
+    *_, lane = judge(raws, submit(confirmed()), SUMMARY)
+    assert "suggested code:\n    return 0" in lane.payloads[0]["messages"][1]["content"]
 
 
 def test_what_is_published_comes_from_the_decision_and_the_source(judge):
     full = confirmed(fix=" guard it ", replacement="    return 0", code=DIVISION.strip())
-    findings, *_ = judge(ONE, submit(full), EMPTY_SWEEP, SUMMARY)
+    findings, *_ = judge(ONE, submit(full), SUMMARY)
     f = findings["C1"]
     assert (f.title, f.problem, f.impact) == (
         "Crashes on an empty list",
@@ -359,7 +367,7 @@ def test_what_is_published_comes_from_the_decision_and_the_source(judge):
 
 def test_a_replacement_is_offered_only_for_whole_lines(judge):
     part = confirmed(code="total(items) / len", replacement="0")
-    findings, *_ = judge(ONE, submit(part), EMPTY_SWEEP, SUMMARY)
+    findings, *_ = judge(ONE, submit(part), SUMMARY)
     assert findings["C1"].status is Status.confirmed
     assert findings["C1"].replacement is None
 
@@ -371,7 +379,7 @@ def test_a_repeated_quote_is_anchored_where_the_reviewer_pointed(tmp_path, confi
     head = commit(tmp_path, {PATH: "start = 1\n" + block * 3})
     repo = Repo(tmp_path, base, head)
     decision = confirmed(code="    return x.value", replacement="    return 0")
-    lane = FakeLane(submit(decision), EMPTY_SWEEP, SUMMARY)
+    lane = FakeLane(submit(decision), SUMMARY)
     candidates = cluster([raw("Alpha", "x may be None", start=6)], repo)
     [f], *_ = Adjudicator(repo, config, lane, pr, [PATH]).run(candidates)
     assert f.anchor
@@ -387,7 +395,7 @@ def duplicate(identifier, of):
 
 def test_a_chain_of_duplicates_credits_the_original(judge):
     chain = submit(duplicate("C1", "C2"), duplicate("C2", "C3"), confirmed("C3"))
-    findings, record, _, lane = judge(THREE, chain, chain, chain, EMPTY_SWEEP, SUMMARY)
+    findings, record, _, lane = judge(THREE, chain, chain, chain, SUMMARY)
     assert "C1: duplicate_of must point at the original" in told(lane)
     assert findings["C3"].reviewers == ["Alpha", "Beta", "Gamma"]
     assert [findings[i].duplicate_of for i in ("C1", "C2", "C3")] == ["C3", "C3", None]
@@ -396,7 +404,7 @@ def test_a_chain_of_duplicates_credits_the_original(judge):
 
 def test_a_dangling_duplicate_is_not_lost(judge):
     lost = submit(duplicate("C1", "C9"))
-    findings, record, *_ = judge(ONE, lost, lost, lost, EMPTY_SWEEP, SUMMARY)
+    findings, record, *_ = judge(ONE, lost, lost, lost, SUMMARY)
     assert (findings["C1"].status, findings["C1"].duplicate_of) == (Status.unverified, None)
     assert not record.verified
 
@@ -405,7 +413,7 @@ def test_later_batches_can_point_at_earlier_decisions(repo, config, pr):
     small = config.adjudicator.model_copy(update={"batch_size": 1})
     config = config.model_copy(update={"adjudicator": small})
     raws = [raw("Alpha", "one", 9), raw("Beta", "two", 10)]
-    lane = FakeLane(submit(confirmed()), submit(duplicate("C2", "C1")), EMPTY_SWEEP, SUMMARY)
+    lane = FakeLane(submit(confirmed()), submit(duplicate("C2", "C1")), SUMMARY)
     findings, record, _ = Adjudicator(repo, config, lane, pr, [PATH]).run(cluster(raws, repo))
     assert {f.id: f.reviewers for f in findings}["C1"] == ["Alpha", "Beta"]
     assert record.verified
@@ -426,15 +434,6 @@ def test_an_adjudicator_that_never_submits_is_stopped(repo, config, pr):
     assert findings[0].status is Status.unverified
 
 
-def test_the_sweep_can_be_turned_off(repo, config, pr):
-    off = config.adjudicator.model_copy(update={"sweep": False})
-    config = config.model_copy(update={"adjudicator": off})
-    lane = FakeLane(submit(confirmed()), SUMMARY)
-    _, record, summary = Adjudicator(repo, config, lane, pr, [PATH]).run(cluster(ONE, repo))
-    assert (record.verified, record.swept, record.error) == (True, False, "")
-    assert summary == "Adds average."
-
-
 def test_a_refusal_by_the_provider_is_not_retried(judge):
     *_, record, _, lane = judge(ONE, Response(401, b"{}"))
     assert record.error == "the provider refused the request (HTTP 401)"
@@ -452,7 +451,7 @@ def test_running_out_of_time_stops_adjudication(repo, config, pr):
 
 def test_the_most_severe_findings_come_first(repo, config, pr):
     answers = submit(confirmed(severity="low"), confirmed("C2", severity="critical"))
-    lane = FakeLane(answers, EMPTY_SWEEP, SUMMARY)
+    lane = FakeLane(answers, SUMMARY)
     raws = [raw("Alpha", "one", 9), raw("Beta", "two", 10)]
     findings, *_ = Adjudicator(repo, config, lane, pr, [PATH]).run(cluster(raws, repo))
     assert [f.id for f in findings] == ["C2", "C1"]
@@ -460,9 +459,7 @@ def test_the_most_severe_findings_come_first(repo, config, pr):
 
 def test_tool_output_is_bounded(judge, monkeypatch):
     monkeypatch.setattr("wisdom.adjudicate.TOOL_CHARS", 40)
-    *_, lane = judge(
-        ONE, tool_call("read_file", path=PATH), submit(confirmed()), EMPTY_SWEEP, SUMMARY
-    )
+    *_, lane = judge(ONE, tool_call("read_file", path=PATH), submit(confirmed()), SUMMARY)
     output = told(lane)
     assert output.endswith("[truncated: narrow the request]")
     assert len(output) == 40 + len("\n[truncated: narrow the request]")
@@ -486,14 +483,14 @@ def test_tool_output_is_bounded(judge, monkeypatch):
 )  # fmt: skip
 def test_the_adjudicator_sees_exactly_what_it_asked_for(judge, name, arguments, answer):
     call = tool_call(name, **arguments)
-    *_, lane = judge(ONE, call, submit(confirmed()), EMPTY_SWEEP, SUMMARY)
+    *_, lane = judge(ONE, call, submit(confirmed()), SUMMARY)
     assert told(lane) == answer
 
 
 def test_a_long_file_is_read_in_parts(judge, monkeypatch):
     monkeypatch.setattr(Repo, "read", lambda *_: "\n".join("x" * 900))
     call = tool_call("read_file", path=PATH, start_line=2, end_line=900)
-    *_, lane = judge([], call, EMPTY_SWEEP, SUMMARY)
+    *_, lane = judge([], call, SUMMARY)
     assert told(lane).startswith("[lines 2-401 of 900]\n2: x\n")
     assert told(lane).endswith("\n401: x")
 
@@ -517,7 +514,7 @@ STEP = {"source": "cart()", "target": "average()", "text": "no items"}
 
 
 def test_steps_are_kept_for_the_diagram(judge):
-    findings, *_, lane = judge(ONE, submit(confirmed(steps=[STEP, STEP])), EMPTY_SWEEP, SUMMARY)
+    findings, *_, lane = judge(ONE, submit(confirmed(steps=[STEP, STEP])), SUMMARY)
     assert [s.text for s in findings["C1"].steps] == ["no items", "no items"]
     assert "also give `steps`" in lane.payloads[0]["messages"][0]["content"]
 
@@ -527,10 +524,10 @@ def test_steps_are_kept_for_the_diagram(judge):
     [None, "a -> b", [STEP], [STEP] * 9, [STEP, {"source": "x"}], [STEP, STEP | {"text": "x" * 101}]],
 )  # fmt: skip
 def test_unusable_steps_cost_neither_the_finding_nor_a_retry(judge, steps):
-    findings, record, _, lane = judge(ONE, submit(confirmed(steps=steps)), EMPTY_SWEEP, SUMMARY)
+    findings, record, _, lane = judge(ONE, submit(confirmed(steps=steps)), SUMMARY)
     assert (findings["C1"].status, findings["C1"].steps) == (Status.confirmed, [])
     assert record.verified
-    assert len(lane.payloads) == 3
+    assert len(lane.payloads) == 2
     # The publish job validates again, because the artifact may have been edited.
     edited = findings["C1"].model_dump() | {"steps": steps}
     assert Finding.model_validate(edited) == findings["C1"]
@@ -538,7 +535,7 @@ def test_unusable_steps_cost_neither_the_finding_nor_a_retry(judge, steps):
 
 def test_steps_are_not_asked_for_when_diagrams_are_off(repo, config, pr):
     config = config.model_copy(update={"publish": Publish(diagrams=False)})
-    lane = FakeLane(submit(confirmed()), EMPTY_SWEEP, SUMMARY)
+    lane = FakeLane(submit(confirmed()), SUMMARY)
     Adjudicator(repo, config, lane, pr, [PATH]).run(cluster(ONE, repo))
     assert "`steps`" not in lane.payloads[0]["messages"][0]["content"]
 
@@ -547,7 +544,7 @@ def test_one_stuck_batch_does_not_stop_the_others(repo, config, pr):
     judge = config.adjudicator.model_copy(update={"batch_size": 1, "max_steps": 3})
     raws = [raw("Alpha", "Division by zero"), raw("Beta", "Blows up without any products")]
     silent = [{"role": "assistant", "content": "hm"}]
-    lane = FakeLane(*[silent] * 6, submit(confirmed("C2")), EMPTY_SWEEP, SUMMARY)
+    lane = FakeLane(*[silent] * 6, submit(confirmed("C2")), SUMMARY)
     findings, record, summary = Adjudicator(
         repo, config.model_copy(update={"adjudicator": judge}), lane, pr, [PATH]
     ).run(cluster(raws, repo))
@@ -555,47 +552,7 @@ def test_one_stuck_batch_does_not_stop_the_others(repo, config, pr):
         "C1": Status.unverified,
         "C2": Status.confirmed,
     }
-    assert (record.verified, record.swept, summary) == (False, True, "Adds average.")
-    assert record.error == "the adjudicator did not submit a usable answer"
-
-
-MISSED = tool_call(
-    "submit",
-    findings=[{"path": PATH, "code": DIVISION, "severity": "critical", "message": "By zero"}],
-)
-
-
-def test_a_sweep_finding_that_cannot_be_checked_is_still_reported(judge):
-    findings, record, *_ = judge([], MISSED, Response(402, b"{}"))
-    assert (findings["S1"].status, findings["S1"].severity) == (Status.unverified, "critical")
-    assert not record.verified
-
-
-def test_what_the_sweep_found_before_an_unusable_reply_is_kept(judge, monkeypatch):
-    monkeypatch.setattr("wisdom.adjudicate.DIFF_CHARS", 120)
-    broken = [{"content": None, "tool_calls": ["not a call"]}]
-    findings, record, *_ = judge([], MISSED, broken, submit(confirmed("S1")))
-    assert findings["S1"].status is Status.confirmed
-    assert (record.swept, record.error) == (False, "internal error: AttributeError")
-
-
-def test_what_the_sweep_found_before_it_failed_is_still_checked(judge, monkeypatch):
-    monkeypatch.setattr("wisdom.adjudicate.DIFF_CHARS", 120)
-    findings, record, *_ = judge([], MISSED, Response(503, b""), submit(confirmed("S1")), SUMMARY)
-    assert findings["S1"].status is Status.confirmed
-    assert not record.swept
-    assert "503" in record.error
-
-
-def test_a_part_the_sweep_got_no_answer_for_makes_it_incomplete(repo, config, pr, monkeypatch):
-    monkeypatch.setattr("wisdom.adjudicate.DIFF_CHARS", 120)
-    short = config.adjudicator.model_copy(update={"max_steps": 3})
-    config = config.model_copy(update={"adjudicator": short})
-    silent = [{"role": "assistant", "content": "hm"}]
-    lane = FakeLane(*[silent] * 6, *[MISSED] * 3, submit(confirmed("S1")), SUMMARY)
-    findings, record, _ = Adjudicator(repo, config, lane, pr, [PATH]).run([])
-    assert [f.status for f in findings] == [Status.confirmed]  # the later parts were still searched
-    assert not record.swept
+    assert (record.verified, summary) == (False, "Adds average.")
     assert record.error == "the adjudicator did not submit a usable answer"
 
 
@@ -610,19 +567,19 @@ def test_a_part_the_sweep_got_no_answer_for_makes_it_incomplete(repo, config, pr
 def test_caching_is_requested_where_it_is_opt_in(repo, config, pr, ref, cached):
     chosen = config.adjudicator.model_copy(update=ref)
     config = config.model_copy(update={"adjudicator": chosen})
-    lane = FakeLane(submit(confirmed()), EMPTY_SWEEP, SUMMARY)
+    lane = FakeLane(submit(confirmed()), SUMMARY)
     Adjudicator(repo, config, lane, pr, [PATH]).run(cluster(ONE, repo))
     assert all(("cache_control" in payload) is cached for payload in lane.payloads)
 
 
 def test_an_empty_answer_is_sent_back_in_a_valid_form(judge):
-    *_, lane = judge(ONE, [{"content": None}], submit(confirmed()), EMPTY_SWEEP, SUMMARY)
+    *_, lane = judge(ONE, [{"content": None}], submit(confirmed()), SUMMARY)
     assert lane.payloads[1]["messages"][-2] == {"role": "assistant", "content": "(no answer)"}
 
 
 def test_cut_off_arguments_are_sent_back_as_valid_json(judge):
     cut = {"id": "t", "type": "function", "function": {"name": "submit", "arguments": '{"deci'}}
-    findings, *_, lane = judge(ONE, cut, submit(confirmed()), EMPTY_SWEEP, SUMMARY)
+    findings, *_, lane = judge(ONE, cut, submit(confirmed()), SUMMARY)
     [*_, echoed, answer] = lane.payloads[1]["messages"]
     assert echoed["tool_calls"][0]["function"]["arguments"] == "{}"
     assert "cut off" in answer["content"]
