@@ -5,7 +5,6 @@ __pycache__/
 .ruff_cache/
 node_modules/
 dist/
-/wisdom-out/
 .env
 .env.*
 megalinter-reports/

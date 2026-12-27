@@ -118,18 +118,16 @@ class GitHub:
             return False
         return bool(data.get("permission") == "admin")
 
-    def config_at(self, sha: str, path: str = DEFAULT_PATH, overlay: str = "") -> Config:
+    def config_at(self, sha: str, overlay: str = "") -> Config:
         try:
             reply = self.request(
                 "GET",
-                f"contents/{path}",
+                f"contents/{DEFAULT_PATH}",
                 params={"ref": sha},
                 headers={"Accept": "application/vnd.github.raw+json"},
             )
         except GitHubError as exc:
             if exc.status == HTTPStatus.NOT_FOUND:
-                if path != DEFAULT_PATH:
-                    raise ConfigError(f"{path} not found at {sha[:12]}") from exc
                 return parse_config("", overlay)
             raise
         return parse_config(reply.text, overlay)
@@ -166,7 +164,6 @@ def resolve(
     github: GitHub,
     number: int,
     trigger: Trigger,
-    config_path: str = DEFAULT_PATH,
     overlay: str = "",
 ) -> tuple[PullRequest | None, str]:
     """The commits to review, or the reason not to."""
@@ -188,7 +185,7 @@ def resolve(
     base_sha = github.tip(base["ref"])
     if not trigger.preflight:
         # An unreadable configuration raises, so it never leads to a review nobody wanted.
-        config = github.config_at(base_sha, config_path, overlay)
+        config = github.config_at(base_sha, overlay)
         if event == "pull_request" and (
             reason := _skip_automatic(github, number, trigger.action, config)
         ):

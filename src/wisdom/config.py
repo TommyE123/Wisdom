@@ -71,8 +71,6 @@ class Adjudicator(ModelRef):
     """The adjudicator's model and limits."""
 
     model: str = "anthropic/claude-opus-5.6"
-    batch_size: int = Field(default=8, ge=1, le=30)
-    max_steps: int = Field(default=30, ge=3, le=100)
     timeout_minutes: float = Field(default=20, gt=0)
 
 
@@ -80,23 +78,15 @@ class Engine(Section):
     """How OpenCodeReview runs."""
 
     effort: Literal["low", "medium", "high"] = "low"
-    filter: bool = True
-    concurrency: int = Field(default=4, ge=1, le=32)
-    language: str = "English"
 
 
 class Limits(Section):
-    """Spending, time and call limits."""
+    """Spending and time limits."""
 
     max_usd: float = Field(default=5.0, gt=0)
     adjudication_share: float = Field(default=0.4, gt=0, lt=1)
-    parallel_reviewers: int = Field(default=6, ge=1)
     min_reviewers: int = Field(default=2, ge=1)
     reviewer_timeout_minutes: float = Field(default=20, gt=0)
-    reviewer_attempts: int = Field(default=2, ge=1, le=5)
-    request_timeout_seconds: int = Field(default=300, ge=5)
-    request_retries: int = Field(default=2, ge=0, le=10)
-    max_calls_per_reviewer: int = Field(default=300, ge=1)
 
 
 class Review(Section):
@@ -222,10 +212,7 @@ def parse_config(text: str, overlay: str = "") -> Config:
         raise ConfigError("; ".join(lines) + source) from exc
 
 
-def load_config(path: Path, *, required: bool = False, overlay: str = "") -> Config:
-    """Load a file, or the defaults if it does not exist, and apply the overlay."""
-    if path.is_file():
-        return parse_config(path.read_text(encoding="utf-8"), overlay)
-    if required:
-        raise ConfigError(f"{path} not found")
-    return parse_config("", overlay)
+def load_config(repo: Path, overlay: str = "") -> Config:
+    """Load a checkout's file, or the defaults if it does not exist, and apply the overlay."""
+    path = repo / DEFAULT_PATH
+    return parse_config(path.read_text(encoding="utf-8") if path.is_file() else "", overlay)

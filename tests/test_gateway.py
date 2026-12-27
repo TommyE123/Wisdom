@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from wisdom.config import Config, ConfigError, parse_config
-from wisdom.gateway import Gateway, parse_price
+from wisdom.gateway import REQUEST_TIMEOUT_S, Gateway, parse_price
 
 from .conftest import CONFIG, KEY
 
@@ -452,7 +452,7 @@ def test_every_provider_request_has_a_time_limit():
     with Gateway(Config(), {"OPENROUTER_API_KEY": "k"}, client) as g:
         g.adjudicator.call(PROMPT)
         g.adjudicator.call(PROMPT, time.monotonic() + 5)
-    assert timeouts[:2] == [30, Config().limits.request_timeout_seconds]
+    assert timeouts[:2] == [30, REQUEST_TIMEOUT_S]
     assert 4 < timeouts[2] <= 5
 
 

@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from wisdom.engine import Engine, EngineError, parse_output
+from wisdom.gateway import REQUEST_TIMEOUT_S
 from wisdom.models import ReviewerState, Severity
 
 from .fake_engine import VERSION, report
@@ -164,7 +165,7 @@ def test_engine_gets_a_throwaway_token_and_nothing_secret(monkeypatch, fake_engi
     assert (provider["url"], provider["api_key"]) == (LANE.url, LANE.token)
     assert provider["model"] == "lab/alpha"
     # The gateway must give up first, or it would charge for a call the engine has abandoned.
-    assert provider["timeout_sec"] > config.limits.request_timeout_seconds
+    assert provider["timeout_sec"] > REQUEST_TIMEOUT_S
     options = dict(zip(call["args"], call["args"][1:], strict=False))
     assert (options["--from"], options["--to"]) == (repo.base, repo.head)
     assert options["--repo"] == str(repo.path)
@@ -172,16 +173,14 @@ def test_engine_gets_a_throwaway_token_and_nothing_secret(monkeypatch, fake_engi
     assert options["--exclude"] == "*.md,gen/**"
     assert (options["--effort"], options["--concurrency"]) == ("low", "4")
     assert options["--timeout"] == "20"
-    assert "--no-filter" not in options
 
 
 def test_effort_shares_the_deadline_between_rounds(fake_engine, repo, config):
     fake_engine.play(alpha=report(head=repo.head))
-    config = changed(config, "engine", effort="high", filter=False)
+    config = changed(config, "engine", effort="high")
     fake_engine.load().review(repo, config, config.panel[0], LANE, "")
     [call] = fake_engine.calls
     assert call["args"][call["args"].index("--timeout") + 1] == "6"
-    assert "--no-filter" in call["args"]
     assert "--background-file" not in call["args"]
 
 

@@ -315,8 +315,6 @@ def render(
         parts.append(
             f"> {len(result.files_excluded)} changed file(s) were not reviewed, listed below."
         )
-    if result.summary:
-        parts.append(clean(result.summary, 2000))
     unverified = sum(f.status is Status.unverified for f in result.findings)
     if unverified:
         parts.append(
