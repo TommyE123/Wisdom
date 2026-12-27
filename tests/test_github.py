@@ -238,6 +238,15 @@ def test_incomplete_review_does_not_lift_a_block():
     assert len(fake.writes) == 1
 
 
+@pytest.mark.parametrize(("severity", "lifted"), [("critical", False), ("medium", True)])
+def test_block_stays_while_a_serious_question_is_open(severity, lifted):
+    fake = FakeGitHub(reviews=[mine("CHANGES_REQUESTED")])
+    question = finding(status="needs_human", severity=severity)
+    publish(fake.github, result(question), Config(), trusted_base=True)
+    assert fake.writes[0][2]["event"] == "COMMENT"
+    assert (len(fake.writes) == 2) is lifted
+
+
 def test_block_stays_while_a_blocking_finding_remains():
     fake = FakeGitHub(reviews=[mine("CHANGES_REQUESTED")])
     publish(

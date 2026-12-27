@@ -62,18 +62,6 @@ model = "google/gemini-helium"
 [[reviewers]]
 name = "DeepSeek"
 model = "deepseek/deepseek-v4.1-flash-1214"
-
-[[reviewers]]
-name = "GLM"
-model = "z-ai/glm-5.4"
-
-[[reviewers]]
-name = "Kimi"
-model = "moonshotai/kimi-k3.1-pro"
-
-[[reviewers]]
-name = "Grok"
-model = "x-ai/grok-4.7"
 ```
 
 **`when`** decides which reviews start by themselves on GitHub: none, only the first for each pull
@@ -105,6 +93,9 @@ takes these settings, and all but `name` and `enabled` also work under `[adjudic
 - **Spend on the adjudicator.** It decides what gets published, so use the strongest model you can
   afford, and one that isn't on the panel.
 - **Models need tool calling.** Reviewers and the adjudicator work by calling tools.
+
+If a provider stops offering a reviewer's model, Wisdom skips that reviewer, says so in the review and
+carries on while at least `min_reviewers` remain. Without the adjudicator's model it can't start.
 
 The default models are starting points. They have not been measured against each other yet.
 Each review shows what every reviewer raised, how much of it was confirmed and what it cost.
@@ -160,7 +151,8 @@ limit on the key itself.
 To spend less, in rough order of effect:
 
 1. **Use fewer or cheaper reviewers.** Two different companies already give you a second opinion.
-2. **Exclude files that don't need review**, such as generated or vendored code.
+2. **Exclude files that don't need review**, such as generated or vendored code. List each pattern
+   separately, and use `gen/**` for a directory: `gen` alone excludes nothing in it.
 3. **Keep `effort = "low"`.** Each step up adds a round over the same files.
 4. **Review only when asked.** This is the default, `when = "manual"`.
 

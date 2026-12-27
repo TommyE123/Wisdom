@@ -100,9 +100,16 @@ def test_body_groups_by_severity_and_separates_uncertain_findings():
 
 
 def test_incomplete_review_says_so():
-    body = render(result(finding(status="unverified", title="Secret hunch"), complete=False))
-    assert "incomplete" in body
-    assert "Secret hunch" not in body
+    assert "incomplete" in render(result(complete=False))
+
+
+def test_findings_never_checked_come_last_and_say_so():
+    unchecked = finding("C1", status="unverified", title="A hunch @me", severity="critical")
+    body = render(result(unchecked, finding("C2", status="needs_human"), complete=False))
+    assert "0 confirmed · 1 for human judgement · 1 not checked" in body
+    assert "> 1 finding(s) were raised but never checked." in body
+    assert "<b>❔ Not checked:</b> A hunch @\u200bme" in body
+    assert body.index("Needs human judgement:") < body.index("Not checked:")
 
 
 def test_reviewers_can_be_hidden():

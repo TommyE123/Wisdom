@@ -210,9 +210,7 @@ class Repo:
         names = self._git("ls-tree", "-r", "-z", "--name-only", self.head).split("\0")
         return [n for n in names if n and n.startswith(prefix)]
 
-    def search(
-        self, pattern: str, *, regex: bool = False, prefix: str = "", limit: int = 100
-    ) -> list[str]:
+    def search(self, pattern: str, *, regex: bool = False, prefix: str = "") -> list[str]:
         # Some patterns need gigabytes. Out of memory, -P gives up with an error; -E silently finds less.
         args = ["grep", "-n", "-I", "--no-color", "-P" if regex else "-F", "-e", pattern, self.head]
         if prefix:
@@ -221,7 +219,7 @@ class Repo:
         if done.returncode not in (0, 1):  # negative if it was killed
             raise RepoError("invalid or too complex search pattern")
         lines = done.stdout.decode("utf-8", errors="replace").split("\n")
-        return [line.removeprefix(f"{self.head}:")[:300] for line in lines if line][:limit]
+        return [line.removeprefix(f"{self.head}:")[:300] for line in lines if line]
 
     def _matches(self, path: str, needle: list[str]) -> tuple[list[int], bool]:
         """0-based starts of the quote at head, and whether it matched whole lines."""

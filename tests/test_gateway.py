@@ -160,9 +160,32 @@ def test_openrouter_catalogue():
 
     env = {"OPENROUTER_API_KEY": "k"}
     with Gateway(config, env, client(known)) as g:
-        assert g.prices["openrouter", "x-ai/grok-4.7"].output == 0.00001
-    with pytest.raises(ConfigError, match=r"grok-4\.7"):
-        Gateway(config, env, client(known - {"x-ai/grok-4.7"}))
+        assert g.prices["openrouter", "openai/gpt-6.2-sol"].output == 0.00001
+
+
+def offering(*models):
+    """A provider that lists only these models."""
+    entry = {"prompt": "0.000001", "completion": "0.000002"}
+    catalogue = {"data": [{"id": m, "pricing": entry} for m in models]}
+    return httpx.Client(
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, json=catalogue))
+    )
+
+
+def test_a_withdrawn_model_costs_only_its_reviewer():
+    config, env = Config(), {"OPENROUTER_API_KEY": "k"}
+    judge, [gone, *others] = config.adjudicator.model, [r.model for r in config.panel]
+    with Gateway(config, env, offering(judge, *others)) as g:
+        assert list(g.reviewers) == [r.name for r in config.panel[1:]]
+        assert g.unavailable == {
+            config.panel[0].name: f"model '{gone}' is not offered by provider 'openrouter'"
+        }
+        # The others share the whole panel budget.
+        assert [lane._budgets[0].limit for lane in g.reviewers.values()] == [1.5, 1.5]
+    with pytest.raises(ConfigError, match=r"too few reviewers left \(2 required\): model"):
+        Gateway(config, env, offering(judge, gone))
+    with pytest.raises(ConfigError, match=f"'{judge}' is not offered"):
+        Gateway(config, env, offering(gone, *others))
 
 
 def test_long_prompt_surcharge_and_unusable_prices():
@@ -290,9 +313,10 @@ def test_each_participant_can_have_its_own_cap():
         assert [g.adjudicator.call(PROMPT).status for _ in range(3)] == [200, 200, 402]
 
 
-def test_an_unreachable_provider_costs_nothing():
+@pytest.mark.parametrize("error", [httpx.ConnectError, httpx.ConnectTimeout])
+def test_an_unreachable_provider_costs_nothing(error):
     def handler(_request):
-        raise httpx.ConnectError("refused")
+        raise error("refused")
 
     with gateway(handler) as g:
         assert refusal(g.adjudicator.call(PROMPT)) == (502, "could not connect to the provider")

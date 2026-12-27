@@ -165,7 +165,9 @@ def test_circular_duplicates_are_not_lost(judge):
         {"id": "C2", "status": "duplicate", "duplicate_of": "C1", "reason": "x"},
     )
     findings, record, *_ = judge(raws, loop, loop, loop, SUMMARY)
-    assert Status.unverified in {f.status for f in findings.values()}
+    assert {f.status for f in findings.values()} == {Status.unverified}
+    assert findings["C1"].problem == "Division by zero"  # what the reviewer said
+    assert findings["C2"].problem == "Blows up without any products"
     assert record.verified is False
 
 
@@ -485,6 +487,24 @@ def test_the_adjudicator_sees_exactly_what_it_asked_for(judge, name, arguments, 
     call = tool_call(name, **arguments)
     *_, lane = judge(ONE, call, submit(confirmed()), SUMMARY)
     assert told(lane) == answer
+
+
+@pytest.mark.parametrize(
+    ("limit", "call", "first"),
+    [
+        ("MAX_MATCHES", tool_call("search", pattern="return"), "shop/cart.py:5:"),
+        ("MAX_FILES", tool_call("list_files"), ".github/wisdom.toml"),
+    ],
+)
+def test_a_list_that_was_cut_short_says_so(judge, monkeypatch, limit, call, first):
+    *_, lane = judge(ONE, call, submit(confirmed()), SUMMARY)
+    total = len(told(lane).splitlines())
+    assert "only: narrow" not in told(lane)
+    monkeypatch.setattr(f"wisdom.adjudicate.{limit}", 1)
+    *_, lane = judge(ONE, call, submit(confirmed()), SUMMARY)
+    [shown, notice] = told(lane).splitlines()
+    assert shown.startswith(first)
+    assert notice == f"[first 1 of {total} only: narrow the request]"
 
 
 def test_a_long_file_is_read_in_parts(judge, monkeypatch):
