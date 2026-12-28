@@ -212,7 +212,9 @@ class Repo:
 
     def search(self, pattern: str, *, regex: bool = False, prefix: str = "") -> list[str]:
         # Some patterns need gigabytes. Out of memory, -P gives up with an error; -E silently finds less.
-        args = ["grep", "-n", "-I", "--no-color", "-P" if regex else "-F", "-e", pattern, self.head]
+        # Each thread reserves memory, and git's default is one per core, so the number is fixed.
+        args = ["grep", "--threads=4", "-n", "-I", "--no-color"]
+        args += ["-P" if regex else "-F", "-e", pattern, self.head]
         if prefix:
             args += ["--", prefix]
         done = self._run(*args, check=False, timeout=SEARCH_TIMEOUT_S, memory_kb=SEARCH_MEMORY_KB)
