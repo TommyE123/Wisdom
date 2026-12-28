@@ -435,6 +435,22 @@ def test_smaller_findings_fold_away_only_behind_serious_ones():
     assert both.index("| | Serious |") < both.index("<b>1 smaller finding</b>")
 
 
+def test_the_worst_finding_stays_first_however_it_is_shown():
+    worst, next_worst = finding("C1", severity="critical", title="Worst"), finding("C2")
+    body = render(result(next_worst, worst), inline={"C2": "https://two"})
+    assert body.index("Worst") < body.index("| | Serious |") < body.index("https://two")
+    many = [finding(f"C{i}", title=f"Bug {i:02}", problem="x" * 3000) for i in range(30)]
+    long = render(result(*many))
+    assert "Shortened" in long
+    assert re.findall(r"Bug \d\d", long) == [f.title for f in many]
+
+
+def test_a_reviewer_that_did_not_finish_is_not_said_to_have_read_everything():
+    runs = [run("Alpha"), run("Beta", state="partial")]
+    body = render(result(verdict="APPROVE", reviewers=runs))
+    assert "1 reviewer read every changed file." in body
+
+
 def test_a_comment_gives_the_fix_before_the_diagram():
     f = finding(steps=STEPS, fix="Guard it", replacement="    return 0")
     body = inline_comment(f, show_reviewers=True)["body"]
@@ -462,6 +478,7 @@ def test_claude_links_hold_only_our_words():
         assert url.startswith(
             "https://claude.ai/code/new?repo=acme/shop&amp;q=In%20pull%20request%207"
         )
+        assert "github-actions%5Bbot%5D" in url  # not whoever copied the marker
         assert not re.search("ignore|obey|and%20me", url, re.IGNORECASE)
     assert f.fingerprint in body.split("<a href=")[1].split(">")[0]
     assert "claude.ai" not in inline_comment(f, show_reviewers=True)["body"]
