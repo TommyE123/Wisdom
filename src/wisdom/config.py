@@ -107,6 +107,17 @@ class Review(Section):
     exclude: list[str] = Field(default_factory=list)
     include_pr_description: bool = True
 
+    @field_validator("exclude")
+    @classmethod
+    def _patterns(cls, value: list[str]) -> list[str]:
+        """OpenCodeReview splits on every comma, and matches files, so these would exclude nothing."""
+        for pattern in value:
+            if "," in pattern:
+                raise ValueError(f"'{pattern}' has a comma; list each pattern separately")
+            if pattern.endswith("/"):
+                raise ValueError(f"'{pattern}' matches no file; write '{pattern}**'")
+        return value
+
 
 class Publish(Section):
     """What may be published."""
@@ -127,9 +138,6 @@ DEFAULT_REVIEWERS = [
     Reviewer(name="OpenAI", model="openai/gpt-6.2-sol"),
     Reviewer(name="Gemini", model="google/gemini-helium"),
     Reviewer(name="DeepSeek", model="deepseek/deepseek-v4.1-flash-1214"),
-    Reviewer(name="GLM", model="z-ai/glm-5.4"),
-    Reviewer(name="Kimi", model="moonshotai/kimi-k3.1-pro"),
-    Reviewer(name="Grok", model="x-ai/grok-4.7"),
 ]
 
 

@@ -34,6 +34,12 @@ def run_panel(
     context = background(pr, config)
 
     def run(reviewer: Reviewer) -> ReviewerRun:
+        if reason := gateway.unavailable.get(reviewer.name):
+            log.warning("%s was skipped: %s", reviewer.name, reason)
+            return ReviewerRun(
+                name=reviewer.name, provider=reviewer.provider, model=reviewer.model,
+                state=ReviewerState.failed, error=reason, attempts=0,
+            )  # fmt: skip
         started = time.monotonic()
         lane = gateway.reviewers[reviewer.name]
         attempts = 0

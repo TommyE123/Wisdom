@@ -10,7 +10,7 @@ from urllib.parse import quote
 import httpx
 
 from .config import DEFAULT_PATH, Config, ConfigError, Publish, parse_config
-from .models import PullRequest, ReviewResult, Verdict
+from .models import PullRequest, ReviewResult, Status, Verdict
 from .pipeline import recheck
 from .report import (
     REVIEW_MARK,
@@ -270,7 +270,13 @@ def publish(
     if not policy.diagrams:
         result = without_diagrams(result)
     event, notes, current = _event(github, result, policy, trusted_base)
-    clean = result.complete and current and result.verdict is not Verdict.request_changes
+    # The model may only be less sure than last time about a bug that is still there.
+    unsettled = any(
+        f.status is Status.needs_human and f.severity.rank <= policy.request_changes_at.rank
+        for f in result.findings
+    )
+    blocking = unsettled or result.verdict is Verdict.request_changes
+    clean = result.complete and current and not blocking
     if published is not None:
         log.info("this result is already published")
         if clean:  # lifting an earlier request for changes may have failed; a later one stands

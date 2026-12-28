@@ -37,6 +37,8 @@ log = logging.getLogger("wisdom")
 
 DIFF_CHARS = 60_000
 TOOL_CHARS = 24_000
+MAX_MATCHES = 100
+MAX_FILES = 1000
 MAX_CORRECTIONS = 2
 NO_DECISION = "Adjudication did not reach a usable decision."
 NOT_REAL = "Rejected by Wisdom: the file or line it points at does not exist."
@@ -186,7 +188,8 @@ def _tools() -> list[dict[str, Any]]:
         ),
         _function(
             "search", "Search file contents at head. Returns path:line:text. A regex is "
-            "Perl-compatible, so a word boundary is \\b, not \\<.",
+            "Perl-compatible, so a word boundary is \\b, not \\<. path_prefix must be a whole "
+            "file or directory.",
             pattern={**text}, regex={"type": "boolean", "optional": True},
             path_prefix={**text, "optional": True},
         ),
@@ -334,16 +337,21 @@ class Session:
             found = self.repo.search(
                 str(args["pattern"]), regex=bool(args.get("regex")), prefix=prefix
             )
-            return "\n".join(found) or "No matches"
+            return _listed(found, MAX_MATCHES) or "No matches"
         if name == "list_files":
-            return (
-                "\n".join(self.repo.list_files(str(args.get("path_prefix") or ""))[:1000])
-                or "No files"
-            )
+            names = self.repo.list_files(str(args.get("path_prefix") or ""))
+            return _listed(names, MAX_FILES) or "No files"
         if name == "read_diff":
             diff = self.repo.files.get(str(args["path"]))
             return diff.text if diff else "Error: this pull request does not change that file"
         return "Error: unknown tool"
+
+
+def _listed(lines: list[str], limit: int) -> str:
+    """One per line. A cut must be said, or the model may believe it has seen everything."""
+    if len(lines) > limit:
+        lines = [*lines[:limit], f"[first {limit} of {len(lines)} only: narrow the request]"]
+    return "\n".join(lines)
 
 
 def _mend(call: dict[str, Any]) -> bool:
@@ -431,7 +439,7 @@ class Adjudicator:
             self.record.error = f"internal error: {type(exc).__name__}"
         if any(f.status is Status.unverified for f in self.findings.values()):
             self.record.verified = False
-        self._credit_duplicates()
+        self._credit_duplicates(candidates)
         self.record.duration_s = round(time.monotonic() - started, 1)
         self.record.usage = self.lane.recorded()
         findings = sorted(self.findings.values(), key=lambda f: (f.severity.rank, f.path, f.id))
@@ -580,8 +588,9 @@ class Adjudicator:
             fingerprint=fingerprint(anchor.path, anchor.code) if anchor else "",
         )
 
-    def _credit_duplicates(self) -> None:
+    def _credit_duplicates(self, candidates: list[Candidate]) -> None:
         """Give the original credit to every reviewer who reported a duplicate of it."""
+        lost = set()
         for finding in list(self.findings.values()):
             if finding.status is not Status.duplicate:
                 continue
@@ -592,12 +601,14 @@ class Adjudicator:
                 target = self.findings.get(target.duplicate_of or "")
             if target is None or target.status is Status.duplicate:
                 # A dangling or circular reference would silently lose the finding.
-                finding.status = Status.unverified
-                finding.duplicate_of = None
-                self.record.verified = False
+                lost.add(finding.id)
             else:
                 finding.duplicate_of = target.id
                 target.reviewers = sorted({*target.reviewers, *finding.reviewers})
+        for candidate in candidates:
+            if candidate.id in lost:
+                self.findings[candidate.id] = _undecided(candidate)
+                self.record.verified = False
 
     # Composition
 

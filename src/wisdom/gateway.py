@@ -30,6 +30,10 @@ MIN_OUTPUT = 4096
 CATALOGUE_ATTEMPTS = 3
 
 
+class NotOfferedError(ConfigError):
+    """The provider no longer lists a model."""
+
+
 class Price(NamedTuple):
     """USD per token, with optional surcharges for long prompts: (from, input, output)."""
 
@@ -171,7 +175,7 @@ class Lane:
     ) -> Response:
         try:
             reply = self._post(content, deadline)
-        except httpx.ConnectError:
+        except httpx.ConnectError, httpx.ConnectTimeout:  # nothing was sent
             self._settle(estimate, None, charge=0.0)
             return _error(502, "could not connect to the provider")
         except httpx.HTTPError as exc:
@@ -353,18 +357,25 @@ class Gateway:
                     "it as a repository secret and pass it under `secrets:` in the calling workflow"
                 )
             self.keys[name] = value
-        self.prices = self._load_prices(refs)
+        self.unavailable: dict[str, str] = {}  # reviewer to the reason it can't run
+        self.prices = self._load_prices()
 
         limits = config.limits
         self.total = Budget(limits.max_usd)
         self.panel_budget = Budget(limits.max_usd * (1 - limits.adjudication_share))
-        share = self.panel_budget.limit / len(config.panel)
+        panel = [r for r in config.panel if r.name not in self.unavailable]
+        if len(panel) < limits.min_reviewers:
+            raise ConfigError(
+                f"too few reviewers left ({limits.min_reviewers} required): "
+                + "; ".join(self.unavailable.values())
+            )
+        share = self.panel_budget.limit / len(panel)
         self.reviewers = {
             r.name: Lane(
                 self, r.name, r, [Budget(r.max_usd or share), self.panel_budget, self.total],
                 limits.max_calls_per_reviewer,
             )
-            for r in config.panel
+            for r in panel
         }  # fmt: skip
         adjudicator = config.adjudicator
         budgets = [self.total] + ([Budget(adjudicator.max_usd)] if adjudicator.max_usd else [])
@@ -399,25 +410,31 @@ class Gateway:
                 return lane.call(payload)
         return _error(401, "unknown token")
 
-    def _load_prices(self, refs: list[ModelRef]) -> dict[tuple[str, str], Price]:
+    def _load_prices(self) -> dict[tuple[str, str], Price]:
         prices: dict[tuple[str, str], Price] = {}
         catalogues: dict[str, dict[str, Any]] = {}
-        for ref in refs:
-            if ref.input_price is not None and ref.output_price is not None:
-                prices[ref.provider, ref.model] = Price(
-                    ref.input_price / 1e6, ref.output_price / 1e6
-                )
-                continue
-            if ref.provider not in catalogues:
-                url = f"{self.config.provider(ref.provider).base_url}/models"
-                catalogues[ref.provider] = self._fetch_catalogue(url)
-            entry = catalogues[ref.provider].get(ref.model)
-            if entry is None:
-                raise ConfigError(
-                    f"model '{ref.model}' is not offered by provider '{ref.provider}'"
-                )
-            prices[ref.provider, ref.model] = parse_price(ref.model, entry)
+        for reviewer in self.config.panel:
+            try:
+                price = self._price(reviewer, catalogues)
+            except NotOfferedError as exc:  # the others can still review
+                self.unavailable[reviewer.name] = str(exc)
+            else:
+                prices[reviewer.provider, reviewer.model] = price
+        adjudicator = self.config.adjudicator
+        prices[adjudicator.provider, adjudicator.model] = self._price(adjudicator, catalogues)
         return prices
+
+    def _price(self, ref: ModelRef, catalogues: dict[str, dict[str, Any]]) -> Price:
+        if ref.input_price is not None and ref.output_price is not None:
+            return Price(ref.input_price / 1e6, ref.output_price / 1e6)
+        if ref.provider not in catalogues:
+            url = f"{self.config.provider(ref.provider).base_url}/models"
+            catalogues[ref.provider] = self._fetch_catalogue(url)
+        if ref.model not in catalogues[ref.provider]:
+            raise NotOfferedError(
+                f"model '{ref.model}' is not offered by provider '{ref.provider}'"
+            )
+        return parse_price(ref.model, catalogues[ref.provider][ref.model])
 
     def _fetch_catalogue(self, url: str) -> dict[str, Any]:
         for attempt in range(CATALOGUE_ATTEMPTS):

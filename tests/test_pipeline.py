@@ -10,6 +10,7 @@ from wisdom.engine import Engine
 from wisdom.gateway import Gateway
 from wisdom.models import ReviewerState, Status, Usage, Verdict
 from wisdom.pipeline import gaps, review, reviewable_files, total_usage
+from wisdom.report import render
 
 from .conftest import CONFIG, KEY
 from .factories import finding, result, run
@@ -91,6 +92,22 @@ def test_one_reviewer_failing_leaves_the_others(go, repo):
     assert (outcome.complete, outcome.verdict) == (True, Verdict.approve)
 
 
+def test_a_reviewer_without_a_model_is_skipped_and_named(repo, pr, fake_engine):
+    clean = report(head=repo.head)
+    fake_engine.play(FILES, beta=clean, gamma=clean)
+    config = parse_config(CONFIG.format(port=1))
+    client = httpx.Client(transport=httpx.MockTransport(judge))
+    with Gateway(config, {"FAKE_API_KEY": KEY}, client) as gateway:
+        del gateway.reviewers["Alpha"]
+        gateway.unavailable["Alpha"] = "model 'lab/alpha' is not offered"
+        outcome = review(repo, config, fake_engine.load(), gateway, pr)
+    alpha = outcome.reviewers[0]
+    assert (alpha.state, alpha.attempts) == (ReviewerState.failed, 0)
+    assert (outcome.complete, len(fake_engine.calls)) == (True, 2)
+    shown = render(outcome, show_reviewers=False)
+    assert "> 1 of 3 reviewers were skipped: model 'lab/alpha' is not offered." in shown
+
+
 def test_too_few_reviewers_never_approves(go, repo):
     outcome = go(alpha={"exit": 1}, beta={"exit": 1}, gamma=report(head=repo.head))
     assert not outcome.complete
@@ -159,6 +176,8 @@ def test_nothing_reviewable_is_not_a_clean_result(go):
         ("big.py", "too_large", True),
         ("nul.py", "binary", True),
         ("logo.PNG", "binary", False),
+        ("prices.xlsx", "binary", False),
+        ("tool.jar", "binary", True),
         ("docs/old.md", "binary", False),  # deleted
         ("notes.xyz", "unsupported_ext", False),
     ],

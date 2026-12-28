@@ -34,27 +34,41 @@ log = logging.getLogger("wisdom")
 # Files that are binary by nature. Any other file the engine calls binary may be source with a NUL byte.
 ASSETS = frozenset(
     [
+        ".7z",
         ".avif",
         ".bmp",
+        ".docx",
         ".eot",
+        ".flac",
         ".gif",
         ".gz",
+        ".heic",
+        ".icns",
         ".ico",
         ".jpeg",
         ".jpg",
         ".mo",
+        ".mov",
         ".mp3",
         ".mp4",
+        ".ogg",
         ".otf",
         ".pdf",
         ".png",
+        ".pptx",
+        ".psd",
+        ".tar",
+        ".tgz",
         ".tiff",
+        ".ttc",
         ".ttf",
         ".wav",
         ".webm",
         ".webp",
         ".woff",
         ".woff2",
+        ".xlsx",
+        ".xz",
         ".zip",
     ]
 )
@@ -176,7 +190,8 @@ def review(
         )
     for run in runs:
         # Calls that outlived their reviewer have settled by now.
-        run.usage = gateway.reviewers[run.name].recorded()
+        if run.name in gateway.reviewers:
+            run.usage = gateway.reviewers[run.name].recorded()
     usage = total_usage([*(r.usage for r in runs), adjudication.usage])
     complete = not reasons
     return ReviewResult(

@@ -3,10 +3,10 @@ import pytest
 from wisdom.config import Config, ConfigError, load_config, parse_config
 
 
-def test_defaults_have_the_six_vendor_panel():
+def test_defaults_have_three_reviewers_from_different_companies():
     config = Config()
     vendors = {r.model.split("/")[0] for r in config.panel}
-    assert vendors == {"openai", "google", "deepseek", "z-ai", "moonshotai", "x-ai"}
+    assert vendors == {"openai", "google", "deepseek"}
     assert config.adjudicator.model not in {r.model for r in config.panel}
     assert config.publish.approve is False
 
@@ -53,6 +53,8 @@ model = "c/c"
         ('[providers.x]\nbase_url="http://127.0.0.10:80"\napi_key_env="X_API_KEY"', "https"),
         ('[providers.x]\nbase_url="https://"\napi_key_env="X_API_KEY"', "https"),
         ('[providers.x]\nbase_url="https://x.example"\napi_key_env="GITHUB_TOKEN"', "api_key_env"),
+        ('[review]\nexclude = ["**/*.{ts,js}"]', "list each pattern separately"),
+        ('[review]\nexclude = ["gen/"]', r"write 'gen/\*\*'"),
         ("[limits]\nmax_usd = inf", "max_usd"),
         ("[limits]\nreviewer_timeout_minutes = inf", "reviewer_timeout_minutes"),
         ("[adjudicator]\ninput_price = inf", "input_price"),

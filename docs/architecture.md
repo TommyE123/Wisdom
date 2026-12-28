@@ -128,6 +128,11 @@ don't act on. Unusable steps are dropped without a retry, and never affect the f
 configured severity; `APPROVE` only if nothing was found *and* the review was complete; otherwise
 `COMMENT`. An incomplete review never approves.
 
+**What wasn't checked is shown, not hidden.** If adjudication stops early, the findings it didn't reach
+come last in the review, marked as not checked. They never affect the verdict. An earlier request
+for changes also stays while a serious finding is left for a person to settle, because the model may
+only be less sure than last time about the same bug.
+
 **Three jobs.** The first checks access and pins the commits before anything can be spent, so an
 outsider's comment cannot cancel or replace a running review. The job that talks to models cannot
 write to GitHub. The job that writes to GitHub has no provider key and no PR source, and treats
