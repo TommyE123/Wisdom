@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from wisdom.config import Config, ConfigError, parse_config
-from wisdom.gateway import Gateway, parse_price
+from wisdom.gateway import REQUEST_TIMEOUT_S, Gateway, parse_price
 
 from .conftest import CONFIG, KEY
 
@@ -145,8 +145,9 @@ def test_rate_limits_pass_through():
 
 
 def test_missing_key_is_named():
-    with pytest.raises(ConfigError, match="FAKE_API_KEY is not set"):
+    with pytest.raises(ConfigError, match="FAKE_API_KEY is not set") as error:
         gateway(lambda r: reply(), env={})
+    assert "In Azure DevOps, add FAKE_API_KEY to" in str(error.value)
 
 
 def test_openrouter_catalogue():
@@ -452,7 +453,7 @@ def test_every_provider_request_has_a_time_limit():
     with Gateway(Config(), {"OPENROUTER_API_KEY": "k"}, client) as g:
         g.adjudicator.call(PROMPT)
         g.adjudicator.call(PROMPT, time.monotonic() + 5)
-    assert timeouts[:2] == [30, Config().limits.request_timeout_seconds]
+    assert timeouts[:2] == [30, REQUEST_TIMEOUT_S]
     assert 4 < timeouts[2] <= 5
 
 

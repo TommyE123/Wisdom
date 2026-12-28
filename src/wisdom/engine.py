@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from .gateway import REQUEST_TIMEOUT_S
 from .models import RawFinding, ReviewerState, Severity
 
 if TYPE_CHECKING:
@@ -121,22 +122,22 @@ class Engine:
     def review(
         self, repo: Repo, config: Config, reviewer: Reviewer, lane: Lane, background: str
     ) -> EngineOutcome:
-        limits, engine = config.limits, config.engine
-        deadline = limits.reviewer_timeout_minutes * 60
+        engine = config.engine
+        deadline = config.limits.reviewer_timeout_minutes * 60
         with tempfile.TemporaryDirectory(prefix="wisdom-") as tmp:
             home = Path(tmp)
             output = home / "result.json"
             settings = {
                 "provider": "wisdom",
                 "model": reviewer.model,
-                "language": engine.language,
+                "language": "English",
                 "custom_providers": {
                     "wisdom": {
                         "url": lane.url,
                         "protocol": "openai",
                         "api_key": lane.token,
                         "model": reviewer.model,
-                        "timeout_sec": limits.request_timeout_seconds + 10,
+                        "timeout_sec": REQUEST_TIMEOUT_S + 10,
                     }
                 },
             }
@@ -148,8 +149,6 @@ class Engine:
                 "--timeout",
                 str(max(1, math.floor(deadline / 60 / EFFORT_ROUNDS[engine.effort]))),
             ]
-            if not engine.filter:
-                command.append("--no-filter")
             if background:
                 (home / "background.md").write_text(background, encoding="utf-8")
                 command += ["--background-file", str(home / "background.md")]

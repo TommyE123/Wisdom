@@ -211,7 +211,6 @@ class ReviewResult(Model):
     verdict: Verdict
     complete: bool
     incomplete_reasons: list[str] = Field(default_factory=list)
-    summary: str
     reviewers: list[ReviewerRun]
     adjudication: Adjudication
     findings: list[Finding]

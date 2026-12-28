@@ -28,6 +28,8 @@ DEFAULT_MAX_OUTPUT = 16384
 # With little money left, a call may still write this much. With less than that left, it is refused.
 MIN_OUTPUT = 4096
 CATALOGUE_ATTEMPTS = 3
+REQUEST_TIMEOUT_S = 300
+MAX_CALLS_PER_REVIEWER = 300
 
 
 class NotOfferedError(ConfigError):
@@ -195,7 +197,7 @@ class Lane:
 
     def _post(self, content: bytes, latest: float | None) -> Response:
         """httpx limits each read, so a slow trickle has to be cut off here."""
-        timeout: float = self._gateway.config.limits.request_timeout_seconds
+        timeout: float = REQUEST_TIMEOUT_S
         if latest is not None:
             timeout = max(0.001, min(timeout, latest - time.monotonic()))
         deadline = time.monotonic() + timeout
@@ -353,8 +355,10 @@ class Gateway:
             value = env.get(name, "").strip()
             if not value:
                 raise ConfigError(
-                    f"{name} is not set (needed by provider '{ref.provider}'). In GitHub Actions, add "
-                    "it as a repository secret and pass it under `secrets:` in the calling workflow"
+                    f"{name} is not set (needed by provider '{ref.provider}'). GitHub Actions "
+                    "passes on only OPENROUTER_API_KEY: add that as a repository secret, pass it under "
+                    "`secrets:`, and call every model through OpenRouter. In Azure DevOps, add "
+                    f"{name} to the Review step's `env`"
                 )
             self.keys[name] = value
         self.unavailable: dict[str, str] = {}  # reviewer to the reason it can't run
@@ -373,7 +377,7 @@ class Gateway:
         self.reviewers = {
             r.name: Lane(
                 self, r.name, r, [Budget(r.max_usd or share), self.panel_budget, self.total],
-                limits.max_calls_per_reviewer,
+                MAX_CALLS_PER_REVIEWER,
             )
             for r in panel
         }  # fmt: skip

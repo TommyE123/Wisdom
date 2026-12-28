@@ -24,7 +24,6 @@ ticked. Errors appear at the top of the run's summary page.
 | `workflow was not found`                         | Check the commit SHA in `uses:`, and that your repository allows outside actions                                                            |
 | `... is not offered by provider 'openrouter'`    | The adjudicator's model, or too many reviewers', was withdrawn. Choose another                                                              |
 | `could not load model prices`                    | The provider was unreachable. Run it again                                                                                                  |
-| `... not found`, naming your `config-path`       | The file must exist on the base branch                                                                                                      |
 | An error naming `WISDOM_CONFIG`                  | Correct or delete that Actions variable, then start a new run                                                                               |
 | `WISDOM_CONFIG has changed since the review`     | Only part of the run was re-run. Restore the old value, or start a new run                                                                  |
 | `the GitHub App is only partly set up`           | Set whatever it lists as missing, and check that your workflow file passes it on                                                            |
