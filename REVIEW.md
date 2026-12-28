@@ -115,8 +115,8 @@ A wrong verdict is worse than no verdict. Pay particular attention to:
 - Incorrect behaviour, missing or excessive permissions, or exposed secrets.
 - Unsafe dependency or action changes.
 - OCR version or lockfile changes that bypass the exact pin.
-- Release automation regressions, or configuration that could trigger an unintended deployment.
-- A change that needs the owner to do something but doesn't say so.
+- Configuration that could trigger an unintended deployment.
+- A change that needs whoever deploys or runs it to do something but doesn't say so.
 
 ## Tests
 

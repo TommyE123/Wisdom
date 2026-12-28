@@ -22,8 +22,8 @@ stop.
   not applicable, not passing. Investigate any other skipped, neutral or missing check.
 - Read new comments and reviews from people and other bots too. Act on actionable in-scope feedback,
   but don't treat every suggestion as a required fix, or wait for reviewers who haven't commented.
-- Respect no-commit and no-push instructions. Without a new pushed head, stop before any PR reply or
-  review request.
+- Respect no-commit and no-push instructions. If they stop a fix from being pushed, stop before any
+  PR reply or review request.
 - Don't resolve threads automatically, keep a review database, or post about rate limits on the PR.
   Report blockers to the user, not on the PR.
 
@@ -65,8 +65,8 @@ acknowledgment may be edited into a rate-limit notice.
 - **Still pending after 10 checks:** stop without another request. It can take 15 minutes or more,
   so report it as "not received yet", never as "never reviewed".
 
-In the last two cases, read the reviews and comments one final time before you report, then tell the
-user "review not completed" and why.
+In the last two cases, read the reviews and comments one final time before you report. If the review
+has landed, treat it as arrived. Otherwise, tell the user "review not completed" and why.
 
 ## 4. Handle findings
 
@@ -83,14 +83,14 @@ user "review not completed" and why.
 2. Check each remaining finding against the current code and the Evidence Threshold and Scope and
    Noise sections of `REVIEW.md`. In scope means lines this PR changed. Report a nit about
    unrelated code to the user instead of fixing it.
-3. If the review covers the current head, checks are green and no actionable in-scope finding
-   remains, report the PR ready for the owner and stop.
+3. If the review covers the current head, checks are green and there is no in-scope finding to fix,
+   leave or dispute, report the PR ready for the owner and stop.
 4. Fix every in-scope finding you agree with, whatever its severity, nits included, validate the
-   fixes and push them together. You may
-   leave one that "Worth Fixing" in `REVIEW.md` allows. Don't change code for one you disagree with,
-   and don't dismiss it silently.
-5. Run the CI gate for the new head. Once it is green, reply once in each finding's thread: the fix
-   and its commit, why a valid finding was left, or why you disagree, with the code and your
+   fixes and push them together, then run the CI gate for the new head. You may leave one that
+   "Worth Fixing" in `REVIEW.md` allows. Don't change code for one you disagree with, and don't
+   dismiss it silently.
+5. Once checks are green, reply once in each finding's thread, even when there was nothing to push:
+   the fix and its commit, why a valid finding was left, or why you disagree, with the code and your
    evidence. If a finding has no thread, identify it in a PR comment. Don't request another review.
 6. Wait 60 seconds, then read CodeRabbit's replies in those threads. Don't reply again; report any
    that disagree or raise a new point.

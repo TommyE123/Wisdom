@@ -116,8 +116,8 @@ pull request content).
 - Before opening a PR, update the linked issue so it reflects the changes agreed in the session.
   Don't ask first, either for the issue update or for the PR.
 - Never push to a protected branch, force-push, or bypass hooks. Don't overwrite unrelated local changes.
-- Two hooks in `.claude/hooks/` report Ruff and markdownlint findings after each edit. Fix what they
-  report in lines you changed. Silence is not a clean result: they do nothing when the linter is
+- Two hooks in `.claude/hooks/` report Ruff and markdownlint findings after each edit. Fix what your
+  change caused. Silence is not a clean result: they do nothing when the linter is
   missing, and don't check tables.
 - Merge `origin/main` only when `.claude/rules/branch-currency.md` says so.
 - PR titles use Conventional Commits (`<type>: <description>`).

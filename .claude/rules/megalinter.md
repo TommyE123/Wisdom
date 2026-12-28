@@ -15,7 +15,7 @@ MegaLinter is configured in `.linter-rules/.mega-linter.yml` and runs on every p
 
 Never hide a finding the PR is responsible for. That rules out:
 
-- disabling a linter, or adding an exclusion or a suppression
+- disabling a linter, or adding an unnecessary exclusion or suppression
 - weakening rules, thresholds or severity levels
 - removing legitimate code, or weakening or removing tests, only to satisfy a linter
 - any other way around CI

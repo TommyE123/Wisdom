@@ -34,7 +34,8 @@ use the local branch instead. `gh pr diff` returns only the pushed head and woul
 
 In both cases:
 
-- Use the `gh api` forms in `CLAUDE.md`, with no `--jq` or write flags. The hook blocks the rest.
+- Use the `gh api` forms in `CLAUDE.md`, with no `--jq` or write flags. The hook blocks
+  `gh issue view`, `gh pr view`, `gh pr checks` and `gh pr list`.
 - Read every changed file in full at the head being reviewed.
 - For changes to `CLAUDE.md` or `.claude/`, check frontmatter fields, tool names, and model aliases
   against the current official Claude Code docs (<https://code.claude.com/docs/en/>), not memory.
