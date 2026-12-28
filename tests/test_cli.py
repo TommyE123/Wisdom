@@ -11,12 +11,12 @@ import pytest
 from wisdom import cli
 from wisdom.config import DEFAULT_PATH, Config, parse_config
 from wisdom.gateway import Gateway
-from wisdom.models import PullRequest, ReviewResult
+from wisdom.models import PullRequest, ReviewResult, Status
 
 from .conftest import CONFIG, KEY, write
 from .factories import HEAD, finding, result
 from .fake_engine import VERSION, report
-from .test_github import FakeGitHub
+from .test_github import FakeGitHub, noted, rechecked
 from .test_pipeline import BUG, FILES, PATH, judge
 
 
@@ -204,6 +204,24 @@ def test_publish_reports_when_nothing_was_reviewed(wisdom, monkeypatch, tmp_path
     assert wisdom(*args, "--pr", 7, "--head", HEAD) == 0
     assert fake.writes == []
     assert output.read_text() == "url=\nstate=success\nsummary=Nothing to review\n"
+
+
+@pytest.mark.parametrize(("deleted", "count"), [(False, "1 finding"), (True, "no findings")])
+def test_the_check_leaves_out_a_comment_deleted_during_the_review(
+    wisdom, monkeypatch, tmp_path, deleted, count
+):
+    comments = [noted(finding(severity="low"))]
+    review = rechecked(Status.confirmed, comments=comments)
+    fake = FakeGitHub(comments=[] if deleted else comments)
+    monkeypatch.setattr(cli, "_github", lambda *_: fake.github)
+    output, path = tmp_path / "output", tmp_path / "r.json"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    path.write_text(
+        review.model_copy(update={"config_sha256": Config().sha256()}).model_dump_json()
+    )
+    args = ["publish", "--result", path, "--base", "b" * 40, "--github-repo", "acme/shop"]
+    assert wisdom(*args, "--pr", 7, "--head", HEAD) == 0
+    assert output.read_text().endswith(f"summary=Reviewed: {count}\n")
 
 
 def test_publish_reads_the_base_configuration_and_posts_as_the_app(wisdom, monkeypatch, tmp_path):
