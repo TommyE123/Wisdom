@@ -252,6 +252,7 @@ def _entries(
             link = f"[see the earlier comment]({already_open[f.fingerprint]})"
             # The code is the same but the defect may not be, so say what this one is.
             full = f"{head}: {line(f.problem, 300)} Raised before, {link}."
+            full += _found_by(f, show_reviewers)
         else:
             full = _details(head, _detail(f, show_reviewers, suggest=False))
         entries.append((full, head))

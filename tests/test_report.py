@@ -243,6 +243,10 @@ def test_detail_moves_to_the_diff_or_the_earlier_comment():
     assert "Checkout fails" not in inline
     open_already = render(result(f), already_open={f.fingerprint: "https://old"})
     assert "Raised before, [see the earlier comment](https://old)." in open_already
+    # The earlier comment names only the reviewers of its own run.
+    assert "<sub>Found by Alpha</sub>" in open_already
+    hidden = render(result(f), already_open={f.fingerprint: "https://old"}, show_reviewers=False)
+    assert "Found by" not in hidden
 
 
 def test_only_confirmed_findings_on_the_diff_are_inline():
