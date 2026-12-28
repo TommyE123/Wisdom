@@ -1,12 +1,12 @@
 """The simulated review pictured in the README. `uv run python -m tests.sample` prints its Markdown.
 
 Everything here is made up: the pull request, the findings, the costs and the times. Only the layout
-is real, because `wisdom.report.render` writes it.
+is real, because `wisdom.report` writes it.
 """
 
 from wisdom.config import DEFAULT_REVIEWERS, Adjudicator
 from wisdom.models import Adjudication, Anchor, Usage, Verdict
-from wisdom.report import render
+from wisdom.report import inline_comment, is_inline, on_the_diff, render
 
 from .factories import finding, result, run
 
@@ -47,7 +47,7 @@ def sample():
                 },
                 {"source": "checkout()", "target": "Shopper", "text": "pays the shopper"},
             ],
-            anchor=Anchor(path=checkout, start_line=18, end_line=18, code="x", in_diff=False),
+            anchor=Anchor(path=checkout, start_line=18, end_line=18, code="x", in_diff=True),
         ),
         finding(
             "C2",
@@ -82,4 +82,7 @@ def sample():
 
 
 if __name__ == "__main__":
-    print(render(sample()))
+    review = sample()
+    on_lines = [f for f in review.findings if is_inline(f)]
+    print(render(review, inline={f.id: on_the_diff(review.pr, f) for f in on_lines}))
+    print(f"\n---\n\n{inline_comment(on_lines[0], show_reviewers=True, pr=review.pr)['body']}")
