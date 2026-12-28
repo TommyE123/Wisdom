@@ -11,11 +11,14 @@ CREATE TABLE classes (
 );
 CREATE TABLE bookings (
     id INTEGER PRIMARY KEY, class_id INTEGER NOT NULL, member_id INTEGER NOT NULL,
-    status TEXT NOT NULL
+    status TEXT NOT NULL, position TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE payments (
     id INTEGER PRIMARY KEY, member_id INTEGER NOT NULL, amount INTEGER NOT NULL,
     paid_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'paid'
+);
+CREATE TABLE refunds (
+    id INTEGER PRIMARY KEY, payment_id INTEGER NOT NULL, amount INTEGER NOT NULL
 );
 CREATE TABLE events (id TEXT PRIMARY KEY);
 """
