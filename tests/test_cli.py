@@ -184,8 +184,24 @@ def test_publish_checks_whose_result_it_is(wisdom, monkeypatch, tmp_path, change
     args += ["--pr", 7, "--head", HEAD]
     assert wisdom(*args, *change) == 2
     assert fake.writes == []
+    output = tmp_path / "output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
     assert wisdom(*args) == 0
     assert len(fake.writes) == 1
+    assert output.read_text().startswith("url=")
+
+
+def test_publish_reports_no_url_when_nothing_was_reviewed(wisdom, monkeypatch, tmp_path):
+    fake = FakeGitHub()
+    monkeypatch.setattr(cli, "_github", lambda *_: fake.github)
+    output, path = tmp_path / "output", tmp_path / "r.json"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    empty = result(config_sha256=Config().sha256(), files_reviewed=[])
+    path.write_text(empty.model_dump_json())
+    args = ["publish", "--result", path, "--base", "b" * 40, "--github-repo", "acme/shop"]
+    assert wisdom(*args, "--pr", 7, "--head", HEAD) == 0
+    assert fake.writes == []
+    assert not output.exists()
 
 
 def test_publish_reads_the_base_configuration_and_posts_as_the_app(wisdom, monkeypatch, tmp_path):

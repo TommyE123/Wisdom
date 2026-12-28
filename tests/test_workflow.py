@@ -79,6 +79,8 @@ def test_the_owl_jobs_receive_no_secret_and_cannot_hold_up_a_review():
     owl = REVIEW.split("\n  seen:")[1].split("\n  review:")[0]
     assert "secrets." not in owl
     assert "uses:" not in owl
+    # `always()`, so that a failed or cancelled review is reported.
+    assert "if: always() && needs.seen.outputs.comment != ''" in owl
     for job in ("review", "publish"):
         needs = REVIEW.split(f"\n  {job}:")[1].split("needs: ")[1].splitlines()[0]
         assert "seen" not in needs

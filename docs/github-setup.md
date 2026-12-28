@@ -35,7 +35,7 @@ which files would be reviewed. No model is called and nothing is published.
 | **Run workflow** button                  | Reviewed for the owner. Anyone else can only check |
 
 After the owner's comment, Wisdom replies with an owl (🦉) that links to the run. The owl goes when
-the run ends, or says so if the review didn't finish.
+the review is posted, or says so if there was nothing to review or the review didn't finish.
 
 The run's summary shows the review and what it cost. An incomplete review, for example when a
 provider was down, is still published. It says what is missing and never approves.

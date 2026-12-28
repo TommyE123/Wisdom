@@ -176,16 +176,20 @@ jobs:
     permissions:
       pull-requests: write # Deletes or changes the comment.
     steps:
-      - name: Delete the owl, or say the review didn't finish
+      - name: Delete the owl, or say why there is no review
         env:
           GITHUB_TOKEN: ${{ github.token }}
           COMMENT: ${{ needs.seen.outputs.comment }}
-          PUBLISHED: ${{ needs.publish.result }}
+          RESULT: ${{ needs.publish.result }}
+          REVIEW_URL: ${{ needs.publish.outputs.url }}
         run: |
           run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          change=(--method DELETE)
-          if [[ $PUBLISHED != success ]]; then
+          if [[ $RESULT != success ]]; then
             change=(--method PATCH -f body="🦉 Wisdom didn't finish this review. [See why]($run).")
+          elif [[ -z $REVIEW_URL ]]; then
+            change=(--method PATCH -f body="🦉 Wisdom found [nothing to review]($run).")
+          else
+            change=(--method DELETE)
           fi
           gh api "repos/$GITHUB_REPOSITORY/issues/comments/$COMMENT" --silent "${change[@]}" ||
             echo "::warning title=Wisdom::could not update the owl comment"
@@ -314,6 +318,8 @@ jobs:
     permissions:
       contents: read # Reads the configuration at the base commit.
       pull-requests: write # Posts the review. Unused with an app, but permissions can't be conditional.
+    outputs:
+      url: ${{ steps.publish.outputs.url }}
     steps:
       - name: Check out Wisdom
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -359,6 +365,7 @@ jobs:
 
       # The commits come from the resolve job, so the result cannot choose where it is published.
       - name: Publish the review
+        id: publish
         env:
           GITHUB_TOKEN: ${{ github.token }}
           WISDOM_APP_TOKEN: ${{ steps.app.outputs.token }}
