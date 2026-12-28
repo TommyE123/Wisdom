@@ -131,7 +131,7 @@ pull request content).
 - Two hooks in `.claude/hooks/` report Ruff and markdownlint findings after each edit. Fix what your
   change caused. Silence is not a clean result: they do nothing when the linter is
   missing, and don't check tables.
-- Merge `origin/main` only when `.claude/rules/branch-currency.md` says so.
+- Merge `origin/main` when `.claude/rules/branch-currency.md` says so, and not otherwise.
 - PR titles use Conventional Commits (`<type>: <description>`).
 - PRs need a linked issue (`Closes #N`), apart from typo-sized fixes and PRs opened by automation.
 - Never merge a PR. The repository owner is the final gatekeeper.
