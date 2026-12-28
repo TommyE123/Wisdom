@@ -1,7 +1,8 @@
 # Contributing
 
 Thank you for helping. Bug reports, fixes and documentation are all welcome. Please agree the
-change in an issue before starting work, unless it is a typo-sized fix.
+change in an issue before starting work, unless it is a typo-sized fix. Report security problems
+[privately](SECURITY.md) instead.
 
 ## Set up
 
