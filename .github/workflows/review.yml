@@ -186,6 +186,12 @@ jobs:
           if [[ $RESULT != success ]]; then
             STATE=error SUMMARY="The review didn't finish"
           fi
+          # A newer request for the same commit has the check now, and will end it.
+          pending=$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/status?per_page=100" --jq \
+            '.statuses[] | select(.context == "Wisdom" and .state == "pending").target_url') || pending=
+          if [[ -n $pending && $pending != "$run" ]]; then
+            exit 0
+          fi
           gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" --silent -f context=Wisdom \
             -f state="$STATE" -f description="$SUMMARY" -f target_url="${REVIEW_URL:-$run}" ||
             echo "::warning title=Wisdom::could not end the check"

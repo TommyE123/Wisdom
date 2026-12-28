@@ -89,6 +89,13 @@ def test_the_check_and_owl_jobs_receive_no_secret_and_cannot_hold_up_a_review():
         assert "clear" not in needs
 
 
+def test_an_older_review_leaves_a_newer_ones_check_alone():
+    end = REVIEW.split("- name: End the check")[1].split("\n      - name:")[0]
+    guard, write = end.split('[[ -n $pending && $pending != "$run" ]]')
+    assert 'select(.context == "Wisdom" and .state == "pending").target_url' in guard
+    assert write.index("exit 0") < write.index("/statuses/$HEAD_SHA")
+
+
 def test_only_the_jobs_without_code_or_keys_can_set_the_check():
     jobs = re.split(r"\n(?=  \w+:\n)", REVIEW.split("\njobs:")[1])
     allowed = [j.split(":")[0].strip() for j in jobs if "statuses: write" in j]
