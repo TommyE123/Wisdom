@@ -33,6 +33,9 @@
  [publish job: pull-requests: write, NO provider key, NO PR source]
         v
   one GitHub review
+
+ [seen and clear jobs: pull-requests: write, NO provider key; only for a comment]
+   post an owl once `resolve` accepts the request, and remove it at the end
 ```
 
 ## Modules
@@ -136,6 +139,11 @@ only be less sure than last time about the same bug.
 outsider's comment cannot cancel or replace a running review. The job that talks to models cannot
 write to GitHub. The job that writes to GitHub has no provider key and no PR source, and treats
 `result.json` as untrusted input.
+
+**An owl says a request was seen.** Two more small jobs post a comment when the owner asks for a
+review by comment, and remove it once the review is posted. It is a comment because GitHub has no
+owl reaction, and reactions need a permission that Wisdom otherwise does without. The jobs are
+separate so that `resolve` stays read-only, and they run no code of Wisdom's.
 
 **No server, no database.** Every run's `result.json` is a workflow artifact.
 
