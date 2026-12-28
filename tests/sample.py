@@ -75,8 +75,6 @@ def sample():
         verdict=Verdict.request_changes,
         reviewers=reviewers,
         adjudication=judge,
-        summary="This pull request adds an average price helper and simplifies the discount code. "
-        "The simplification removed a check that checkout relied on.",
         total=Usage(cost_usd=sum(spent) + 0.634, input_tokens=918_204, output_tokens=61_377),
         duration_s=392,
         wisdom_version="0.1.0",

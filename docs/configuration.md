@@ -18,19 +18,13 @@ check the setup**.
 [limits]
 max_usd = 5.0                  # the most one review may spend, in US dollars
 adjudication_share = 0.4       # part of max_usd kept back for checking findings, between 0 and 1
-min_reviewers = 2              # fewer finished reviewers make the review incomplete
 parallel_reviewers = 6         # how many run at once
-reviewer_attempts = 2          # tries for a reviewer that fails outright, 1-5
+min_reviewers = 2              # fewer finished reviewers make the review incomplete
 reviewer_timeout_minutes = 20  # for each try
-max_calls_per_reviewer = 300   # model calls
-request_timeout_seconds = 300  # for one model call
-request_retries = 2            # retries of one failed adjudicator call, 0-10
 
 [engine]                       # how OpenCodeReview runs
 effort = "low"                 # low, medium or high: 1, 2 or 3 rounds, so also what it costs
 concurrency = 4                # subtasks each reviewer runs at once, 1-32
-filter = true                  # OpenCodeReview's own filtering of weak findings
-language = "English"           # language the findings are written in
 
 [review]
 when = "manual"                # or "first" or "every_push"; see below
@@ -47,8 +41,6 @@ diagrams = true                # draw how critical and high bugs happen, when th
 [adjudicator]                  # checks what the reviewers found
 provider = "openrouter"
 model = "anthropic/claude-opus-5.6"
-batch_size = 8                 # findings checked in one conversation, 1-30
-max_steps = 30                 # roughly, model calls in one conversation, 3-100
 timeout_minutes = 20           # for all of adjudication
 
 [[reviewers]]
@@ -67,6 +59,9 @@ model = "deepseek/deepseek-v4.1-flash-1214"
 **`when`** decides which reviews start by themselves on GitHub: none, only the first for each pull
 request, or one for every push. Whatever it says, only the repository's owner can start a review.
 [Choosing how often it runs](github-setup.md#choosing-how-often-it-runs) has the details.
+
+**`parallel_reviewers`** and **`concurrency`** are for providers that allow only a few requests a
+minute, as free models usually do. Lower both if you run into such a limit.
 
 **Approvals** are off because a bot's approval can satisfy a branch protection rule that was meant for
 people. When they are off, a clean review is posted as a comment.
@@ -126,8 +121,10 @@ output_price = 1.20
 | `extra_body`  | `{}`       | Extra fields for every request to this provider                            |
 
 The prices above are examples; use your provider's. They are required unless the provider lists its
-own, because without them the spending cap can't be enforced. On GitHub, also
-[pass the key to the workflow](github-setup.md#using-a-provider-directly).
+own, because without them the spending cap can't be enforced.
+
+The GitHub workflow passes on only `OPENROUTER_API_KEY`, so on GitHub every model has to come from
+OpenRouter. In Azure DevOps, add a line for the other key to your pipeline file.
 
 Some providers refuse `max_tokens` for some models. Set
 `extra_body = { max_completion_tokens = 16384 }` and Wisdom sends that instead.

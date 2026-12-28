@@ -104,20 +104,15 @@ it added.
 
 ### Workflow inputs
 
-| Input           | Default               | Meaning                                    |
-|-----------------|-----------------------|--------------------------------------------|
-| `pr-number`     | required              | The pull request to review                 |
-| `config-path`   | `.github/wisdom.toml` | Where the configuration file is            |
-| `preflight`     | `false`               | Only check the setup                       |
-| `app-client-id` | none                  | Your GitHub App's client ID                |
-| `app-slug`      | none                  | The last part of your GitHub App's address |
+| Input           | Default  | Meaning                                    |
+|-----------------|----------|--------------------------------------------|
+| `pr-number`     | required | The pull request to review                 |
+| `preflight`     | `false`  | Only check the setup                       |
+| `app-client-id` | none     | Your GitHub App's client ID                |
+| `app-slug`      | none     | The last part of your GitHub App's address |
 
-### Using a provider directly
-
-The workflow also accepts `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`, `GEMINI_API_KEY`,
-`MOONSHOT_API_KEY`, `OPENAI_API_KEY`, `XAI_API_KEY` and `ZAI_API_KEY`. Add the secret, pass it under
-`secrets:` in your workflow file, and use the same name for `api_key_env` in your configuration. Pass
-only the keys you use. Don't use `secrets: inherit`, which hands over every secret you have.
+Pass the secrets by name, as the example does. Don't use `secrets: inherit`, which hands over every
+secret you have.
 
 ### Posting under its own name and picture
 

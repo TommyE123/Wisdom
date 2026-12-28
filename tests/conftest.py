@@ -81,16 +81,19 @@ provider = "fake"
 model = "lab/judge"
 input_price = 4.0
 output_price = 20.0
-
-[limits]
-request_retries = 0
-reviewer_attempts = 1
 """
 
 # A server checks for shutdown every half second by default, which every gateway test waits for.
 BaseServer.serve_forever.__defaults__ = (0.01,)
 
 KEY = "sk-real-provider-key"
+
+
+@pytest.fixture(autouse=True)
+def no_retries(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tests of retrying turn it on themselves."""
+    monkeypatch.setattr("wisdom.adjudicate.REQUEST_RETRIES", 0)
+    monkeypatch.setattr("wisdom.panel.ATTEMPTS", 1)
 
 
 def git(path: Path, *args: str) -> str:
