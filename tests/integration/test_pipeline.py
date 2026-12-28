@@ -35,9 +35,7 @@ pytestmark = [
 
 def judge(body):
     """Confirms the division once, rejects the invention, and ties the guard to its caller."""
-    system, user = body["messages"][0]["content"], body["messages"][1]["content"]
-    if "Write a short summary" in system:
-        return tool("submit", {"summary": "Adds an average helper and drops a range check."})
+    user = body["messages"][1]["content"]
     decisions, division = [], ""
     for block in user.split("--- ")[1:]:
         identifier = block.split(maxsplit=1)[0]

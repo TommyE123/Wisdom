@@ -58,9 +58,6 @@ def confirmed(identifier="C1", **kw):
     return base | kw
 
 
-SUMMARY = tool_call("submit", summary="Adds average.")
-
-
 def raw(reviewer, message, start=10, **kw):
     return RawFinding(
         reviewer=reviewer, path=PATH, start_line=start, end_line=start, message=message, **kw
@@ -76,9 +73,9 @@ def no_sleep(monkeypatch):
 def judge(repo, config, pr):
     def run(raws, *script):
         lane = FakeLane(*script)
-        adjudicator = Adjudicator(repo, config, lane, pr, [PATH])
-        findings, record, summary = adjudicator.run(to_candidates(raws, repo))
-        return {f.id: f for f in findings}, record, summary, lane
+        adjudicator = Adjudicator(repo, config, lane, pr)
+        findings, record = adjudicator.run(to_candidates(raws, repo))
+        return {f.id: f for f in findings}, record, lane
 
     return run
 
@@ -87,18 +84,17 @@ ONE = [raw("Alpha", "Division by zero")]
 
 
 def test_single_reviewer_finding_survives(judge):
-    findings, record, summary, _ = judge(ONE, submit(confirmed()), SUMMARY)
+    findings, record, _ = judge(ONE, submit(confirmed()))
     f = findings["C1"]
     assert (f.status, f.reviewers) == (Status.confirmed, ["Alpha"])
     assert (f.anchor.start_line, f.anchor.in_diff, f.anchor.code) == (10, True, DIVISION)
     assert (record.verified, record.error) == (True, "")
-    assert summary == "Adds average."
 
 
 def test_unanimous_false_positive_is_rejected(judge):
     raws = [raw(r, "Division by zero") for r in ("Alpha", "Beta", "Gamma")]
     rejected = {"status": "rejected", "reason": "guarded by the caller"}
-    findings, *_ = judge(raws, submit(*(rejected | {"id": i} for i in ("C1", "C2", "C3"))), SUMMARY)
+    findings, *_ = judge(raws, submit(*(rejected | {"id": i} for i in ("C1", "C2", "C3"))))
     assert [f.status for f in findings.values()] == [Status.rejected] * 3
     assert findings["C1"].problem == "Division by zero"  # what was claimed, for the review to show
 
@@ -106,7 +102,7 @@ def test_unanimous_false_positive_is_rejected(judge):
 def test_adjudicator_is_blind_to_attribution(judge):
     raws = [raw(r, "Division by zero") for r in ("Alpha", "Beta", "Gamma")]
     findings, *_, lane = judge(
-        raws, submit(confirmed(), duplicate("C2", "C1"), duplicate("C3", "C1")), SUMMARY
+        raws, submit(confirmed(), duplicate("C2", "C1"), duplicate("C3", "C1"))
     )
     assert findings["C1"].reviewers == ["Alpha", "Beta", "Gamma"]
     sent = json.dumps(lane.payloads)
@@ -115,7 +111,7 @@ def test_adjudicator_is_blind_to_attribution(judge):
 
 def test_severity_must_be_stated(judge):
     vague = {k: v for k, v in confirmed().items() if k != "severity"}
-    script = (submit(vague), submit(confirmed()), SUMMARY)
+    script = (submit(vague), submit(confirmed()))
     findings, *_, lane = judge([raw("Alpha", "Division by zero")], *script)
     assert "severity is required" in json.dumps(lane.payloads[1])
     assert findings["C1"].severity is Severity.high
@@ -123,24 +119,24 @@ def test_severity_must_be_stated(judge):
 
 def test_invented_quote_is_challenged_then_downgraded(judge):
     bad = submit(confirmed(code="    return items / 0  # not in the file"))
-    findings, _, _, lane = judge(ONE, bad, bad, bad, SUMMARY)
+    findings, _, lane = judge(ONE, bad, bad, bad)
     assert findings["C1"].status is Status.needs_human
     assert findings["C1"].reason.startswith("Downgraded by Wisdom")
     assert "not found" in lane.payloads[1]["messages"][-1]["content"]
 
 
 def test_correction_is_accepted(judge):
-    findings, *_ = judge(ONE, submit(confirmed(code="nope nope")), submit(confirmed()), SUMMARY)
+    findings, *_ = judge(ONE, submit(confirmed(code="nope nope")), submit(confirmed()))
     assert findings["C1"].status is Status.confirmed
 
 
 def test_unchanged_code_needs_a_link_to_the_change(judge):
     old = confirmed(path="shop/cart.py", code='    return discount(price, float(form["percent"]))')
-    findings, *_ = judge(ONE, submit(old), submit(old), submit(old), SUMMARY)
+    findings, *_ = judge(ONE, submit(old), submit(old), submit(old))
     assert findings["C1"].status is Status.needs_human
 
     linked = old | {"change_path": PATH, "change_code": "    if percent < 0 or percent > 100:"}
-    findings, *_ = judge(ONE, submit(linked), SUMMARY)
+    findings, *_ = judge(ONE, submit(linked))
     assert findings["C1"].status is Status.confirmed
     assert findings["C1"].anchor.path == "shop/cart.py"
     assert findings["C1"].anchor.in_diff is False
@@ -149,7 +145,7 @@ def test_unchanged_code_needs_a_link_to_the_change(judge):
 def test_duplicates_credit_every_reviewer(judge):
     raws = [raw("Alpha", "Division by zero"), raw("Beta", "Blows up without any products")]
     dup = {"id": "C2", "status": "duplicate", "duplicate_of": "C1", "reason": "same"}
-    findings, *_ = judge(raws, submit(confirmed(), dup), SUMMARY)
+    findings, *_ = judge(raws, submit(confirmed(), dup))
     assert findings["C1"].reviewers == ["Alpha", "Beta"]
     assert findings["C2"].duplicate_of == "C1"
 
@@ -160,7 +156,7 @@ def test_circular_duplicates_are_not_lost(judge):
         {"id": "C1", "status": "duplicate", "duplicate_of": "C2", "reason": "x"},
         {"id": "C2", "status": "duplicate", "duplicate_of": "C1", "reason": "x"},
     )
-    findings, record, *_ = judge(raws, loop, loop, loop, SUMMARY)
+    findings, record, *_ = judge(raws, loop, loop, loop)
     assert {f.status for f in findings.values()} == {Status.unverified}
     assert findings["C1"].problem == "Division by zero"  # what the reviewer said
     assert findings["C2"].problem == "Blows up without any products"
@@ -170,7 +166,7 @@ def test_circular_duplicates_are_not_lost(judge):
 def test_forgotten_candidate_is_unverified_not_dropped(judge):
     raws = [raw("Alpha", "Division by zero"), raw("Beta", "Blows up without any products")]
     partial = submit(confirmed())
-    findings, record, *_ = judge(raws, partial, partial, partial, SUMMARY)
+    findings, record, *_ = judge(raws, partial, partial, partial)
     assert findings["C2"].status is Status.unverified
     assert record.verified is False
 
@@ -180,7 +176,7 @@ def test_a_finding_about_a_line_that_is_not_there_never_reaches_the_adjudicator(
         raw("Alpha", "Imaginary problem", start=500),
         raw("Beta", "Division by zero"),
     ]
-    findings, record, _, lane = judge(raws, submit(confirmed("C1")), SUMMARY)
+    findings, record, lane = judge(raws, submit(confirmed("C1")))
     assert {i: f.status for i, f in findings.items()} == {
         "C1": Status.confirmed,
         "C2": Status.rejected,
@@ -191,16 +187,14 @@ def test_a_finding_about_a_line_that_is_not_there_never_reaches_the_adjudicator(
 
 
 def test_a_badly_quoted_finding_still_reaches_the_adjudicator(judge):
-    findings, *_ = judge(
-        [raw("Alpha", "By zero", existing_code="nope()")], submit(confirmed()), SUMMARY
-    )
+    findings, *_ = judge([raw("Alpha", "By zero", existing_code="nope()")], submit(confirmed()))
     assert findings["C1"].status is Status.confirmed
 
 
 def test_the_adjudicator_only_judges_what_was_reported(judge):
-    findings, record, summary, lane = judge([], SUMMARY)
-    assert (findings, record.verified, summary) == ({}, True, "Adds average.")
-    assert len(lane.payloads) == 1
+    findings, record, lane = judge([])
+    assert (findings, record.verified, record.error) == ({}, True, "")
+    assert lane.payloads == []  # nothing to check costs nothing
 
 
 def test_outage_leaves_candidates_unverified(judge):
@@ -217,31 +211,30 @@ def test_a_reply_that_breaks_the_parser_loses_no_finding(judge):
     assert (record.verified, record.error) == (False, "internal error: AttributeError")
 
 
-def test_budget_exhaustion_keeps_earlier_decisions(judge):
-    findings, record, summary, _ = judge(ONE, submit(confirmed()), Response(402, b"{}"))
-    assert findings["C1"].status is Status.confirmed
-    assert record.verified
+def test_budget_exhaustion_keeps_earlier_decisions(judge, monkeypatch):
+    monkeypatch.setattr("wisdom.adjudicate.BATCH_SIZE", 1)
+    raws = [raw("Alpha", "one", 9), raw("Beta", "two", 10)]
+    findings, record, _ = judge(raws, submit(confirmed()), Response(402, b"{}"))
+    assert [f.status for f in findings.values()] == [Status.confirmed, Status.unverified]
+    assert not record.verified
     assert "spending limit" in record.error
-    assert summary == ""
 
 
-def test_transient_failures_are_retried(repo, config, pr):
-    limits = config.limits.model_copy(update={"request_retries": 2})
-    config = config.model_copy(update={"limits": limits})
+def test_transient_failures_are_retried(repo, config, pr, monkeypatch):
+    monkeypatch.setattr("wisdom.adjudicate.REQUEST_RETRIES", 2)
     lane = FakeLane(
         Response(429, b"", "1"),
         Response(200, b'{"error": {}}'),
         submit(confirmed()),
-        SUMMARY,
     )
-    _, record, _ = Adjudicator(repo, config, lane, pr, [PATH]).run(to_candidates(ONE, repo))
+    _, record = Adjudicator(repo, config, lane, pr).run(to_candidates(ONE, repo))
     assert not record.error
 
 
 def test_time_is_checked_between_the_tools_of_one_answer(repo, config, pr, monkeypatch):
     many = [{"content": None, "tool_calls": [tool_call("list_files")] * 3}]
     lane = FakeLane(many)
-    adjudicator = Adjudicator(repo, config, lane, pr, [PATH])
+    adjudicator = Adjudicator(repo, config, lane, pr)
     used = []
 
     def slow(*_):
@@ -250,7 +243,7 @@ def test_time_is_checked_between_the_tools_of_one_answer(repo, config, pr, monke
         return ""
 
     monkeypatch.setattr(adjudicator.session, "_dispatch", slow)
-    _, record, _ = adjudicator.run(to_candidates(ONE, repo))
+    _, record = adjudicator.run(to_candidates(ONE, repo))
     assert (len(used), record.error) == (1, "adjudication timed out")
 
 
@@ -265,7 +258,7 @@ def test_tools_read_the_head_commit(judge):
         tool_call("run_shell", command="id"),
         tool_call("search"),
     ]
-    *_, lane = judge(ONE, *calls, submit(confirmed()), SUMMARY)
+    *_, lane = judge(ONE, *calls, submit(confirmed()))
     outputs = [m["content"] for m in lane.payloads[8]["messages"] if m["role"] == "tool"]
     assert "10:     return total(items)" in outputs[0]
     assert "average" not in outputs[1]
@@ -295,8 +288,8 @@ def told(lane, call=1):
     ],
 )
 def test_an_unusable_decision_is_sent_back_with_the_reason(judge, change, complaint):
-    script = (submit(confirmed(**change)), submit(confirmed()), SUMMARY)
-    findings, record, _, lane = judge(ONE, *script)
+    script = (submit(confirmed(**change)), submit(confirmed()))
+    findings, record, lane = judge(ONE, *script)
     assert f"C1: {complaint}" in told(lane)
     assert findings["C1"].status is Status.confirmed
     assert record.verified
@@ -307,7 +300,7 @@ def test_an_unusable_decision_is_sent_back_with_the_reason(judge, change, compla
 )
 def test_a_decision_that_stays_unusable_is_not_published_as_confirmed(judge, change):
     bad = submit(confirmed(**change))
-    findings, record, *_ = judge(ONE, bad, bad, bad, SUMMARY)
+    findings, record, *_ = judge(ONE, bad, bad, bad)
     assert findings["C1"].status is Status.unverified
     assert findings["C1"].problem == "Division by zero"
     assert not record.verified
@@ -317,26 +310,49 @@ def test_naming_unrelated_changed_code_does_not_confirm_old_code(judge):
     blamed = submit(
         confirmed(code="def total(items):", change_path=PATH, change_code="never written")
     )
-    findings, *_ = judge(ONE, blamed, blamed, blamed, SUMMARY)
+    findings, *_ = judge(ONE, blamed, blamed, blamed)
     assert findings["C1"].status is Status.needs_human
 
 
 def test_a_question_for_people_needs_no_link_to_the_change(judge):
     question = confirmed(status="needs_human", code="def total(items):", impact="")
-    findings, *_ = judge(ONE, submit(question), SUMMARY)
+    findings, *_ = judge(ONE, submit(question))
     assert (findings["C1"].status, findings["C1"].reason) == (Status.needs_human, "read it")
 
 
 def test_a_malformed_submission_is_sent_back_with_the_reason(judge):
     malformed = tool_call("submit", decisions=[{"id": "C1"}])
-    findings, *_, lane = judge(ONE, malformed, submit(confirmed()), SUMMARY)
+    findings, *_, lane = judge(ONE, malformed, submit(confirmed()))
     assert told(lane).startswith("Invalid submission: decisions.0.status: Field required")
     assert findings["C1"].status is Status.confirmed
 
 
+def test_a_finding_in_unchanged_code_comes_without_a_diff(judge):
+    old = RawFinding(
+        reviewer="Alpha",
+        path="shop/cart.py",
+        start_line=4,
+        end_line=4,
+        message="Crashes on bad input",
+    )
+    question = {
+        "id": "C1",
+        "status": "needs_human",
+        "severity": "low",
+        "title": "T",
+        "problem": "P",
+    }
+    findings, _, lane = judge([old], *[submit(question | {"reason": "unsure"})] * 3)
+    assert (
+        "(none; the candidates concern unchanged files)"
+        in lane.payloads[0]["messages"][1]["content"]
+    )
+    assert findings["C1"].status is Status.needs_human
+
+
 def test_a_diff_too_large_for_the_prompt_is_named_instead(judge, monkeypatch):
     monkeypatch.setattr("wisdom.adjudicate.DIFF_CHARS", 120)
-    *_, lane = judge(ONE, submit(confirmed()), SUMMARY)
+    *_, lane = judge(ONE, submit(confirmed()))
     for payload in lane.payloads:
         prompt = payload["messages"][1]["content"]
         assert f"=== {PATH} [modified]\n(too large to include; use read_diff" in prompt
@@ -345,13 +361,13 @@ def test_a_diff_too_large_for_the_prompt_is_named_instead(judge, monkeypatch):
 
 def test_the_adjudicator_sees_the_code_a_reviewer_suggested(judge):
     raws = [raw("Alpha", "Division by zero", suggestion="    return 0")]
-    *_, lane = judge(raws, submit(confirmed()), SUMMARY)
+    *_, lane = judge(raws, submit(confirmed()))
     assert "suggested code:\n    return 0" in lane.payloads[0]["messages"][1]["content"]
 
 
 def test_what_is_published_comes_from_the_decision_and_the_source(judge):
     full = confirmed(fix=" guard it ", replacement="    return 0", code=DIVISION.strip())
-    findings, *_ = judge(ONE, submit(full), SUMMARY)
+    findings, *_ = judge(ONE, submit(full))
     f = findings["C1"]
     assert (f.title, f.problem, f.impact) == (
         "Crashes on an empty list",
@@ -365,7 +381,7 @@ def test_what_is_published_comes_from_the_decision_and_the_source(judge):
 
 def test_a_replacement_is_offered_only_for_whole_lines(judge):
     part = confirmed(code="total(items) / len", replacement="0")
-    findings, *_ = judge(ONE, submit(part), SUMMARY)
+    findings, *_ = judge(ONE, submit(part))
     assert findings["C1"].status is Status.confirmed
     assert findings["C1"].replacement is None
 
@@ -377,9 +393,9 @@ def test_a_repeated_quote_is_anchored_where_the_reviewer_pointed(tmp_path, confi
     head = commit(tmp_path, {PATH: "start = 1\n" + block * 3})
     repo = Repo(tmp_path, base, head)
     decision = confirmed(code="    return x.value", replacement="    return 0")
-    lane = FakeLane(submit(decision), SUMMARY)
+    lane = FakeLane(submit(decision))
     candidates = to_candidates([raw("Alpha", "x may be None", start=6)], repo)
-    [f], *_ = Adjudicator(repo, config, lane, pr, [PATH]).run(candidates)
+    [f], *_ = Adjudicator(repo, config, lane, pr).run(candidates)
     assert f.anchor
     assert (f.anchor.start_line, f.replacement) == (6, "    return 0")
 
@@ -393,7 +409,7 @@ def duplicate(identifier, of):
 
 def test_a_chain_of_duplicates_credits_the_original(judge):
     chain = submit(duplicate("C1", "C2"), duplicate("C2", "C3"), confirmed("C3"))
-    findings, record, _, lane = judge(THREE, chain, chain, chain, SUMMARY)
+    findings, record, lane = judge(THREE, chain, chain, chain)
     assert "C1: duplicate_of must point at the original" in told(lane)
     assert findings["C3"].reviewers == ["Alpha", "Beta", "Gamma"]
     assert [findings[i].duplicate_of for i in ("C1", "C2", "C3")] == ["C3", "C3", None]
@@ -402,17 +418,16 @@ def test_a_chain_of_duplicates_credits_the_original(judge):
 
 def test_a_dangling_duplicate_is_not_lost(judge):
     lost = submit(duplicate("C1", "C9"))
-    findings, record, *_ = judge(ONE, lost, lost, lost, SUMMARY)
+    findings, record, *_ = judge(ONE, lost, lost, lost)
     assert (findings["C1"].status, findings["C1"].duplicate_of) == (Status.unverified, None)
     assert not record.verified
 
 
-def test_later_batches_can_point_at_earlier_decisions(repo, config, pr):
-    small = config.adjudicator.model_copy(update={"batch_size": 1})
-    config = config.model_copy(update={"adjudicator": small})
+def test_later_batches_can_point_at_earlier_decisions(repo, config, pr, monkeypatch):
+    monkeypatch.setattr("wisdom.adjudicate.BATCH_SIZE", 1)
     raws = [raw("Alpha", "one", 9), raw("Beta", "two", 10)]
-    lane = FakeLane(submit(confirmed()), submit(duplicate("C2", "C1")), SUMMARY)
-    findings, record, _ = Adjudicator(repo, config, lane, pr, [PATH]).run(to_candidates(raws, repo))
+    lane = FakeLane(submit(confirmed()), submit(duplicate("C2", "C1")))
+    findings, record = Adjudicator(repo, config, lane, pr).run(to_candidates(raws, repo))
     assert {f.id: f.reviewers for f in findings}["C1"] == ["Alpha", "Beta"]
     assert record.verified
     second = lane.payloads[1]["messages"][1]["content"]
@@ -421,19 +436,19 @@ def test_later_batches_can_point_at_earlier_decisions(repo, config, pr):
     assert "--- C1" not in second
 
 
-def test_an_adjudicator_that_never_submits_is_stopped(repo, config, pr):
-    short = config.adjudicator.model_copy(update={"max_steps": 3})
-    config = config.model_copy(update={"adjudicator": short})
+def test_an_adjudicator_that_never_submits_is_stopped(repo, config, pr, monkeypatch):
+    monkeypatch.setattr("wisdom.adjudicate.BATCH_SIZE", 1)
+    monkeypatch.setattr("wisdom.adjudicate.MAX_STEPS", 3)
     lane = FakeLane(*[tool_call("list_files")] * 50)
-    findings, record, _ = Adjudicator(repo, config, lane, pr, [PATH]).run(to_candidates(ONE, repo))
+    findings, record = Adjudicator(repo, config, lane, pr).run(to_candidates(THREE, repo))
     assert len(lane.payloads) == 12  # one conversation may be bad luck, a second is not
     assert "Call submit now" in told(lane, 3)
     assert record.error == "the adjudicator did not submit a usable answer"
-    assert findings[0].status is Status.unverified
+    assert {f.status for f in findings} == {Status.unverified}
 
 
 def test_a_refusal_by_the_provider_is_not_retried(judge):
-    *_, record, _, lane = judge(ONE, Response(401, b"{}"))
+    _, record, lane = judge(ONE, Response(401, b"{}"))
     assert record.error == "the provider refused the request (HTTP 401)"
     assert len(lane.payloads) == 1
 
@@ -442,22 +457,22 @@ def test_running_out_of_time_stops_adjudication(repo, config, pr):
     late = config.adjudicator.model_copy(update={"timeout_minutes": 1e-9})
     config = config.model_copy(update={"adjudicator": late})
     lane = FakeLane()
-    findings, record, _ = Adjudicator(repo, config, lane, pr, [PATH]).run(to_candidates(ONE, repo))
+    findings, record = Adjudicator(repo, config, lane, pr).run(to_candidates(ONE, repo))
     assert record.error == "adjudication timed out"
     assert findings[0].status is Status.unverified
 
 
 def test_the_most_severe_findings_come_first(repo, config, pr):
     answers = submit(confirmed(severity="low"), confirmed("C2", severity="critical"))
-    lane = FakeLane(answers, SUMMARY)
+    lane = FakeLane(answers)
     raws = [raw("Alpha", "one", 9), raw("Beta", "two", 10)]
-    findings, *_ = Adjudicator(repo, config, lane, pr, [PATH]).run(to_candidates(raws, repo))
+    findings, *_ = Adjudicator(repo, config, lane, pr).run(to_candidates(raws, repo))
     assert [f.id for f in findings] == ["C2", "C1"]
 
 
 def test_tool_output_is_bounded(judge, monkeypatch):
     monkeypatch.setattr("wisdom.adjudicate.TOOL_CHARS", 40)
-    *_, lane = judge(ONE, tool_call("read_file", path=PATH), submit(confirmed()), SUMMARY)
+    *_, lane = judge(ONE, tool_call("read_file", path=PATH), submit(confirmed()))
     output = told(lane)
     assert output.endswith("[truncated: narrow the request]")
     assert len(output) == 40 + len("\n[truncated: narrow the request]")
@@ -481,7 +496,7 @@ def test_tool_output_is_bounded(judge, monkeypatch):
 )  # fmt: skip
 def test_the_adjudicator_sees_exactly_what_it_asked_for(judge, name, arguments, answer):
     call = tool_call(name, **arguments)
-    *_, lane = judge(ONE, call, submit(confirmed()), SUMMARY)
+    *_, lane = judge(ONE, call, submit(confirmed()))
     assert told(lane) == answer
 
 
@@ -493,11 +508,11 @@ def test_the_adjudicator_sees_exactly_what_it_asked_for(judge, name, arguments, 
     ],
 )
 def test_a_list_that_was_cut_short_says_so(judge, monkeypatch, limit, call, first):
-    *_, lane = judge(ONE, call, submit(confirmed()), SUMMARY)
+    *_, lane = judge(ONE, call, submit(confirmed()))
     total = len(told(lane).splitlines())
     assert "only: narrow" not in told(lane)
     monkeypatch.setattr(f"wisdom.adjudicate.{limit}", 1)
-    *_, lane = judge(ONE, call, submit(confirmed()), SUMMARY)
+    *_, lane = judge(ONE, call, submit(confirmed()))
     [shown, notice] = told(lane).splitlines()
     assert shown.startswith(first)
     assert notice == f"[first 1 of {total} only: narrow the request]"
@@ -506,7 +521,7 @@ def test_a_list_that_was_cut_short_says_so(judge, monkeypatch, limit, call, firs
 def test_a_long_file_is_read_in_parts(judge, monkeypatch):
     monkeypatch.setattr(Repo, "read", lambda *_: "\n".join("x" * 900))
     call = tool_call("read_file", path=PATH, start_line=2, end_line=900)
-    *_, lane = judge([], call, SUMMARY)
+    *_, lane = judge(ONE, call, submit(confirmed()))
     assert told(lane).startswith("[lines 2-401 of 900]\n2: x\n")
     assert told(lane).endswith("\n401: x")
 
@@ -530,7 +545,7 @@ STEP = {"source": "cart()", "target": "average()", "text": "no items"}
 
 
 def test_steps_are_kept_for_the_diagram(judge):
-    findings, *_, lane = judge(ONE, submit(confirmed(steps=[STEP, STEP])), SUMMARY)
+    findings, *_, lane = judge(ONE, submit(confirmed(steps=[STEP, STEP])))
     assert [s.text for s in findings["C1"].steps] == ["no items", "no items"]
     assert "also give `steps`" in lane.payloads[0]["messages"][0]["content"]
 
@@ -540,10 +555,10 @@ def test_steps_are_kept_for_the_diagram(judge):
     [None, "a -> b", [STEP], [STEP] * 9, [STEP, {"source": "x"}], [STEP, STEP | {"text": "x" * 101}]],
 )  # fmt: skip
 def test_unusable_steps_cost_neither_the_finding_nor_a_retry(judge, steps):
-    findings, record, _, lane = judge(ONE, submit(confirmed(steps=steps)), SUMMARY)
+    findings, record, lane = judge(ONE, submit(confirmed(steps=steps)))
     assert (findings["C1"].status, findings["C1"].steps) == (Status.confirmed, [])
     assert record.verified
-    assert len(lane.payloads) == 2
+    assert len(lane.payloads) == 1
     # The publish job validates again, because the artifact may have been edited.
     edited = findings["C1"].model_dump() | {"steps": steps}
     assert Finding.model_validate(edited) == findings["C1"]
@@ -551,24 +566,23 @@ def test_unusable_steps_cost_neither_the_finding_nor_a_retry(judge, steps):
 
 def test_steps_are_not_asked_for_when_diagrams_are_off(repo, config, pr):
     config = config.model_copy(update={"publish": Publish(diagrams=False)})
-    lane = FakeLane(submit(confirmed()), SUMMARY)
-    Adjudicator(repo, config, lane, pr, [PATH]).run(to_candidates(ONE, repo))
+    lane = FakeLane(submit(confirmed()))
+    Adjudicator(repo, config, lane, pr).run(to_candidates(ONE, repo))
     assert "`steps`" not in lane.payloads[0]["messages"][0]["content"]
 
 
-def test_one_stuck_batch_does_not_stop_the_others(repo, config, pr):
-    judge = config.adjudicator.model_copy(update={"batch_size": 1, "max_steps": 3})
+def test_one_stuck_batch_does_not_stop_the_others(repo, config, pr, monkeypatch):
+    monkeypatch.setattr("wisdom.adjudicate.BATCH_SIZE", 1)
+    monkeypatch.setattr("wisdom.adjudicate.MAX_STEPS", 3)
     raws = [raw("Alpha", "Division by zero"), raw("Beta", "Blows up without any products")]
     silent = [{"role": "assistant", "content": "hm"}]
-    lane = FakeLane(*[silent] * 6, submit(confirmed("C2")), SUMMARY)
-    findings, record, summary = Adjudicator(
-        repo, config.model_copy(update={"adjudicator": judge}), lane, pr, [PATH]
-    ).run(to_candidates(raws, repo))
+    lane = FakeLane(*[silent] * 6, submit(confirmed("C2")))
+    findings, record = Adjudicator(repo, config, lane, pr).run(to_candidates(raws, repo))
     assert {f.id: f.status for f in findings} == {
         "C1": Status.unverified,
         "C2": Status.confirmed,
     }
-    assert (record.verified, summary) == (False, "Adds average.")
+    assert not record.verified
     assert record.error == "the adjudicator did not submit a usable answer"
 
 
@@ -583,19 +597,19 @@ def test_one_stuck_batch_does_not_stop_the_others(repo, config, pr):
 def test_caching_is_requested_where_it_is_opt_in(repo, config, pr, ref, cached):
     chosen = config.adjudicator.model_copy(update=ref)
     config = config.model_copy(update={"adjudicator": chosen})
-    lane = FakeLane(submit(confirmed()), SUMMARY)
-    Adjudicator(repo, config, lane, pr, [PATH]).run(to_candidates(ONE, repo))
+    lane = FakeLane(submit(confirmed()))
+    Adjudicator(repo, config, lane, pr).run(to_candidates(ONE, repo))
     assert all(("cache_control" in payload) is cached for payload in lane.payloads)
 
 
 def test_an_empty_answer_is_sent_back_in_a_valid_form(judge):
-    *_, lane = judge(ONE, [{"content": None}], submit(confirmed()), SUMMARY)
+    *_, lane = judge(ONE, [{"content": None}], submit(confirmed()))
     assert lane.payloads[1]["messages"][-2] == {"role": "assistant", "content": "(no answer)"}
 
 
 def test_cut_off_arguments_are_sent_back_as_valid_json(judge):
     cut = {"id": "t", "type": "function", "function": {"name": "submit", "arguments": '{"deci'}}
-    findings, *_, lane = judge(ONE, cut, submit(confirmed()), SUMMARY)
+    findings, *_, lane = judge(ONE, cut, submit(confirmed()))
     [*_, echoed, answer] = lane.payloads[1]["messages"]
     assert echoed["tool_calls"][0]["function"]["arguments"] == "{}"
     assert "cut off" in answer["content"]
@@ -620,9 +634,8 @@ def test_a_retry_never_sleeps_past_the_deadline(repo, config, pr, monkeypatch):
     lane = FakeLane()
     monkeypatch.setattr(lane, "call", slow)
     monkeypatch.setattr("wisdom.adjudicate.time", Clock)
-    limits = config.limits.model_copy(update={"request_retries": 2})
-    config = config.model_copy(update={"limits": limits})
-    adjudicator = Adjudicator(repo, config, lane, pr, [PATH])
-    _, record, _ = adjudicator.run(to_candidates(ONE, repo))
+    monkeypatch.setattr("wisdom.adjudicate.REQUEST_RETRIES", 2)
+    adjudicator = Adjudicator(repo, config, lane, pr)
+    _, record = adjudicator.run(to_candidates(ONE, repo))
     assert record.error == "adjudication timed out"
     assert sleeps == [0.5]

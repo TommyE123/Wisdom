@@ -146,6 +146,18 @@ def test_a_killed_search_is_not_an_empty_result(repo, monkeypatch):
         repo.search("average")
 
 
+def test_a_git_command_that_fails_or_hangs_is_an_error(repo, monkeypatch):
+    with pytest.raises(RepoError, match="git cat-file failed"):
+        repo._git("cat-file", "-e", "0" * 40)
+
+    def hang(cmd, **kwargs):
+        raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
+
+    monkeypatch.setattr("wisdom.repo.subprocess.run", hang)
+    with pytest.raises(RepoError, match="git diff timed out"):
+        _ = repo.files
+
+
 def test_needs_full_local_shas(checkout):
     path, base, _ = checkout
     with pytest.raises(RepoError, match="full commit"):

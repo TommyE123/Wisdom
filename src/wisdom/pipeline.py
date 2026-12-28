@@ -101,7 +101,7 @@ def gaps(runs: list[ReviewerRun], adjudication: Adjudication, config: Config) ->
         )
     if not adjudication.verified:
         reasons.append("not every finding could be adjudicated")
-    if reasons and adjudication.error:
+    if adjudication.error:
         reasons.append(f"adjudication stopped: {adjudication.error}")
     return reasons
 
@@ -173,15 +173,11 @@ def review(
         runs = run_panel(repo, config, engine, gateway, pr)
         candidates = to_candidates([f for run in runs for f in run.findings], repo)
         log.info("%d finding(s) to adjudicate", len(candidates))
-        adjudicator = Adjudicator(repo, config, gateway.adjudicator, pr, reviewed)
-        findings, adjudication, summary = adjudicator.run(candidates)
+        adjudicator = Adjudicator(repo, config, gateway.adjudicator, pr)
+        findings, adjudication = adjudicator.run(candidates)
         reasons += gaps(runs, adjudication, config)
     else:
-        runs, findings, summary = (
-            [],
-            [],
-            "The engine found no reviewable files in this pull request.",
-        )
+        runs, findings = [], []
         reasons.append("nothing was reviewed")
         adjudication = Adjudication(
             provider=config.adjudicator.provider, model=config.adjudicator.model
@@ -205,7 +201,6 @@ def review(
         verdict=decide(findings, complete, config.publish),
         complete=complete,
         incomplete_reasons=reasons,
-        summary=summary,
         reviewers=runs,
         adjudication=adjudication,
         findings=findings,

@@ -28,8 +28,6 @@
         v
   adjudicate: check each finding against source, merge duplicates, blind to who raised it
         v
-  compose: write the summary
-        v
   verdict (plain code, not a model) -> result.json (artifact)
         |
  [publish job: pull-requests: write, NO provider key, NO PR source]
@@ -48,7 +46,7 @@
 | `engine.py`     | OpenCodeReview: version check, isolated run, output parsing     |
 | `panel.py`      | Parallel, failure-tolerant execution of the reviewers           |
 | `findings.py`   | Locates, sorts and numbers the findings                         |
-| `adjudicate.py` | Verification and composition                                    |
+| `adjudicate.py` | Verification of the findings                                    |
 | `pipeline.py`   | Ties the stages together and computes the verdict               |
 | `report.py`     | Renders the review; neutralises untrusted text                  |
 | `github.py`     | GitHub API access and publishing                                |

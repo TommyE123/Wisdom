@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from .repo import Repo
 
 log = logging.getLogger("wisdom")
+ATTEMPTS = 2
 
 
 def background(pr: PullRequest, config: Config) -> str:
@@ -51,11 +52,7 @@ def run_panel(
                 outcome = EngineOutcome(
                     ReviewerState.failed, f"internal error: {type(exc).__name__}"
                 )
-            if (
-                not outcome.retryable
-                or lane.over_budget
-                or attempts >= config.limits.reviewer_attempts
-            ):
+            if not outcome.retryable or lane.over_budget or attempts >= ATTEMPTS:
                 break
             log.info("%s: %s; retrying", reviewer.name, outcome.error)
             time.sleep(min(30, 5 * attempts))
