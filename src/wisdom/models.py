@@ -77,20 +77,10 @@ class RawFinding(Model):
     suggestion: str = ""
 
 
-class Candidate(Model):
-    """One or more raw findings that mechanically describe the same thing."""
+class Candidate(RawFinding):
+    """A raw finding, numbered for the adjudicator."""
 
     id: str
-    path: str
-    start_line: int
-    end_line: int
-    severity: Severity
-    category: str
-    reports: list[RawFinding]
-
-    @property
-    def reviewers(self) -> list[str]:
-        return sorted({r.reviewer for r in self.reports})
 
 
 class Anchor(Model):

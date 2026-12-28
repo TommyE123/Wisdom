@@ -110,16 +110,18 @@ documentation says to return them unmodified, and some models may refuse the req
 **Part of the budget is reserved for adjudication**, because unverified findings are worthless to
 Wisdom.
 
-**Adjudication is blind.** The adjudicator is not told which reviewers, or how many, raised a
-candidate, so it cannot fall back to voting. Attribution is re-attached afterwards.
+**Adjudication is blind.** The adjudicator is not told which reviewer raised a finding. It can see
+that several findings make the same claim, because merging them is its job, so its instructions say
+that a defect only one reviewer noticed is no less real. Attribution is re-attached afterwards.
 
 **A model's word is not enough for `confirmed`.** The adjudicator must quote the offending code.
 Plain code checks that the quote exists at the head SHA and that the finding is tied to a line the
 PR changed. Anything failing that is downgraded to `needs_human`.
 
-**Only identically worded reports are merged before adjudication.** Merging by similarity lost a
-finding when two sentences differed by one name. The adjudicator spots other duplicates and credits
-every reviewer.
+**Only the adjudicator merges duplicates.** Merging by similar wording in plain code lost a finding
+when two sentences differed by one name, and merging only identical wording matched nothing in real
+reviews. The adjudicator credits every reviewer. Findings reach it in file and line order, so likely
+duplicates are judged together.
 
 **The adjudicator never writes Mermaid.** For a serious bug it may list a few steps as data, and plain
 code draws them. Each piece of text becomes a label made of characters that Mermaid, HTML and Markdown

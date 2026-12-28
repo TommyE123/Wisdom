@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import __version__
 from .adjudicate import Adjudicator
-from .findings import cluster
+from .findings import to_candidates
 from .models import (
     Adjudication,
     Finding,
@@ -171,10 +171,8 @@ def review(
     reasons = [f"{len(hidden)} changed file(s) too large or unreadable"] if hidden else []
     if reviewed:
         runs = run_panel(repo, config, engine, gateway, pr)
-        candidates = cluster([f for run in runs for f in run.findings], repo)
-        log.info(
-            "%d finding(s), %d after merging", sum(len(r.findings) for r in runs), len(candidates)
-        )
+        candidates = to_candidates([f for run in runs for f in run.findings], repo)
+        log.info("%d finding(s) to adjudicate", len(candidates))
         adjudicator = Adjudicator(repo, config, gateway.adjudicator, pr, reviewed)
         findings, adjudication, summary = adjudicator.run(candidates)
         reasons += gaps(runs, adjudication, config)
