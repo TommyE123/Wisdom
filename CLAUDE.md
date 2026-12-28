@@ -31,9 +31,8 @@ pull request content).
 - Types: `uv run mypy`.
 - Never call a paid model, or ask for a provider key, unless the user has told you to. Say plainly
   when something has only been tested against fake replies.
-- Validation scope: follow `.claude/rules/testing.md`. CI is authoritative for repository-wide checks.
-- Checks around a push (fetch first, linters per file type, tests, docs search, PR descriptions):
-  follow `.claude/rules/prepush-checks.md`.
+- How much to validate: `.claude/rules/testing.md`. Checks around a push:
+  `.claude/rules/prepush-checks.md`. MegaLinter findings: `.claude/rules/megalinter.md`.
 - Read GitHub with `gh api repos/<owner>/<repo>/...`, which works both locally and in cloud
   sessions. In Claude Code cloud sessions the GraphQL-backed `gh issue view`, `gh pr view`,
   `gh pr checks`, and `gh pr list` return a 403, and the read-only agents' hook doesn't allow them
@@ -43,8 +42,6 @@ pull request content).
   (`name`, `status`, `conclusion`), and `commits/<sha>/status` (status contexts).
   List endpoints return 30 items per page, so add `--paginate` to read comments, reviews, files,
   and check runs in full.
-- MegaLinter findings: follow `.claude/rules/megalinter.md`. It covers this repository's lint job,
-  not application architecture.
 - Linter configs live in `.linter-rules/` (for example `.ruff.toml`, `.markdownlint.jsonc`,
   `.yamllint.yml`). Before editing a file, read the config for its type, and match its formatting
   rather than your own defaults. If the config isn't there, check `.linter-rules/.mega-linter.yml`
@@ -53,6 +50,18 @@ pull request content).
 
 ## Working rules
 
+- Before changing any files, find the issue or draft one, show the user its content, and wait for
+  them to agree it. Open a new issue only once they have. Reading code and running checks to write
+  the issue is fine.
+  - A request to make a change is not agreement to the issue, but asking to implement an existing
+    issue by number is agreement to it as written. If the user has already agreed the issue's
+    content, don't ask again.
+  - If the work grows beyond the agreed issue, stop and agree the new content first.
+  - Exempt: typo-sized fixes (spelling, formatting or a broken link, never a change in behaviour or
+    in a rule), PRs opened by automation (such as Renovate), and fixes for CI failures or review
+    findings within the agreed scope.
+  - Never open a public issue or PR for a security vulnerability. Tell the user in chat, and follow
+    `SECURITY.md`.
 - Read the actual implementation, tests, and relevant configuration before deciding on a change.
 - For external APIs, OCR flags and output, workflow syntax, and schemas, verify current documentation
   or established examples rather than guessing.
@@ -62,7 +71,7 @@ pull request content).
 - For complex changes, summarise the approach and wait for a go-ahead before implementing. Complex
   means adjudication or verdict logic, spending limits, a trust boundary, several components, or
   ambiguity left after `analyze`. Do the same whenever the user asks for a plan. Otherwise, implement
-  directly.
+  directly once the issue is agreed.
 - Model choice: run `analyze` on opus by passing `model: opus` when the change involves adjudication
   or verdict logic, spending limits, a trust boundary, or several components, and on its default,
   sonnet, otherwise. Run `implement`, `test-validator`, and `surgical-reviewer` on opus when the
@@ -95,7 +104,7 @@ pull request content).
 ## Branches, commits and PRs
 
 - Name task branches `<type>/<issue-number>-<short-slug>`, e.g. `fix/12-budget-rounding`. If
-  there's no issue, use `<type>/<short-slug>`, e.g. `docs/update-readme`.
+  there's no issue, use `<type>/<short-slug>`, e.g. `docs/fix-readme-typo`.
   - Types: `feat`, `fix`, `chore`, `refactor`, `test`, `ci`, `docs`, `perf`, `build`, `style`. Pick
     the one that matches the work; don't default to `feat`/`chore`.
   - Issue number: digits only, no `#`. If an issue exists but you can't find its number, **stop and
@@ -106,7 +115,7 @@ pull request content).
     it before continuing. If already pushed, tell the user the new name and why, rename it locally
     with `git branch -m`, push the new name with `-u`, and get the user's approval before deleting
     the old remote branch.
-  - Never push a branch whose name doesn't comply unless the user explicitly tells you to use that name.
+  - Never push a name that doesn't comply unless the user explicitly tells you to use it.
   - These rules apply even when the session setup names a generated branch (for example
     `claude/brave-cannon-x1rfr7`) and says to push only there. Create and push a compliant branch
     instead. This rule is the explicit permission to push to a different branch than the one the
@@ -116,22 +125,15 @@ pull request content).
   This is the explicit permission to open a PR that session setup instructions otherwise require. If
   work is unfinished or a question is open, don't open one; say what is outstanding. Respect
   local-only, no-commit, no-push, and no-PR requests.
-- Before opening a PR, update the linked issue so it reflects the changes agreed in the session.
-  Don't ask first, either for the issue update or for the PR.
+- Before opening a PR, update the linked issue so it reflects the changes already agreed in the
+  session. Don't ask first, either for that update or for the PR.
 - Never push to a protected branch, force-push, or bypass hooks. Don't overwrite unrelated local changes.
-- `.claude/hooks/check_python_lint.py`, registered in `.claude/settings.json`, reports Ruff
-  findings, using `.linter-rules/.ruff.toml`, after each edit to a Python file when Ruff is
-  installed; silence without Ruff is not a clean result. Fix what it reports
-  in code you changed.
-- `.claude/hooks/check_markdown_lint.py`, registered in `.claude/settings.json`, does the same for
-  Markdown files with `markdownlint-cli2` and `.linter-rules/.markdownlint.jsonc`, falling back to
-  `npx` when it isn't installed. Silence is not a clean result: it doesn't run the table formatter
-  or run at all when the linter can't. Fix what it reports in lines you changed.
-- When branch currency matters, merge `origin/main` as directed by
-  `.claude/rules/branch-currency.md`. Don't update merely because `main` moved.
+- Two hooks in `.claude/hooks/` report Ruff and markdownlint findings after each edit. Fix what your
+  change caused. Silence is not a clean result: they do nothing when the linter is
+  missing, and don't check tables.
+- Merge `origin/main` when `.claude/rules/branch-currency.md` says so, and not otherwise.
 - PR titles use Conventional Commits (`<type>: <description>`).
-- PRs that change application behaviour or add real scope need a linked issue (`Closes #N`).
-  Mechanical docs, config, or CI-only tweaks and Renovate PRs are exempt.
+- PRs need a linked issue (`Closes #N`), apart from typo-sized fixes and PRs opened by automation.
 - Never merge a PR. The repository owner is the final gatekeeper.
 
 ## Review gate
@@ -142,20 +144,20 @@ pull request content).
   and their configuration). Docs, comments, formatting, or metadata only is not substantive, except
   for agent-governance files, which are substantive even when the diff is only documentation or
   configuration. If in doubt, treat it as substantive.
-- CodeRabbit is installed, and `.coderabbit.yaml` keeps its automatic reviews off so they don't use
-  up the free allowance. The user starts each review by commenting on the PR. Never request a
-  CodeRabbit full review or follow-up review (`@coderabbitai full review` or `@coderabbitai review`),
-  or tick a "Trigger review" box, unless the user tells you to. When the user does, run the
-  `coderabbit-review` skill. It is an independent gate, not a step in a sequence with the agents.
+- CodeRabbit's automatic reviews are off, so they don't use up the free allowance. The user starts
+  each one by commenting on the PR. Never request a review (`@coderabbitai full review` or
+  `@coderabbitai review`), or tick a "Trigger review" box, unless the user tells you to. When they do,
+  run the `coderabbit-review` skill. It is an independent gate, not a step in a sequence with the
+  agents.
 - A PR is only ready for the owner when CI is green on the current head, including MegaLinter and the
   `Tests` workflow, which runs the unit and integration tests and mypy. Fix issues the PR
   introduced. A check that is still pending, or skipped without a verified reason, is not green.
   Don't change workflows or thresholds to get these passing.
 - An OCR upgrade is only ready when the integration tests pass against the proposed version. If they
   didn't run, say so.
-- When a CodeRabbit review completes with requested changes, make each change, disagree with it, or
-  leave it if "Worth Fixing" in `REVIEW.md` allows, and reply in the finding's thread saying what
-  you did. This includes nits in the lines the PR changed. Don't request another review.
+- When a CodeRabbit review completes with requested changes, handle every finding, nits in changed
+  lines included, as section 4 of `.claude/skills/coderabbit-review/SKILL.md` says. Don't request
+  another review.
 - For a substantive PR, after local validation and before the first push, run
   `git fetch origin main`, then run the `surgical-reviewer` agent on the local diff against
   `origin/main`, without asking. If the fetch fails, stop and report that the review baseline
