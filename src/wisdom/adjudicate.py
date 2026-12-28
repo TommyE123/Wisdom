@@ -577,7 +577,7 @@ class Adjudicator:
             severity=d.severity or candidate.severity,
             category=candidate.category,
             title=d.title.strip() or candidate.reports[0].message.split("\n")[0][:100],
-            problem=d.problem.strip(),
+            problem=d.problem.strip() or candidate.reports[0].message,  # optional in a rejection
             impact=d.impact.strip(),
             reason=reason,
             fix=d.fix.strip(),
