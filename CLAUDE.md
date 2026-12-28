@@ -134,10 +134,10 @@ pull request content).
   for agent-governance files, which are substantive even when the diff is only documentation or
   configuration. If in doubt, treat it as substantive.
 - CodeRabbit's automatic reviews are off, so they don't use up the free allowance. The user starts
-  each one by ticking "Trigger review" in its comment on the PR. Never tick that box or request a
-  review (`@coderabbitai full review` or `@coderabbitai review`) unless the user tells you to. When
-  they do, run the `coderabbit-review` skill. It is an independent gate, not a step in a sequence
-  with the agents.
+  each one by commenting on the PR. Never request a review (`@coderabbitai full review` or
+  `@coderabbitai review`), or tick a "Trigger review" box, unless the user tells you to. When they do,
+  run the `coderabbit-review` skill. It is an independent gate, not a step in a sequence with the
+  agents.
 - A PR is only ready for the owner when CI is green on the current head, including MegaLinter and the
   `Tests` workflow, which runs the unit and integration tests and mypy. Fix issues the PR
   introduced. A check that is still pending, or skipped without a verified reason, is not green.

@@ -61,7 +61,6 @@ def result(*findings, **kw):
         "verdict": "COMMENT",
         "complete": complete,
         "incomplete_reasons": [] if complete else ["only 1 of 3 reviewers finished"],
-        "summary": "Adds average.",
         "reviewers": [run("Alpha"), run("Beta")],
         "adjudication": Adjudication(provider="fake", model="lab/judge", verified=True),
         "findings": list(findings),

@@ -13,8 +13,8 @@ from .factories import finding, result, run
 
 def sample():
     """A finished review of an imaginary pull request."""
-    spent = [0.412, 0.287, 0.031, 0.064, 0.118, 0.203]
-    raised = [3, 2, 4, 1, 2, 2]
+    spent = [0.412, 0.287, 0.031]
+    raised = [3, 2, 4]
     noise = {"reviewer": "x", "path": "shop/pricing.py", "message": "x"}
     reviewers = [
         run(r.name, model=r.model, usage=Usage(cost_usd=cost), duration_s=70 + 31 * i,
@@ -52,7 +52,7 @@ def sample():
         finding(
             "C2",
             severity="high",
-            reviewers=["Gemini", "Kimi", "OpenAI"],
+            reviewers=["Gemini", "OpenAI"],
             title="average() crashes on an empty basket",
             problem="`len(items)` is 0 when the basket is empty, so the division raises an error.",
             impact="The basket page fails for every new visitor.",
@@ -63,20 +63,18 @@ def sample():
             "C3",
             status="needs_human",
             severity="medium",
-            reviewers=["Grok"],
+            reviewers=["OpenAI"],
             title="Totals are no longer rounded",
             problem="`total()` used to return whole pennies and now returns fractions of one.",
             impact="",
             reason="Check whether the payment provider rounds amounts or rejects them.",
             anchor=Anchor(path=pricing, start_line=2, end_line=2, code="x", in_diff=True),
         ),
-        *[finding(f"R{i}", status="rejected", reviewers=["GLM"]) for i in range(5)],
+        *[finding(f"R{i}", status="rejected", reviewers=["DeepSeek"]) for i in range(5)],
         head="4f2a91c7be03" + "0" * 28,
         verdict=Verdict.request_changes,
         reviewers=reviewers,
         adjudication=judge,
-        summary="This pull request adds an average price helper and simplifies the discount code. "
-        "The simplification removed a check that checkout relied on.",
         total=Usage(cost_usd=sum(spent) + 0.634, input_tokens=918_204, output_tokens=61_377),
         duration_s=392,
         wisdom_version="0.1.0",
