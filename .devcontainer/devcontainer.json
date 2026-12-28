@@ -10,6 +10,7 @@
   },
 
   "containerEnv": {
+    "CLAUDE_CONFIG_DIR": "/home/vscode/.claude",
     "UV_LINK_MODE": "copy",
     "UV_PROJECT_ENVIRONMENT": "/home/vscode/.venv",
     "UV_PYTHON_DOWNLOADS": "never"
@@ -20,7 +21,8 @@
   },
 
   "mounts": [
-    "source=wisdom-gh-config,target=/home/vscode/.config/gh,type=volume"
+    "source=wisdom-gh-config,target=/home/vscode/.config/gh,type=volume",
+    "source=wisdom-claude-config-${devcontainerId},target=/home/vscode/.claude,type=volume"
   ],
 
   "postCreateCommand": "bash .devcontainer/post-create.sh",
@@ -36,6 +38,7 @@
       },
       "extensions": [
         "DavidAnson.vscode-markdownlint",
+        "anthropic.claude-code",
         "charliermarsh.ruff",
         "editorconfig.editorconfig",
         "esbenp.prettier-vscode",

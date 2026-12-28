@@ -15,7 +15,7 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
 
 # The vscode user of the base image.
 USER 1000
-# A new volume copies this ownership, so the saved gh login is writable.
-RUN mkdir -p /home/vscode/.config/gh
+# A new volume copies this ownership, so the saved gh and Claude logins are writable.
+RUN mkdir -p /home/vscode/.config/gh /home/vscode/.claude
 # A development shell has no health to check.
 HEALTHCHECK NONE

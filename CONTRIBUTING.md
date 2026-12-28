@@ -20,6 +20,10 @@ Code, install the
 `npm ci` line above again before going back to working outside it, because it installs the engine for
 Linux.
 
+The Dev Container also has the Claude Code extension. It keeps your Claude Code sign-in across
+rebuilds, and trusts the repository folder without asking. So Claude Code runs the hooks and settings
+of whichever branch is checked out: only check out code you trust there.
+
 The tests use simulated models. They need no key and cost nothing.
 
 ## Before opening a pull request
