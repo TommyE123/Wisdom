@@ -15,9 +15,9 @@ stop.
   review` or `@coderabbitai review` or by ticking "Trigger review". That includes follow-ups after
   a fix push. Without the instruction, report that no CodeRabbit review has been requested, and
   stop.
-- All evidence must be for the current pushed head (`head.sha`). Recheck the head and its checks
-  just before requesting a review or reporting the PR ready. If the head changed, go back to the CI
-  gate.
+- All evidence must be for the current pushed head (`head.sha`). Recheck the head, its checks,
+  and any new reviews or comments just before requesting a review or reporting the PR ready. If the
+  head changed, go back to the CI gate.
 - An intentionally skipped job that you verified (such as one that needs secrets on a fork PR) is
   not applicable, not passing. Investigate any other skipped, neutral or missing check.
 - Read new comments and reviews from people and other bots too. Act on actionable in-scope feedback,
@@ -65,8 +65,9 @@ acknowledgment may be edited into a rate-limit notice.
 - **Still pending after 10 checks:** stop without another request. It can take 15 minutes or more,
   so report it as "not received yet", never as "never reviewed".
 
-In the last two cases, read the reviews and comments one final time before you report. If the review
-has landed, treat it as arrived. Otherwise, tell the user "review not completed" and why.
+In every case, read the reviews and comments one final time before you report, and assess anything
+new. If the review has landed, treat it as arrived. If not, tell the user "review not completed" and
+why.
 
 ## 4. Handle findings
 
@@ -94,7 +95,8 @@ has landed, treat it as arrived. Otherwise, tell the user "review not completed"
    evidence. If a finding has no thread, identify it in a PR comment. Don't request another review.
 6. Wait 60 seconds, then read CodeRabbit's replies in those threads. Don't reply again; report any
    that disagree or raise a new point.
-7. Recheck the final head and its checks before reporting. Never start an unbounded fix/review loop.
+7. Recheck the final head, its checks, and any new reviews or comments before reporting. Never start
+   an unbounded fix/review loop.
 
 ## Owner change requests
 
