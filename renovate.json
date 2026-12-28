@@ -19,6 +19,33 @@
     "schedule": ["* 0-3 * * 6"],
     "automerge": false
   },
+  "customManagers": [
+    {
+      "description": "The Python version for Pyright and SonarCloud. Only each version's first release counts, because later ones would restart the seven-day wait.",
+      "customType": "regex",
+      "managerFilePatterns": ["pyrightconfig.json", ".sonarcloud.properties"],
+      "matchStrings": [
+        "\"pythonVersion\": \"(?<currentValue>[\\d.]+)\"",
+        "sonar\\.python\\.version=(?<currentValue>[\\d.]+)"
+      ],
+      "depNameTemplate": "python",
+      "datasourceTemplate": "python-version",
+      "versioningTemplate": "pep440",
+      "extractVersionTemplate": "^(?<version>\\d+\\.\\d+)\\.0$"
+    },
+    {
+      "description": "The Python version for Ruff, which writes 3.15 as py315.",
+      "customType": "regex",
+      "managerFilePatterns": [".linter-rules/.ruff.toml"],
+      "matchStrings": ["target-version = \"py(?<major>\\d)(?<minor>\\d+)\""],
+      "currentValueTemplate": "{{{major}}}.{{{minor}}}",
+      "autoReplaceStringTemplate": "target-version = \"py{{{replace '\\.' '' newValue}}}\"",
+      "depNameTemplate": "python",
+      "datasourceTemplate": "python-version",
+      "versioningTemplate": "pep440",
+      "extractVersionTemplate": "^(?<version>\\d+\\.\\d+)\\.0$"
+    }
+  ],
   "packageRules": [
     {
       "description": "Never automerge, and wait seven days so a bad or withdrawn release is noticed first.",
@@ -30,6 +57,15 @@
       "description": "An image digest often comes without a release date, and the seven-day wait would then never end, so it applies only when there is a date.",
       "matchDatasources": ["docker"],
       "matchUpdateTypes": ["digest", "pinDigest"],
+      "minimumReleaseAgeBehaviour": "timestamp-optional"
+    },
+    {
+      "description": "Move Python everywhere in one PR: pyproject.toml, Pyright, Ruff, SonarCloud and the Dev Container image. minimumGroupSize is the number of places, so the PR waits until all of them have the new version; the image can come later than Python. tests/test_python_version.py checks that they agree. The image has no release date, so the seven-day wait can't apply to it.",
+      "matchPackageNames": ["python", "mcr.microsoft.com/devcontainers/python"],
+      "matchUpdateTypes": ["major", "minor"],
+      "groupName": "Python",
+      "minimumGroupSize": 5,
+      "minimumReleaseAge": "7 days",
       "minimumReleaseAgeBehaviour": "timestamp-optional"
     },
     {

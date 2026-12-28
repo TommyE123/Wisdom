@@ -5,7 +5,7 @@
 [![Tests][tests-badge]][tests]
 [![Coverage][coverage-badge]][coverage]
 [![MegaLinter][lint-badge]][lint]
-[![Python 3.15][python-badge]](pyproject.toml)
+[![Python version][python-badge]](pyproject.toml)
 [![Licence: MIT][licence-badge]](LICENSE)
 
 Wisdom asks two or more AI models to review the same pull request, checks what they say against your
@@ -76,11 +76,10 @@ flowchart TB
 
 1. Each reviewer runs [OpenCodeReview][ocr] on its own.
 2. Plain code does the basic checks: was the right commit reviewed, and does each finding point at a
-   file and line that exist? It also merges identical reports.
+   file and line that exist?
 3. The judge, a different model that the settings call the adjudicator, reads the code behind each
    finding. It merges duplicates, drops findings that are clearly wrong and turns the ones it can't
-   settle into questions for you. It doesn't look for new bugs, and isn't told who reported a finding,
-   or how many did.
+   settle into questions for you. It doesn't look for new bugs, and isn't told who reported a finding.
 4. Plain code decides the verdict: request changes for a confirmed bug that is serious enough,
    otherwise comment. Approving is off unless you turn it on.
 
@@ -134,7 +133,7 @@ finds the lines a comment belongs to.
 [coverage-badge]: https://img.shields.io/codecov/c/github/TommyE123/wisdom?branch=main&label=Coverage
 [lint]: https://github.com/TommyE123/wisdom/actions/workflows/mega-linter.yml
 [lint-badge]: https://github.com/TommyE123/wisdom/actions/workflows/mega-linter.yml/badge.svg
-[python-badge]: https://img.shields.io/badge/Python-3.15-3776ab?logo=python&logoColor=white
+[python-badge]: https://img.shields.io/python/required-version-toml?tomlFilePath=https%3A%2F%2Fraw.githubusercontent.com%2FTommyE123%2Fwisdom%2Fmain%2Fpyproject.toml&label=Python&color=3776ab&logo=python&logoColor=white
 [licence-badge]: https://img.shields.io/badge/Licence-MIT-yellow.svg
 [issue-6]: https://github.com/TommyE123/wisdom/issues/6
 [choose]: docs/configuration.md#choosing-models
