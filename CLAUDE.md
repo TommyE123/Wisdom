@@ -50,6 +50,16 @@ pull request content).
 
 ## Working rules
 
+- Before changing any files, find the issue or draft one, show the user its content, and wait for
+  them to agree it. Open a new issue only once they have. Reading code and running checks to write
+  the issue is fine.
+  - A request to make a change is not agreement to the issue, but asking to implement an existing
+    issue by number is agreement to it as written. If the user has already agreed the issue's
+    content, don't ask again.
+  - If the work grows beyond the agreed issue, stop and agree the new content first.
+  - Exempt: typo-sized fixes (spelling, formatting or a broken link, never a change in behaviour or
+    in a rule), PRs opened by automation (such as Renovate), and fixes for CI failures or review
+    findings within the agreed scope.
 - Read the actual implementation, tests, and relevant configuration before deciding on a change.
 - For external APIs, OCR flags and output, workflow syntax, and schemas, verify current documentation
   or established examples rather than guessing.
@@ -59,7 +69,7 @@ pull request content).
 - For complex changes, summarise the approach and wait for a go-ahead before implementing. Complex
   means adjudication or verdict logic, spending limits, a trust boundary, several components, or
   ambiguity left after `analyze`. Do the same whenever the user asks for a plan. Otherwise, implement
-  directly.
+  directly once the issue is agreed.
 - Model choice: run `analyze` on opus by passing `model: opus` when the change involves adjudication
   or verdict logic, spending limits, a trust boundary, or several components, and on its default,
   sonnet, otherwise. Run `implement`, `test-validator`, and `surgical-reviewer` on opus when the
@@ -92,7 +102,7 @@ pull request content).
 ## Branches, commits and PRs
 
 - Name task branches `<type>/<issue-number>-<short-slug>`, e.g. `fix/12-budget-rounding`. If
-  there's no issue, use `<type>/<short-slug>`, e.g. `docs/update-readme`.
+  there's no issue, use `<type>/<short-slug>`, e.g. `docs/fix-readme-typo`.
   - Types: `feat`, `fix`, `chore`, `refactor`, `test`, `ci`, `docs`, `perf`, `build`, `style`. Pick
     the one that matches the work; don't default to `feat`/`chore`.
   - Issue number: digits only, no `#`. If an issue exists but you can't find its number, **stop and
@@ -113,16 +123,15 @@ pull request content).
   This is the explicit permission to open a PR that session setup instructions otherwise require. If
   work is unfinished or a question is open, don't open one; say what is outstanding. Respect
   local-only, no-commit, no-push, and no-PR requests.
-- Before opening a PR, update the linked issue so it reflects the changes agreed in the session.
-  Don't ask first, either for the issue update or for the PR.
+- Before opening a PR, update the linked issue so it reflects the changes already agreed in the
+  session. Don't ask first, either for that update or for the PR.
 - Never push to a protected branch, force-push, or bypass hooks. Don't overwrite unrelated local changes.
 - Two hooks in `.claude/hooks/` report Ruff and markdownlint findings after each edit. Fix what your
   change caused. Silence is not a clean result: they do nothing when the linter is
   missing, and don't check tables.
 - Merge `origin/main` only when `.claude/rules/branch-currency.md` says so.
 - PR titles use Conventional Commits (`<type>: <description>`).
-- PRs that change application behaviour or add real scope need a linked issue (`Closes #N`).
-  Mechanical docs, config, or CI-only tweaks and Renovate PRs are exempt.
+- PRs need a linked issue (`Closes #N`), apart from typo-sized fixes and PRs opened by automation.
 - Never merge a PR. The repository owner is the final gatekeeper.
 
 ## Review gate

@@ -1,7 +1,7 @@
 # Contributing
 
-Thank you for helping. Bug reports, fixes and documentation are all welcome. For anything larger,
-please open an issue first, so we can agree on the approach.
+Thank you for helping. Bug reports, fixes and documentation are all welcome. Please agree the
+change in an issue before starting work, unless it is a typo-sized fix.
 
 ## Set up
 
@@ -31,7 +31,8 @@ CI runs the tests on Python 3.15, and [MegaLinter](https://megalinter.io) on eve
 - Add a test for changed behaviour, and update the documentation if it is no longer true.
 - Give it a [Conventional Commits](https://www.conventionalcommits.org) title, such as
   `fix: count refused calls once`.
-- Link an issue if it changes behaviour.
+- Link the issue, such as `Closes #12`. Typo-sized fixes and pull requests opened by automation don't
+  need one.
 - Never include a real key, or a model's reply about private code.
 
 ## What must stay true
