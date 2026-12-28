@@ -11,10 +11,8 @@ def test_defaults_have_three_reviewers_from_different_companies():
     assert config.publish.approve is False
 
 
-def test_missing_file_uses_defaults_unless_required(tmp_path):
-    assert load_config(tmp_path / "none.toml") == Config()
-    with pytest.raises(ConfigError):
-        load_config(tmp_path / "none.toml", required=True)
+def test_a_missing_file_means_defaults(tmp_path):
+    assert load_config(tmp_path) == Config()
 
 
 def test_reviewers_can_be_disabled_individually():
@@ -98,7 +96,7 @@ name = "B"
 model = "b/b"
 [adjudicator]
 model = "judge/old"
-batch_size = 3
+timeout_minutes = 3
 input_price = 0.1
 output_price = 0.2
 """
@@ -118,9 +116,9 @@ def test_an_empty_overlay_changes_nothing(empty):
 
 def test_a_new_model_does_not_keep_the_old_models_prices():
     adjudicator = parse_config(FILE, '[adjudicator]\nmodel = "judge/new"').adjudicator
-    assert (adjudicator.model, adjudicator.batch_size) == ("judge/new", 3)
+    assert (adjudicator.model, adjudicator.timeout_minutes) == ("judge/new", 3)
     assert (adjudicator.input_price, adjudicator.output_price) == (None, None)
-    assert parse_config(FILE, "[adjudicator]\nbatch_size = 4").adjudicator.input_price == 0.1
+    assert parse_config(FILE, "[adjudicator]\ntimeout_minutes = 4").adjudicator.input_price == 0.1
 
 
 @pytest.mark.parametrize(
@@ -139,5 +137,5 @@ def test_a_bad_overlay_is_refused(overlay, message):
 
 
 def test_the_overlay_applies_without_a_file(tmp_path):
-    config = load_config(tmp_path / "none.toml", overlay="[limits]\nmax_usd = 2")
+    config = load_config(tmp_path, overlay="[limits]\nmax_usd = 2")
     assert config.limits.max_usd == 2

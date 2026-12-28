@@ -28,8 +28,6 @@
         v
   adjudicate: check each finding against source, merge duplicates, blind to who raised it
         v
-  compose: write the summary
-        v
   verdict (plain code, not a model) -> result.json (artifact)
         |
  [publish job: pull-requests: write, NO provider key, NO PR source]
@@ -48,7 +46,7 @@
 | `engine.py`     | OpenCodeReview: version check, isolated run, output parsing     |
 | `panel.py`      | Parallel, failure-tolerant execution of the reviewers           |
 | `findings.py`   | Normalisation and mechanical deduplication                      |
-| `adjudicate.py` | Verification and composition                                    |
+| `adjudicate.py` | Verification of the findings                                    |
 | `pipeline.py`   | Ties the stages together and computes the verdict               |
 | `report.py`     | Renders the review; neutralises untrusted text                  |
 | `github.py`     | GitHub API access and publishing                                |
@@ -69,7 +67,8 @@ the adjudicator the judge of its own findings.
 only if its file or line doesn't exist, neither at the head commit nor among what the pull request
 removed. It doesn't compare the quoted code: reviewers quote loosely, and every rule tried for that
 also dropped valid findings. The adjudicator settles those, and `confirmed` still needs an exact
-quote. Rejected findings stay in `result.json`.
+quote. Rejected findings are listed near the end of the review, folded, with the reason. They never
+affect the verdict.
 
 **A reviewer that doesn't name its commit is kept, with a note.** OCR reports the commit it reviewed.
 If that is another commit, the reviewer failed. If it is missing, throwing the findings away could

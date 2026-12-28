@@ -21,17 +21,13 @@ FILES = [{"path": PATH, "will_review": True}, {"path": "logo.png", "will_review"
 BUG = {"path": PATH, "content": "Division by zero", "start_line": 10, "end_line": 10}
 
 
-def judge(request):
+def judge(_request):
     """An adjudicator that confirms everything."""
-    system = json.loads(request.content)["messages"][0]["content"]
-    if "Write a short summary" in system:
-        answer = {"summary": "Adds average."}
-    else:
-        decision = {
+    decision = {
             "id": "C1", "status": "confirmed", "severity": "high", "title": "Crashes", "problem": "p",
             "impact": "i", "steps": [{"source": "a", "target": "b", "text": "c"}] * 2, "reason": "r", "path": PATH, "code": "    return total(items) / len(items)",
         }  # fmt: skip
-        answer = {"decisions": [decision]}
+    answer = {"decisions": [decision]}
     call = {"id": "1", "function": {"name": "submit", "arguments": json.dumps(answer)}}
     usage = {"prompt_tokens": 10, "completion_tokens": 1, "cost": 0.01}
     body = {"choices": [{"message": {"tool_calls": [call]}}], "usage": usage}
@@ -65,10 +61,9 @@ def test_a_whole_review(go, repo, pr):
     assert (first.files_selected, first.files_completed) == (1, 1)
     assert (outcome.files_reviewed, outcome.files_excluded) == ([PATH], ["logo.png"])
     assert (outcome.pr, outcome.merge_base, outcome.engine_version) == (pr, repo.base, VERSION)
-    assert (outcome.total.calls, outcome.total.input_tokens) == (2, 20)
-    assert outcome.total.cost_usd == pytest.approx(0.02)
+    assert (outcome.total.calls, outcome.total.input_tokens) == (1, 10)
+    assert outcome.total.cost_usd == pytest.approx(0.01)
     assert outcome.budget_usd == 5
-    assert outcome.summary == "Adds average."
 
 
 def test_reviewers_are_told_the_description_is_untrusted(go, repo, fake_engine):
@@ -121,7 +116,8 @@ def test_a_failed_reviewer_is_tried_again(monkeypatch, repo, pr, fake_engine):
     monkeypatch.setattr("wisdom.panel.time", clock)
     clean = report(head=repo.head)
     fake_engine.play(FILES, alpha={"exit": 1}, beta=clean, gamma=clean)
-    config = parse_config(CONFIG.format(port=1).replace("attempts = 1", "attempts = 3"))
+    monkeypatch.setattr("wisdom.panel.ATTEMPTS", 3)
+    config = parse_config(CONFIG.format(port=1))
     client = httpx.Client(transport=httpx.MockTransport(judge))
     with Gateway(config, {"FAKE_API_KEY": KEY}, client) as gateway:
         outcome = review(repo, config, fake_engine.load(), gateway, pr)
@@ -214,9 +210,6 @@ def test_every_gap_is_reported(config):
         "not every finding could be adjudicated",
         "adjudication stopped: timed out",
     ]
-    # Only the summary failed: the review itself is complete.
-    late = record.model_copy(update={"error": "timed out"})
-    assert gaps([run("Alpha"), run("Beta")], late, config) == []
 
 
 def test_a_clean_result_needs_enough_reviewers_with_a_confirmed_commit(go, repo):

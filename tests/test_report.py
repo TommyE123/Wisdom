@@ -96,7 +96,50 @@ def test_body_groups_by_severity_and_separates_uncertain_findings():
     )
     assert "2 confirmed · 1 for human judgement · 1 rejected" in body
     assert "Ask the owner" in body
-    assert "Wrong thing" not in body
+    assert body.index("🤔 Needs human judgement:") < body.index("Wrong thing")
+
+
+def test_rejected_findings_are_folded_with_the_reason():
+    wrong = finding(
+        "C1", status="rejected", title="Leaks @me", problem="No lock", reason="The caller locks",
+        anchor=None,
+    )  # fmt: skip
+    body = render(result(wrong, finding("C2", status="needs_human"), reviewers=[]))
+    section = body[body.index("<summary>1 rejected finding(s), and why</summary>") :]
+    head = "<b>🗑️ Rejected:</b> Leaks @\u200bme (<code>shop/pricing.py</code>, high)"
+    assert f"{head}\n\nNo lock" in section
+    assert "**Why it was rejected:** The caller locks" in section
+    assert "Found by Alpha" in section
+    assert section.count("</details>") == 1
+    assert "Alpha" not in render(result(wrong, reviewers=[]), show_reviewers=False)
+    assert "Rejected" not in render(result(finding()))
+
+
+def test_a_rejected_path_cannot_add_markup():
+    f = finding(
+        status="rejected", title="Odd ` tick", path="@octocat <img src=x> <!-- x", anchor=None
+    )
+    body = render(result(f))
+    assert "<img" not in body
+    assert "<!-- x" not in body
+    assert "Odd &#96; tick (<code>@octocat &lt;img src=x&gt; &lt;!-- x</code>, high)" in body
+
+
+def test_a_long_review_shortens_rejected_findings_first():
+    wrong = [finding(f"R{i}", status="rejected", problem="w" * 3000) for i in range(20)]
+    body = render(result(*wrong, finding("C1", problem="x" * 3000)))
+    assert len(body) <= BODY_LIMIT
+    assert "20 rejected finding(s). This review is too long to list them" in body
+    assert "w" * 3000 not in body
+    assert "x" * 3000 in body
+
+
+def test_rejected_findings_never_cost_a_diagram():
+    wrong = [finding(f"R{i}", status="rejected", problem="w" * 3000) for i in range(20)]
+    body = render(result(*wrong, finding("C1", steps=[step()] * 3)))
+    assert len(body) <= BODY_LIMIT
+    assert "```mermaid" in body
+    assert "Shortened" not in body
 
 
 def test_incomplete_review_says_so():
