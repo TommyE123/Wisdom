@@ -341,7 +341,12 @@ def test_readonly_hook_points_graphql_commands_to_gh_api(command):
 @requires_jq
 @pytest.mark.parametrize(
     "command",
-    ["gh api repos/o/r/issues/1/comments", "gh pr diff 1", "gh run view 5", "git log -n 3"],
+    [
+        "gh api -i repos/o/r/issues/1/comments --paginate",
+        "gh pr diff 1",
+        "gh run view 5",
+        "git log -n 3",
+    ],
 )
 def test_readonly_hook_allows_read_only_commands(command):
     result = _run_hook("readonly-bash.sh", {"tool_input": {"command": command}})
@@ -356,6 +361,8 @@ def test_readonly_hook_allows_read_only_commands(command):
         "git push",
         "gh pr merge 1",
         "gh api -X DELETE repos/o/r/git/refs/heads/x",
+        "gh api -iX DELETE repos/o/r/git/refs/heads/x",
+        "gh api repos/o/r/issues -if title=x",
         "gh api repos/o/r/issues -f title=x",
         "gh api repos/o/r/issues -F title=x",
         "gh api repos/o/r/issues --field title=x",
