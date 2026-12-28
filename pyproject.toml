@@ -21,6 +21,8 @@ dev = [
     "pytest-cov>=7.1",
     "ruff>=0.11",
 ]
+# Only for ./mutation.sh, so a normal `uv sync` leaves it out.
+mutation = ["mutmut>=3.10"]
 
 [build-system]
 requires = ["hatchling>=1.27"]
@@ -40,3 +42,17 @@ markers = ["integration: runs the real OpenCodeReview binary against a fake mode
 [tool.coverage.run]
 source = ["wisdom"]
 branch = true
+
+[tool.mutmut]
+source_paths = ["src/wisdom"]
+also_copy = ["examples"] # tests/test_azure.py reads the example pipeline
+# These read files that don't exist inside mutants/ (.claude/, .devcontainer/, .github/, docs/, the
+# installed engine), and the integration tests take seconds each.
+pytest_add_cli_args_test_selection = [
+    "--ignore=tests/integration",
+    "--ignore=tests/test_claude_hooks.py",
+    "--ignore=tests/test_devcontainer.py",
+    "--ignore=tests/test_docs.py",
+    "--ignore=tests/test_mutation_badge.py",
+    "--ignore=tests/test_workflow.py",
+]

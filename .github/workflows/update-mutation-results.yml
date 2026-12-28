@@ -1,0 +1,124 @@
+name: Update Mutation Results
+
+# Runs the mutation tests on main after each merge, and saves the score in .github/badges/mutation.json
+# through a pull request that merges itself. The README badge and the comment on pull requests read that
+# file. A lower score is pointed out, but never fails this workflow.
+# paths-ignore stops the merge of its own pull request from starting it again.
+# See docs/mutation-testing.md for the token it needs.
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - ".github/badges/mutation.json"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  BADGE_FILE: .github/badges/mutation.json
+
+jobs:
+  update:
+    name: Update mutation results
+    runs-on: ubuntu-latest
+    environment: badge-push # Holds BADGE_PUSH_TOKEN; limited to the main branch.
+    timeout-minutes: 60
+    concurrency:
+      group: update-mutation-results
+      cancel-in-progress: false
+
+    steps:
+      # Only valid when dispatched on main: any other ref fails loudly, so a
+      # misdirected run is never mistaken for a successful one.
+      - name: Require main
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Dispatch this workflow on main (it was dispatched on $GITHUB_REF); nothing was run." >&2
+            exit 1
+          fi
+
+      - name: Check out main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+
+      # The same full run as pull requests, plus rewriting the tracked file.
+      - name: Run mutation testing
+        env:
+          UPDATE_MUTATION_BADGE: "1"
+        run: ./mutation.sh
+
+      # Old score from the tracked file, new from the file just generated; only the
+      # warning is computed here.
+      - name: Compare scores
+        id: score
+        run: |
+          old=$(git show "HEAD:$BADGE_FILE" | jq -r '.message // empty')
+          new=$(jq -r '.message // empty' "$BADGE_FILE")
+          warning=""
+          if [[ $old =~ ^[0-9.]+%$ && $new =~ ^[0-9.]+%$ && $old != "$new" ]]; then
+            if awk -v o="${old%\%}" -v n="${new%\%}" 'BEGIN { exit !(n < o) }'; then
+              warning="> ⚠️ Mutation score dropped from $old to $new."
+            fi
+          fi
+          echo "warning=$warning" >> "$GITHUB_OUTPUT"
+
+      # The run takes a while: if main moved on, the result is stale, so publish and
+      # close nothing and leave it to the next run. Main moving only by badge-only
+      # commits (this workflow's own merged PR, which paths-ignore keeps from starting
+      # a new run) does not make the result stale.
+      - name: Verify main has not moved
+        id: fresh
+        run: |
+          current=$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)
+          head=$(git rev-parse HEAD)
+          if [ "$current" = "$head" ] ||
+            gh api "repos/$GITHUB_REPOSITORY/compare/$head...$current" \
+              --jq ".status == \"ahead\" and ([.files[].filename] | all(. == \"$BADGE_FILE\"))" | grep -qx true; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning title=Mutation results are stale::main moved during the run; nothing was published or closed. Run the workflow again."
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      # Commits only the badge to chore/update-mutation-results and creates or
+      # updates the one PR. With no diff it creates nothing, and closes (and deletes
+      # the branch of) an update PR left open by an earlier run.
+      - name: Create or update the pull request
+        id: cpr
+        if: ${{ steps.fresh.outputs.current == 'true' }}
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4 # zizmor: ignore[superfluous-actions] - also commits, pushes and closes obsolete PRs.
+        with:
+          token: ${{ secrets.BADGE_PUSH_TOKEN }}
+          base: main
+          branch: chore/update-mutation-results
+          delete-branch: true
+          add-paths: .github/badges/mutation.json
+          commit-message: "chore: update the mutation score"
+          title: "chore: update the mutation score"
+          body: |
+            ${{ steps.score.outputs.warning }}
+
+            Refreshes `.github/badges/mutation.json` from a full mutation run on `main`.
+            It merges itself once the required checks pass, even if the score dropped.
+
+      # Bound to the exact commit the action pushed: if the head changes, it fails.
+      - name: Enable auto-merge
+        if: ${{ steps.cpr.outputs.pull-request-number != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.BADGE_PUSH_TOKEN }}
+          PR: ${{ steps.cpr.outputs.pull-request-number }}
+          SHA: ${{ steps.cpr.outputs.pull-request-head-sha }}
+        run: |
+          files=$(gh pr view "$PR" --json files --jq '[.files[].path] | join(",")')
+          [ "$files" = "$BADGE_FILE" ] || { echo "::error::PR #$PR changes more than $BADGE_FILE ($files); not enabling auto-merge." >&2; exit 1; }
+          gh pr merge "$PR" --auto --squash --match-head-commit "$SHA"
