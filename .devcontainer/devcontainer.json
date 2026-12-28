@@ -34,7 +34,8 @@
         "python.defaultInterpreterPath": "/home/vscode/.venv/bin/python",
         "python.testing.pytestEnabled": true,
         "ruff.configuration": "${containerWorkspaceFolder}/.linter-rules/.ruff.toml",
-        "markdownlint.configFile": ".linter-rules/.markdownlint.jsonc"
+        "markdownlint.configFile": ".linter-rules/.markdownlint.jsonc",
+        "workbench.secondarySideBar.defaultVisibility": "hidden"
       },
       "extensions": [
         "DavidAnson.vscode-markdownlint",
