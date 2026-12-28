@@ -14,6 +14,17 @@ npm ci --ignore-scripts --prefix engine
 uv run pytest
 ```
 
+Or skip that and open the repository in its Dev Container, which has everything installed. In VS
+Code, install the
+[Dev Containers](https://code.visualstudio.com/docs/devcontainers/containers) extension and choose
+**Reopen in Container**. On GitHub, choose **Code > Codespaces**. On macOS, run the
+`npm ci` line above again before going back to working outside it, because it installs the engine for
+Linux.
+
+The Dev Container also has the Claude Code extension. It keeps your Claude Code sign-in across
+rebuilds, and trusts the repository folder without asking. So Claude Code runs the hooks and settings
+of whichever branch is checked out: only check out code you trust there.
+
 The tests use simulated models. They need no key and cost nothing.
 
 ## Before opening a pull request
