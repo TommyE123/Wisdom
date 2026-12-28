@@ -1,7 +1,11 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": "Dependency-update policy for Wisdom. Renovate raises the PRs; the owner reviews and merges every one.",
-  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests",
+    "customManagers:dockerfileVersions"
+  ],
   "timezone": "Europe/London",
   "internalChecksFilter": "strict",
   "platformAutomerge": false,
@@ -21,6 +25,12 @@
       "matchPackageNames": ["*"],
       "automerge": false,
       "minimumReleaseAge": "7 days"
+    },
+    {
+      "description": "An image digest often comes without a release date, and the seven-day wait would then never end, so it applies only when there is a date.",
+      "matchDatasources": ["docker"],
+      "matchUpdateTypes": ["digest", "pinDigest"],
+      "minimumReleaseAgeBehaviour": "timestamp-optional"
     },
     {
       "description": "OpenCodeReview is the review engine. Keep it on one exact version and give every upgrade, of any size, its own PR, because even a patch can change its flags, output format or prompts. Merge only once the integration tests pass against the proposed version. Keep this after the general rule.",
