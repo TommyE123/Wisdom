@@ -257,6 +257,20 @@ def _entries(
     return entries
 
 
+def _rejected(result: ReviewResult, show_reviewers: bool) -> list[tuple[str, str]]:
+    """What was turned down and why, folded into one entry, so that a wrong rejection can be spotted."""
+    rejected = [f for f in result.findings if f.status is Status.rejected]
+    if not rejected:
+        return []
+    items = [
+        f"**{line(f.title)}** ({_where(f)}, {f.severity.value})\n\n{clean(f.problem)}\n\n"
+        f"**Why it was rejected:** {clean(f.reason)}{_found_by(f, show_reviewers)}"
+        for f in rejected
+    ]
+    head = f"{len(rejected)} rejected finding(s)"
+    return [(_details(f"🗑️ {head}, and why", "\n\n".join(items)), f"{head}, not listed here.")]
+
+
 def _short(path: str) -> str:
     """Long paths lose their middle, so that the file's own name stays."""
     return path if len(path) <= PATH_LIMIT else f"{path[:40]}…{path[-79:]}"
@@ -324,6 +338,7 @@ def render(
             "reviewer's own words, and may be wrong."
         )
     entries = _entries(result, inline or set(), already_open or {}, show_reviewers)
+    entries += _rejected(result, show_reviewers)  # last, so a long review shortens it first
     tail = _footer(result, show_reviewers)
     shown = [full for full, _ in entries]
     body = "\n\n".join([*parts, *shown, tail])

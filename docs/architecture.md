@@ -69,7 +69,8 @@ the adjudicator the judge of its own findings.
 only if its file or line doesn't exist, neither at the head commit nor among what the pull request
 removed. It doesn't compare the quoted code: reviewers quote loosely, and every rule tried for that
 also dropped valid findings. The adjudicator settles those, and `confirmed` still needs an exact
-quote. Rejected findings stay in `result.json`.
+quote. Rejected findings are listed near the end of the review, folded, with the reason. They never
+affect the verdict.
 
 **A reviewer that doesn't name its commit is kept, with a note.** OCR reports the commit it reviewed.
 If that is another commit, the reviewer failed. If it is missing, throwing the findings away could
