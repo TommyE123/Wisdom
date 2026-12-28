@@ -32,7 +32,6 @@ CI runs the tests on Python 3.15, and [MegaLinter](https://megalinter.io) on eve
 - Give it a [Conventional Commits](https://www.conventionalcommits.org) title, such as
   `fix: count refused calls once`.
 - Link an issue if it changes behaviour.
-- Pull requests are squash merged, and the title becomes a line in the release notes.
 - Never include a real key, or a model's reply about private code.
 
 ## What must stay true
