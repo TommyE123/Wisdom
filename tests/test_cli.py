@@ -189,6 +189,9 @@ def test_publish_checks_whose_result_it_is(wisdom, monkeypatch, tmp_path, change
     assert wisdom(*args) == 0
     assert len(fake.writes) == 1
     assert output.read_text().startswith("url=")
+    monkeypatch.delenv("GITHUB_OUTPUT")  # outside a workflow there is nowhere to write it
+    assert wisdom(*args) == 0
+    assert output.read_text().count("url=") == 1
 
 
 def test_publish_reports_no_url_when_nothing_was_reviewed(wisdom, monkeypatch, tmp_path):
