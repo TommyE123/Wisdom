@@ -186,10 +186,15 @@ jobs:
           if [[ $RESULT != success ]]; then
             STATE=error SUMMARY="The review didn't finish"
           fi
-          # A newer request for the same commit has the check now, and will end it.
-          pending=$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/status?per_page=100" --jq \
-            '.statuses[] | select(.context == "Wisdom" and .state == "pending").target_url') || pending=
-          if [[ -n $pending && $pending != "$run" ]]; then
+          # If a newer run was the last to start on this commit, the check is its own, even once it
+          # has ended, unless it ended without a review, for example because it was cancelled. If
+          # that can't be read, carry on: a check left pending is worse.
+          last=$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/statuses?per_page=100" --jq \
+            'map(select(.context == "Wisdom"))
+              | if .[0].state == "error" and (.[0].target_url | contains("/actions/runs/")) then 0
+                else map(select(.state == "pending").target_url)[0] // "0"
+                  | split("/")[-1] | tonumber end') || last=0
+          if ((last > GITHUB_RUN_ID)); then
             exit 0
           fi
           gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" --silent -f context=Wisdom \

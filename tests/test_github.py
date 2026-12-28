@@ -315,6 +315,7 @@ def test_writes_are_not_retried():
             ("success", "Reviewed: 2 findings"),
         ),
         (result(finding()), {}, ("failure", "Changes requested: 1 finding")),
+        (result(finding(status="needs_human")), {}, ("success", "Reviewed: 1 finding")),
         (result(finding()), {"request_changes": False}, ("success", "Reviewed: 1 finding")),
         (result(complete=False), {}, ("error", "Incomplete review: no findings")),
         # Worked out again, so an edited result can't turn a gap or a finding into a pass.
