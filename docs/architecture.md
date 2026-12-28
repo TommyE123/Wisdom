@@ -22,7 +22,7 @@
         |             +--> metering gateway (localhost, in the Wisdom process)
         |                  holds the key, pins the model, meters cost, enforces caps
         v
-  normalise -> deduplicate mechanically (attribution kept)
+  normalise -> fill in missing lines, sort by file and line
         v
   drop findings whose file or line doesn't exist (plain code)
         v
@@ -33,6 +33,9 @@
  [publish job: pull-requests: write, NO provider key, NO PR source]
         v
   one GitHub review
+
+ [seen and clear jobs: pull-requests: write, NO provider key; only for a comment]
+   post an owl once `resolve` accepts the request, and remove it at the end
 ```
 
 ## Modules
@@ -45,7 +48,7 @@
 | `gateway.py`    | Provider access: key custody, metering, budget, call limits     |
 | `engine.py`     | OpenCodeReview: version check, isolated run, output parsing     |
 | `panel.py`      | Parallel, failure-tolerant execution of the reviewers           |
-| `findings.py`   | Normalisation and mechanical deduplication                      |
+| `findings.py`   | Locates, sorts and numbers the findings                         |
 | `adjudicate.py` | Verification of the findings                                    |
 | `pipeline.py`   | Ties the stages together and computes the verdict               |
 | `report.py`     | Renders the review; neutralises untrusted text                  |
@@ -108,16 +111,19 @@ documentation says to return them unmodified, and some models may refuse the req
 **Part of the budget is reserved for adjudication**, because unverified findings are worthless to
 Wisdom.
 
-**Adjudication is blind.** The adjudicator is not told which reviewers, or how many, raised a
-candidate, so it cannot fall back to voting. Attribution is re-attached afterwards.
+**Adjudication is blind.** The adjudicator is not told which reviewer raised a finding. It can see
+that several findings make the same claim, because merging them is its job. Its instructions say that
+a defect only one reviewer noticed is no less real, and that a repeated claim is no more likely to be
+true. Attribution is re-attached afterwards.
 
 **A model's word is not enough for `confirmed`.** The adjudicator must quote the offending code.
 Plain code checks that the quote exists at the head SHA and that the finding is tied to a line the
 PR changed. Anything failing that is downgraded to `needs_human`.
 
-**Only identically worded reports are merged before adjudication.** Merging by similarity lost a
-finding when two sentences differed by one name. The adjudicator spots other duplicates and credits
-every reviewer.
+**Only the adjudicator merges duplicates.** Merging by similar wording in plain code lost a finding
+when two sentences differed by one name, and merging only identical wording matched nothing in real
+reviews. The adjudicator credits every reviewer. Findings reach it in file and line order, so likely
+duplicates are judged together.
 
 **The adjudicator never writes Mermaid.** For a serious bug it may list a few steps as data, and plain
 code draws them. Each piece of text becomes a label made of characters that Mermaid, HTML and Markdown
@@ -136,6 +142,11 @@ only be less sure than last time about the same bug.
 outsider's comment cannot cancel or replace a running review. The job that talks to models cannot
 write to GitHub. The job that writes to GitHub has no provider key and no PR source, and treats
 `result.json` as untrusted input.
+
+**An owl says a request was seen.** Two more small jobs post a comment when the owner asks for a
+review by comment, and remove it once the review is posted. It is a comment because GitHub has no
+owl reaction, and reactions need a permission that Wisdom otherwise does without. The jobs are
+separate so that `resolve` stays read-only, and they run no code of Wisdom's.
 
 **No server, no database.** Every run's `result.json` is a workflow artifact.
 

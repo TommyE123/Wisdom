@@ -5,6 +5,9 @@
 #   publish  posts one review. Can write to the pull request; holds no provider key. The only job
 #            given your GitHub App's private key, if you use one.
 #
+# When someone asks by comment, `seen` posts an owl to say so, and `clear` removes it at the end.
+# Neither runs any of Wisdom's code or receives a secret, and neither can stop a review.
+#
 # Pull request code is never checked out or run. The reasons are in docs/security.md.
 name: Wisdom review
 
@@ -116,6 +119,62 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  seen:
+    name: Say the request was seen
+    needs: resolve
+    # Only for a comment that starts a review, so the last line matches the `review` job's check.
+    if: >-
+      github.event_name == 'issue_comment' && !inputs.preflight &&
+      needs.resolve.outputs.proceed == 'true' &&
+      github.triggering_actor == github.actor
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write # Posts the comment.
+    outputs:
+      comment: ${{ steps.owl.outputs.comment }}
+    steps:
+      - name: Post the owl
+        id: owl
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr-number }}
+        run: |
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          if comment=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" --jq .id \
+            -f body="🦉 Wisdom has seen this and is [reviewing]($run)."); then
+            echo "comment=$comment" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning title=Wisdom::could not post the owl comment"
+          fi
+
+  clear:
+    name: Clear the owl
+    needs: [seen, review, publish]
+    if: always() && needs.seen.outputs.comment != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write # Deletes or changes the comment.
+    steps:
+      - name: Delete the owl, or say why there is no review
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          COMMENT: ${{ needs.seen.outputs.comment }}
+          RESULT: ${{ needs.publish.result }}
+          REVIEW_URL: ${{ needs.publish.outputs.url }}
+        run: |
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          if [[ $RESULT != success ]]; then
+            change=(--method PATCH -f body="🦉 Wisdom didn't finish this review. [See why]($run).")
+          elif [[ -z $REVIEW_URL ]]; then
+            change=(--method PATCH -f body="🦉 Wisdom found [nothing to review]($run).")
+          else
+            change=(--method DELETE)
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/issues/comments/$COMMENT" --silent "${change[@]}" ||
+            echo "::warning title=Wisdom::could not update the owl comment"
+
   review:
     name: ${{ inputs.preflight && 'Check the setup' || 'Review' }}
     needs: resolve
@@ -223,6 +282,8 @@ jobs:
     permissions:
       contents: read # Reads the configuration at the base commit.
       pull-requests: write # Posts the review. Unused with an app, but permissions can't be conditional.
+    outputs:
+      url: ${{ steps.publish.outputs.url }}
     steps:
       - name: Check out Wisdom
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -268,6 +329,7 @@ jobs:
 
       # The commits come from the resolve job, so the result cannot choose where it is published.
       - name: Publish the review
+        id: publish
         env:
           GITHUB_TOKEN: ${{ github.token }}
           WISDOM_APP_TOKEN: ${{ steps.app.outputs.token }}

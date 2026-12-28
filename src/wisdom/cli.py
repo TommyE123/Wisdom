@@ -66,9 +66,7 @@ def cmd_resolve(args: argparse.Namespace) -> int:
     if pr:
         outputs |= {"base": pr.base_sha, "head": pr.head_sha}
         outputs["trusted-base"] = str(pr.on_default_branch).lower()
-    if path := os.environ.get("GITHUB_OUTPUT"):
-        with Path(path).open("a", encoding="utf-8") as handle:
-            handle.writelines(f"{k}={v}\n" for k, v in outputs.items())
+    _output(outputs)
     return 0
 
 
@@ -123,6 +121,13 @@ def cmd_review(args: argparse.Namespace) -> int:
     return 0
 
 
+def _output(values: dict[str, str]) -> None:
+    """Pass values on to the workflow's later steps and jobs."""
+    if path := os.environ.get("GITHUB_OUTPUT"):
+        with Path(path).open("a", encoding="utf-8") as handle:
+            handle.writelines(f"{k}={v}\n" for k, v in values.items())
+
+
 def cmd_publish(args: argparse.Namespace) -> int:
     """Publish a result, after checking it belongs to this pull request."""
     result = ReviewResult.model_validate_json(args.result.read_bytes())
@@ -139,8 +144,9 @@ def cmd_publish(args: argparse.Namespace) -> int:
     trusted = args.trusted_base == "true"
     writer = _github(args, os.environ.get("WISDOM_APP_TOKEN", ""))
     url = publish(writer, result, config, trusted_base=trusted)
-    if url:
+    if url:  # Empty when there was nothing to review.
         log.info("published %s", url)
+        _output({"url": url})
     return 0
 
 

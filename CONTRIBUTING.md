@@ -1,7 +1,8 @@
 # Contributing
 
-Thank you for helping. Bug reports, fixes and documentation are all welcome. For anything larger,
-please open an issue first, so we can agree on the approach.
+Thank you for helping. Bug reports, fixes and documentation are all welcome. Please agree the
+change in an issue before starting work, unless it is a typo-sized fix. Report security problems
+[privately](SECURITY.md) instead.
 
 ## Set up
 
@@ -12,6 +13,17 @@ uv sync
 npm ci --ignore-scripts --prefix engine
 uv run pytest
 ```
+
+Or skip that and open the repository in its Dev Container, which has everything installed. In VS
+Code, install the
+[Dev Containers](https://code.visualstudio.com/docs/devcontainers/containers) extension and choose
+**Reopen in Container**. On GitHub, choose **Code > Codespaces**. On macOS, run the
+`npm ci` line above again before going back to working outside it, because it installs the engine for
+Linux.
+
+The Dev Container also has the Claude Code extension. It keeps your Claude Code sign-in across
+rebuilds, and trusts the repository folder without asking. So Claude Code runs the hooks and settings
+of whichever branch is checked out: only check out code you trust there.
 
 The tests use simulated models. They need no key and cost nothing.
 
@@ -31,7 +43,8 @@ CI runs the tests on Python 3.15, and [MegaLinter](https://megalinter.io) on eve
 - Add a test for changed behaviour, and update the documentation if it is no longer true.
 - Give it a [Conventional Commits](https://www.conventionalcommits.org) title, such as
   `fix: count refused calls once`.
-- Link an issue if it changes behaviour.
+- Link the issue, such as `Closes #12`. Typo-sized fixes and pull requests opened by automation don't
+  need one.
 - Never include a real key, or a model's reply about private code.
 
 ## What must stay true
