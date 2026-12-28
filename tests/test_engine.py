@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from wisdom.engine import Engine, EngineError, parse_output
+from wisdom.gateway import REQUEST_TIMEOUT_S
 from wisdom.models import ReviewerState, Severity
 
 from .fake_engine import VERSION, report
@@ -92,6 +93,16 @@ def test_unusable_output_is_a_failure_not_a_clean_review(text):
     assert parse_output(text, 0, "A", HEAD).state is ReviewerState.failed
 
 
+@pytest.mark.parametrize(
+    ("named", "sure"),
+    [({"resolved_head": HEAD}, True), ({"resolved_head": ""}, False), ({}, False)],
+)
+def test_findings_are_kept_when_the_commit_is_not_named(named, sure):
+    outcome = parse_output(output(comments=[COMMENT], input=named), 0, "A", HEAD)
+    assert (outcome.state, len(outcome.findings)) == (ReviewerState.complete, 1)
+    assert outcome.commit_confirmed is sure
+
+
 def test_wrong_commit_is_a_failure():
     result = parse_output(output(input={"resolved_head": "b" * 40}), 0, "A", HEAD)
     assert result.state is ReviewerState.failed
@@ -154,7 +165,7 @@ def test_engine_gets_a_throwaway_token_and_nothing_secret(monkeypatch, fake_engi
     assert (provider["url"], provider["api_key"]) == (LANE.url, LANE.token)
     assert provider["model"] == "lab/alpha"
     # The gateway must give up first, or it would charge for a call the engine has abandoned.
-    assert provider["timeout_sec"] > config.limits.request_timeout_seconds
+    assert provider["timeout_sec"] > REQUEST_TIMEOUT_S
     options = dict(zip(call["args"], call["args"][1:], strict=False))
     assert (options["--from"], options["--to"]) == (repo.base, repo.head)
     assert options["--repo"] == str(repo.path)
@@ -162,16 +173,15 @@ def test_engine_gets_a_throwaway_token_and_nothing_secret(monkeypatch, fake_engi
     assert options["--exclude"] == "*.md,gen/**"
     assert (options["--effort"], options["--concurrency"]) == ("low", "4")
     assert options["--timeout"] == "20"
-    assert "--no-filter" not in options
 
 
 def test_effort_shares_the_deadline_between_rounds(fake_engine, repo, config):
     fake_engine.play(alpha=report(head=repo.head))
-    config = changed(config, "engine", effort="high", filter=False)
+    config = changed(config, "engine", effort="high", concurrency=2)
     fake_engine.load().review(repo, config, config.panel[0], LANE, "")
     [call] = fake_engine.calls
     assert call["args"][call["args"].index("--timeout") + 1] == "6"
-    assert "--no-filter" in call["args"]
+    assert call["args"][call["args"].index("--concurrency") + 1] == "2"
     assert "--background-file" not in call["args"]
 
 

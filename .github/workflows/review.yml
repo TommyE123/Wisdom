@@ -15,10 +15,6 @@ on:
         description: The pull request to review
         type: string
         required: true
-      config-path:
-        description: Wisdom's configuration file, read from the pull request's base commit
-        type: string
-        default: .github/wisdom.toml
       preflight:
         description: Check the setup only. Calls no model, costs nothing and publishes nothing
         type: boolean
@@ -40,20 +36,6 @@ on:
         required: false
       OPENROUTER_API_KEY:
         required: false
-      ANTHROPIC_API_KEY:
-        required: false
-      DEEPSEEK_API_KEY:
-        required: false
-      GEMINI_API_KEY:
-        required: false
-      MOONSHOT_API_KEY:
-        required: false
-      OPENAI_API_KEY:
-        required: false
-      XAI_API_KEY:
-        required: false
-      ZAI_API_KEY:
-        required: false
 
 permissions: {}
 
@@ -63,9 +45,9 @@ defaults:
 
 jobs:
   resolve:
-    name: Resolve
-    # Forks and Dependabot get no secrets on pull_request events, so those wait for a maintainer's
-    # request. `wisdom resolve` checks again, and checks that a commenter has write access.
+    name: Find the pull request
+    # Forks and Dependabot get no secrets on pull_request events, so those wait for the owner's
+    # request. `wisdom resolve` checks again, and checks that the owner started this.
     if: >-
       inputs.preflight ||
       github.event_name == 'workflow_dispatch' ||
@@ -113,7 +95,6 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ inputs.pr-number }}
           ACTION: ${{ github.event.action }}
-          CONFIG_PATH: ${{ inputs.config-path }}
           WISDOM_CONFIG: ${{ secrets.WISDOM_CONFIG }}
           PREFLIGHT: ${{ inputs.preflight && 'true' || '' }}
           APP_CLIENT_ID: ${{ inputs.app-client-id }}
@@ -122,7 +103,7 @@ jobs:
         run: >-
           wisdom/.venv/bin/wisdom resolve --github-repo "$GITHUB_REPOSITORY" --pr "$PR_NUMBER"
           --event "$GITHUB_EVENT_NAME" --action "$ACTION" --actor "$GITHUB_ACTOR"
-          --config-path "$CONFIG_PATH" ${PREFLIGHT:+--preflight}
+          ${PREFLIGHT:+--preflight}
           --app-client-id "$APP_CLIENT_ID" --app-slug "$APP_SLUG" --out pr.json
 
       - name: Save the pull request's details
@@ -136,9 +117,13 @@ jobs:
           overwrite: true
 
   review:
-    name: ${{ inputs.preflight && 'Preflight' || 'Review' }}
+    name: ${{ inputs.preflight && 'Check the setup' || 'Review' }}
     needs: resolve
-    if: needs.resolve.outputs.proceed == 'true'
+    # A re-run keeps the first person as `actor`, and need not repeat the owner check above. So nobody
+    # else can pay for a review again by re-running it.
+    if: >-
+      needs.resolve.outputs.proceed == 'true' &&
+      (inputs.preflight || github.triggering_actor == github.actor)
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:
@@ -149,12 +134,10 @@ jobs:
     concurrency:
       group: >-
         ${{ needs.resolve.outputs.proceed == 'true'
+        && (inputs.preflight || github.triggering_actor == github.actor)
         && format('wisdom-{0}-{1}', inputs.preflight && 'preflight' || 'review', inputs.pr-number)
         || format('wisdom-skipped-{0}', github.run_id) }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-    env:
-      # Empty for the default path, which may be missing. A path the caller chose must exist.
-      CONFIG_FILE: ${{ inputs.config-path != '.github/wisdom.toml' && format('target/{0}', inputs.config-path) || '' }}
     steps:
       - name: Check out Wisdom
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -205,16 +188,9 @@ jobs:
         env:
           WISDOM_CONFIG: ${{ secrets.WISDOM_CONFIG }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY && 'set' }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY && 'set' }}
-          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY && 'set' }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY && 'set' }}
-          MOONSHOT_API_KEY: ${{ secrets.MOONSHOT_API_KEY && 'set' }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY && 'set' }}
-          XAI_API_KEY: ${{ secrets.XAI_API_KEY && 'set' }}
-          ZAI_API_KEY: ${{ secrets.ZAI_API_KEY && 'set' }}
         run: |
           wisdom/.venv/bin/wisdom check --repo target --engine wisdom/engine --pr-file pr.json \
-            ${CONFIG_FILE:+--config "$CONFIG_FILE"} | tee check.txt
+            | tee check.txt
           { echo '### Wisdom setup check'; echo '```text'; cat check.txt; echo '```'; } \
             >> "$GITHUB_STEP_SUMMARY"
 
@@ -225,18 +201,10 @@ jobs:
         env:
           WISDOM_CONFIG: ${{ secrets.WISDOM_CONFIG }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          MOONSHOT_API_KEY: ${{ secrets.MOONSHOT_API_KEY }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
-          ZAI_API_KEY: ${{ secrets.ZAI_API_KEY }}
-        run: |
-          wisdom/.venv/bin/wisdom review --repo target --engine wisdom/engine --pr-file pr.json \
-            ${CONFIG_FILE:+--config "$CONFIG_FILE"} --allow-incomplete --out result.json
+        run: >-
+          wisdom/.venv/bin/wisdom review --repo target --engine wisdom/engine --pr-file pr.json
+          --out result.json
 
-      # `wisdom collect` looks for this name.
       - name: Save the result
         if: ${{ !inputs.preflight }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -247,7 +215,7 @@ jobs:
           overwrite: true
 
   publish:
-    name: Publish
+    name: Post the review
     needs: [resolve, review]
     if: ${{ !inputs.preflight }}
     runs-on: ubuntu-latest
@@ -308,10 +276,8 @@ jobs:
           HEAD_SHA: ${{ needs.resolve.outputs.head }}
           BASE_SHA: ${{ needs.resolve.outputs.base }}
           TRUSTED_BASE: ${{ needs.resolve.outputs.trusted-base }}
-          CONFIG_PATH: ${{ inputs.config-path }}
           WISDOM_CONFIG: ${{ secrets.WISDOM_CONFIG }}
         run: >-
           wisdom/.venv/bin/wisdom publish --github-repo "$GITHUB_REPOSITORY"
           --result result/result.json --pr "$PR_NUMBER" --head "$HEAD_SHA" --base "$BASE_SHA"
-          --trusted-base "$TRUSTED_BASE"
-          --config-path "$CONFIG_PATH" --app-slug "$APP_SLUG"
+          --trusted-base "$TRUSTED_BASE" --app-slug "$APP_SLUG"

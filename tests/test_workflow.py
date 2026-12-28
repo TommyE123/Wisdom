@@ -52,3 +52,14 @@ def test_only_publishing_receives_the_app_key():
     assert "secrets.WISDOM_APP_PRIVATE_KEY }}" not in before
     assert publish.count("secrets.WISDOM_APP_PRIVATE_KEY }}") == 1
     assert "steps.app.outputs.token" not in before
+
+
+def test_only_the_person_already_checked_can_re_run_a_paid_review():
+    review = REVIEW.split("\n  review:")[1].split("\n    steps:")[0]
+    condition = " ".join(review.split("if: >-")[1].split("runs-on:")[0].split())
+    assert condition == (
+        "needs.resolve.outputs.proceed == 'true' && "
+        "(inputs.preflight || github.triggering_actor == github.actor)"
+    )
+    # The concurrency group too, or a refused re-run could cancel a paid review.
+    assert review.count("github.triggering_actor == github.actor") == 2

@@ -1,7 +1,7 @@
 {
   "include": ["src", "tests", ".claude/hooks"],
   "exclude": ["**/__pycache__", ".venv", "venv"],
-  "pythonVersion": "3.12",
+  "pythonVersion": "3.15",
   "typeCheckingMode": "standard",
   "reportUnusedImport": "none",
   "reportUnusedVariable": "none",

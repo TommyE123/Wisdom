@@ -128,8 +128,11 @@ def test_a_search_that_never_ends_well_is_refused(checkout, pattern):
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="other systems may not enforce the limit")
-def test_a_search_cannot_take_all_the_memory(checkout, monkeypatch):
+def test_a_search_cannot_take_all_the_memory(checkout, monkeypatch, tmp_path_factory):
     path, base, _ = checkout
+    home = tmp_path_factory.mktemp("home")
+    (home / ".gitconfig").write_text("[grep]\n\tthreads = 16\n")  # git's default on 16 cores
+    monkeypatch.setenv("HOME", str(home))
     repo = Repo(path, base, commit(path, {"long.txt": "a" * 60_000 + "!\n"}))
     monkeypatch.setattr("wisdom.repo.SEARCH_MEMORY_KB", 100 * 1024)
     before = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
@@ -144,6 +147,18 @@ def test_a_killed_search_is_not_an_empty_result(repo, monkeypatch):
     monkeypatch.setattr(repo, "_run", lambda *_, **__: killed)
     with pytest.raises(RepoError):
         repo.search("average")
+
+
+def test_a_git_command_that_fails_or_hangs_is_an_error(repo, monkeypatch):
+    with pytest.raises(RepoError, match="git cat-file failed"):
+        repo._git("cat-file", "-e", "0" * 40)
+
+    def hang(cmd, **kwargs):
+        raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
+
+    monkeypatch.setattr("wisdom.repo.subprocess.run", hang)
+    with pytest.raises(RepoError, match="git diff timed out"):
+        _ = repo.files
 
 
 def test_needs_full_local_shas(checkout):
@@ -246,3 +261,33 @@ def test_git_gets_no_secrets_and_a_time_limit(monkeypatch, repo):
     # A command that waits for a password would hang the whole review.
     assert options["env"]["GIT_TERMINAL_PROMPT"] == "0"
     assert options["timeout"] > 0
+
+
+@pytest.mark.parametrize(
+    ("path", "line", "real"),
+    [
+        ("shop/pricing.py", 10, True),
+        ("shop/pricing.py", 0, True),  # about the whole file
+        ("shop/pricing.py", 11, False),
+        ("shop/cart.py", 5, True),  # not changed here
+        ("shop/cart.py", 6, False),
+        ("docs/old.md", 1, True),  # deleted
+        ("docs/old.md", 2, False),
+        ("shop/nowhere.py", 1, False),
+    ],
+)
+def test_whether_a_finding_points_at_a_real_place(repo, path, line, real):
+    assert repo.has(path, line) is real
+
+
+def test_removed_lines_and_old_names_are_real_places(tmp_path):
+    git(tmp_path, "init", "-q")
+    text = "".join(f"line number {i}\n" for i in range(20))
+    base = commit(tmp_path, {"old.py": text, "cut.py": text, "logo.png": "\0"})
+    after = {"new.py": text, "cut.py": "line number 0\n", "logo.png": "\0\0"}
+    head = commit(tmp_path, after, remove=("old.py",))
+    repo = Repo(tmp_path, base, head)
+    for path in ("old.py", "new.py", "cut.py"):
+        assert repo.has(path, 20)
+        assert not repo.has(path, 21)
+    assert repo.has("logo.png", 1)  # changed, but there are no lines to count

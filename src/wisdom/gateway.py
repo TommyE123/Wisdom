@@ -4,8 +4,6 @@ OpenCodeReview talks to a localhost server with a throwaway token. The real key 
 The adjudicator uses the same `Lane.call`, so every model call Wisdom makes is metered in one place.
 """
 
-from __future__ import annotations
-
 import hashlib
 import hmac
 import json
@@ -30,6 +28,12 @@ DEFAULT_MAX_OUTPUT = 16384
 # With little money left, a call may still write this much. With less than that left, it is refused.
 MIN_OUTPUT = 4096
 CATALOGUE_ATTEMPTS = 3
+REQUEST_TIMEOUT_S = 300
+MAX_CALLS_PER_REVIEWER = 300
+
+
+class NotOfferedError(ConfigError):
+    """The provider no longer lists a model."""
 
 
 class Price(NamedTuple):
@@ -173,7 +177,7 @@ class Lane:
     ) -> Response:
         try:
             reply = self._post(content, deadline)
-        except httpx.ConnectError:
+        except httpx.ConnectError, httpx.ConnectTimeout:  # nothing was sent
             self._settle(estimate, None, charge=0.0)
             return _error(502, "could not connect to the provider")
         except httpx.HTTPError as exc:
@@ -193,7 +197,7 @@ class Lane:
 
     def _post(self, content: bytes, latest: float | None) -> Response:
         """httpx limits each read, so a slow trickle has to be cut off here."""
-        timeout: float = self._gateway.config.limits.request_timeout_seconds
+        timeout: float = REQUEST_TIMEOUT_S
         if latest is not None:
             timeout = max(0.001, min(timeout, latest - time.monotonic()))
         deadline = time.monotonic() + timeout
@@ -284,7 +288,7 @@ class Lane:
             tokens = int(usage["prompt_tokens"]), int(usage["completion_tokens"])
             reported = usage.get("cost")
             cost = _bill(usage, reported) if _is_cost(reported) else self._price.cost(*tokens)
-        except (ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError):
+        except ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError:
             return None
         if min(tokens) < 0:  # it would give money back
             return None
@@ -307,7 +311,7 @@ def _only_an_error(body: bytes) -> bool:
     """OpenRouter answers 200 when a model fails after it started."""
     try:
         data = json.loads(body)
-    except (ValueError, RecursionError):
+    except ValueError, RecursionError:
         return False
     return (
         isinstance(data, dict)
@@ -319,7 +323,7 @@ def _only_an_error(body: bytes) -> bool:
 def _choice(body: bytes) -> dict[str, Any]:
     try:
         choice = json.loads(body)["choices"][0]
-    except (ValueError, KeyError, IndexError, TypeError, RecursionError):
+    except ValueError, KeyError, IndexError, TypeError, RecursionError:
         return {}
     return choice if isinstance(choice, dict) else {}
 
@@ -329,7 +333,7 @@ def _calls_key(message: Any) -> str:
     try:
         calls = [(c["id"], c["function"]["name"], c["function"]["arguments"])
                  for c in message["tool_calls"]]  # fmt: skip
-    except (KeyError, TypeError):
+    except KeyError, TypeError:
         return ""
     return json.dumps(calls) if calls else ""
 
@@ -351,22 +355,31 @@ class Gateway:
             value = env.get(name, "").strip()
             if not value:
                 raise ConfigError(
-                    f"{name} is not set (needed by provider '{ref.provider}'). In GitHub Actions, add "
-                    "it as a repository secret and pass it under `secrets:` in the calling workflow"
+                    f"{name} is not set (needed by provider '{ref.provider}'). GitHub Actions "
+                    "passes on only OPENROUTER_API_KEY: add that as a repository secret, pass it under "
+                    "`secrets:`, and call every model through OpenRouter. In Azure DevOps, add "
+                    f"{name} to the Review step's `env`"
                 )
             self.keys[name] = value
-        self.prices = self._load_prices(refs)
+        self.unavailable: dict[str, str] = {}  # reviewer to the reason it can't run
+        self.prices = self._load_prices()
 
         limits = config.limits
         self.total = Budget(limits.max_usd)
         self.panel_budget = Budget(limits.max_usd * (1 - limits.adjudication_share))
-        share = self.panel_budget.limit / len(config.panel)
+        panel = [r for r in config.panel if r.name not in self.unavailable]
+        if len(panel) < limits.min_reviewers:
+            raise ConfigError(
+                f"too few reviewers left ({limits.min_reviewers} required): "
+                + "; ".join(self.unavailable.values())
+            )
+        share = self.panel_budget.limit / len(panel)
         self.reviewers = {
             r.name: Lane(
                 self, r.name, r, [Budget(r.max_usd or share), self.panel_budget, self.total],
-                limits.max_calls_per_reviewer,
+                MAX_CALLS_PER_REVIEWER,
             )
-            for r in config.panel
+            for r in panel
         }  # fmt: skip
         adjudicator = config.adjudicator
         budgets = [self.total] + ([Budget(adjudicator.max_usd)] if adjudicator.max_usd else [])
@@ -401,25 +414,31 @@ class Gateway:
                 return lane.call(payload)
         return _error(401, "unknown token")
 
-    def _load_prices(self, refs: list[ModelRef]) -> dict[tuple[str, str], Price]:
+    def _load_prices(self) -> dict[tuple[str, str], Price]:
         prices: dict[tuple[str, str], Price] = {}
         catalogues: dict[str, dict[str, Any]] = {}
-        for ref in refs:
-            if ref.input_price is not None and ref.output_price is not None:
-                prices[ref.provider, ref.model] = Price(
-                    ref.input_price / 1e6, ref.output_price / 1e6
-                )
-                continue
-            if ref.provider not in catalogues:
-                url = f"{self.config.provider(ref.provider).base_url}/models"
-                catalogues[ref.provider] = self._fetch_catalogue(url)
-            entry = catalogues[ref.provider].get(ref.model)
-            if entry is None:
-                raise ConfigError(
-                    f"model '{ref.model}' is not offered by provider '{ref.provider}'"
-                )
-            prices[ref.provider, ref.model] = parse_price(ref.model, entry)
+        for reviewer in self.config.panel:
+            try:
+                price = self._price(reviewer, catalogues)
+            except NotOfferedError as exc:  # the others can still review
+                self.unavailable[reviewer.name] = str(exc)
+            else:
+                prices[reviewer.provider, reviewer.model] = price
+        adjudicator = self.config.adjudicator
+        prices[adjudicator.provider, adjudicator.model] = self._price(adjudicator, catalogues)
         return prices
+
+    def _price(self, ref: ModelRef, catalogues: dict[str, dict[str, Any]]) -> Price:
+        if ref.input_price is not None and ref.output_price is not None:
+            return Price(ref.input_price / 1e6, ref.output_price / 1e6)
+        if ref.provider not in catalogues:
+            url = f"{self.config.provider(ref.provider).base_url}/models"
+            catalogues[ref.provider] = self._fetch_catalogue(url)
+        if ref.model not in catalogues[ref.provider]:
+            raise NotOfferedError(
+                f"model '{ref.model}' is not offered by provider '{ref.provider}'"
+            )
+        return parse_price(ref.model, catalogues[ref.provider][ref.model])
 
     def _fetch_catalogue(self, url: str) -> dict[str, Any]:
         for attempt in range(CATALOGUE_ATTEMPTS):

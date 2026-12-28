@@ -4,8 +4,6 @@
 untrusted, so everything here is validated on load.
 """
 
-from __future__ import annotations
-
 from enum import StrEnum
 from typing import Annotated, Any
 
@@ -165,10 +163,11 @@ class ReviewerRun(Model):
     model: str
     state: ReviewerState
     error: str = ""
-    attempts: int = 1
+    attempts: int = 1  # 0: it never started, because its model isn't offered
     duration_s: float = 0.0
     files_selected: int = 0
     files_completed: int = 0
+    commit_confirmed: bool = False  # the engine named the head commit as what it reviewed
     usage: Usage = Field(default_factory=Usage)
     findings: list[RawFinding] = Field(default_factory=list)
 
@@ -179,7 +178,6 @@ class Adjudication(Model):
     provider: str
     model: str
     verified: bool = False  # every candidate received a decision
-    swept: bool = False  # the whole diff was searched for missed bugs
     error: str = ""
     duration_s: float = 0.0
     usage: Usage = Field(default_factory=Usage)
@@ -213,7 +211,6 @@ class ReviewResult(Model):
     verdict: Verdict
     complete: bool
     incomplete_reasons: list[str] = Field(default_factory=list)
-    summary: str
     reviewers: list[ReviewerRun]
     adjudication: Adjudication
     findings: list[Finding]

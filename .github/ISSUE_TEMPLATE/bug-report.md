@@ -21,7 +21,6 @@ What did you expect, and what happened instead?
 ## Details
 
 - Commit of Wisdom:
-- How you run it (GitHub workflow, command line or Docker):
 - Changes to the default configuration:
 
 ## Log

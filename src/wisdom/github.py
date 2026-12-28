@@ -1,7 +1,5 @@
 """GitHub access: resolving pull requests and publishing one review."""
 
-from __future__ import annotations
-
 import logging
 import re
 import time
@@ -12,8 +10,8 @@ from urllib.parse import quote
 import httpx
 
 from .config import DEFAULT_PATH, Config, ConfigError, Publish, parse_config
-from .models import PullRequest, ReviewResult, Verdict
-from .pipeline import decide, gaps
+from .models import PullRequest, ReviewResult, Status, Verdict
+from .pipeline import recheck
 from .report import (
     REVIEW_MARK,
     inline_comment,
@@ -91,7 +89,7 @@ class GitHub:
                 return reply
             try:
                 message = str(reply.json().get("message", ""))[:200]
-            except (ValueError, AttributeError):
+            except ValueError, AttributeError:
                 message = ""
             error = GitHubError(
                 f"{method} {path}: HTTP {reply.status_code} {message}".strip(), reply.status_code
@@ -100,10 +98,9 @@ class GitHub:
                 break
         raise error
 
-    def pages(self, path: str, key: str | None = None) -> Iterator[dict[str, Any]]:
+    def pages(self, path: str) -> Iterator[dict[str, Any]]:
         for page in range(1, 101):
-            data = self.request("GET", path, params={"per_page": PAGE, "page": page}).json()
-            items = data[key] if key else data
+            items = self.request("GET", path, params={"per_page": PAGE, "page": page}).json()
             yield from items
             if len(items) < PAGE:
                 return
@@ -112,27 +109,25 @@ class GitHub:
         data: dict[str, Any] = self.request("GET", f"pulls/{number}").json()
         return data
 
-    def can_write(self, user: str) -> bool:
+    def is_admin(self, user: str) -> bool:
         if not re.fullmatch(r"[A-Za-z0-9-]+(\[bot\])?", user):
             return False
         try:
             data = self.request("GET", f"collaborators/{user}/permission").json()
         except GitHubError:
             return False
-        return data.get("permission") in ("admin", "write")
+        return bool(data.get("permission") == "admin")
 
-    def config_at(self, sha: str, path: str = DEFAULT_PATH, overlay: str = "") -> Config:
+    def config_at(self, sha: str, overlay: str = "") -> Config:
         try:
             reply = self.request(
                 "GET",
-                f"contents/{path}",
+                f"contents/{DEFAULT_PATH}",
                 params={"ref": sha},
                 headers={"Accept": "application/vnd.github.raw+json"},
             )
         except GitHubError as exc:
             if exc.status == HTTPStatus.NOT_FOUND:
-                if path != DEFAULT_PATH:
-                    raise ConfigError(f"{path} not found at {sha[:12]}") from exc
                 return parse_config("", overlay)
             raise
         return parse_config(reply.text, overlay)
@@ -169,7 +164,6 @@ def resolve(
     github: GitHub,
     number: int,
     trigger: Trigger,
-    config_path: str = DEFAULT_PATH,
     overlay: str = "",
 ) -> tuple[PullRequest | None, str]:
     """The commits to review, or the reason not to."""
@@ -181,16 +175,17 @@ def resolve(
         return None, "the pull request is not open"
     head_repo = (data["head"].get("repo") or {}).get("full_name")
     if event == "pull_request" and head_repo != data["base"]["repo"]["full_name"]:
-        return None, "pull requests from forks are reviewed only when a maintainer asks"
-    if event == "issue_comment" and not github.can_write(trigger.actor):
-        return None, "only people with write access can request a review"
+        return None, "pull requests from forks are reviewed only when the owner asks"
+    # A review spends the owner's money. In a personal repository only the owner has admin access.
+    if not trigger.preflight and not github.is_admin(trigger.actor):
+        return None, "only the repository's owner, or an organisation's admin, can start a review"
     # The branch as it is now. The pull request's own record of it can be older, and comparing with an
     # old commit would hide that newer work, such as a security fix, was undone.
     base = data["base"]
     base_sha = github.tip(base["ref"])
     if not trigger.preflight:
         # An unreadable configuration raises, so it never leads to a review nobody wanted.
-        config = github.config_at(base_sha, config_path, overlay)
+        config = github.config_at(base_sha, overlay)
         if event == "pull_request" and (
             reason := _skip_automatic(github, number, trigger.action, config)
         ):
@@ -268,21 +263,17 @@ def publish(
     mine = (i for i, r in enumerate(own) if r["body"].rstrip().endswith(identifier))
     published = next(mine, None)
 
-    # Recomputed here, so an edited artifact cannot turn findings or gaps into an approval.
-    missing = gaps(result.reviewers, result.adjudication, config)
-    complete = result.complete and not missing
-    verdict = decide(result.findings, complete, policy)
-    result = result.model_copy(
-        update={
-            "verdict": verdict,
-            "complete": complete,
-            "incomplete_reasons": result.incomplete_reasons or missing,
-        }
-    )
+    result = recheck(result, config)
     if not policy.diagrams:
         result = without_diagrams(result)
     event, notes, current = _event(github, result, policy, trusted_base)
-    clean = complete and current and verdict is not Verdict.request_changes
+    # The model may only be less sure than last time about a bug that is still there.
+    unsettled = any(
+        f.status is Status.needs_human and f.severity.rank <= policy.request_changes_at.rank
+        for f in result.findings
+    )
+    blocking = unsettled or result.verdict is Verdict.request_changes
+    clean = result.complete and current and not blocking
     if published is not None:
         log.info("this result is already published")
         if clean:  # lifting an earlier request for changes may have failed; a later one stands

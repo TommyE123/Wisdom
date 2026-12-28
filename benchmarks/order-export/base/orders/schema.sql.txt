@@ -1,8 +1,0 @@
-CREATE TABLE orders (
-    id INTEGER PRIMARY KEY,
-    shop_id INTEGER NOT NULL,
-    placed_at TEXT NOT NULL, -- UTC, to the second, e.g. 2026-03-01T09:30:00
-    total_pence INTEGER NOT NULL
-);
-
-CREATE INDEX orders_by_shop ON orders (shop_id, placed_at, id);

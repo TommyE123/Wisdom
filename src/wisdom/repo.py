@@ -4,8 +4,6 @@ Nothing here touches the working tree: file contents come from git objects, so p
 never written to disk, symlinks are never followed and no repository hook or filter runs.
 """
 
-from __future__ import annotations
-
 import os
 import re
 import subprocess
@@ -212,18 +210,18 @@ class Repo:
         names = self._git("ls-tree", "-r", "-z", "--name-only", self.head).split("\0")
         return [n for n in names if n and n.startswith(prefix)]
 
-    def search(
-        self, pattern: str, *, regex: bool = False, prefix: str = "", limit: int = 100
-    ) -> list[str]:
+    def search(self, pattern: str, *, regex: bool = False, prefix: str = "") -> list[str]:
         # Some patterns need gigabytes. Out of memory, -P gives up with an error; -E silently finds less.
-        args = ["grep", "-n", "-I", "--no-color", "-P" if regex else "-F", "-e", pattern, self.head]
+        # Each thread reserves memory, and git's default is one per core, so the number is fixed.
+        args = ["grep", "--threads=4", "-n", "-I", "--no-color"]
+        args += ["-P" if regex else "-F", "-e", pattern, self.head]
         if prefix:
             args += ["--", prefix]
         done = self._run(*args, check=False, timeout=SEARCH_TIMEOUT_S, memory_kb=SEARCH_MEMORY_KB)
         if done.returncode not in (0, 1):  # negative if it was killed
             raise RepoError("invalid or too complex search pattern")
         lines = done.stdout.decode("utf-8", errors="replace").split("\n")
-        return [line.removeprefix(f"{self.head}:")[:300] for line in lines if line][:limit]
+        return [line.removeprefix(f"{self.head}:")[:300] for line in lines if line]
 
     def _matches(self, path: str, needle: list[str]) -> tuple[list[int], bool]:
         """0-based starts of the quote at head, and whether it matched whole lines."""
@@ -265,6 +263,15 @@ class Repo:
         # Lines removed together share a position; others were never next to each other.
         blocks = groupby(diff.removed, key=lambda line: line[0])
         return any(find_lines([_squash(text) for _, text in block], needle) for _, block in blocks)
+
+    def has(self, path: str, line: int) -> bool:
+        """Whether a file and line exist at head, or did before this change."""
+        diff = next((d for d in self.files.values() if path in (d.path, d.old_path)), None)
+        old = self.read(diff.old_path if diff else path, "base")
+        texts = [text for text in (self.read(path), old) if text is not None]
+        if not texts:  # missing, unless this change touched it: then it is only unreadable
+            return diff is not None
+        return line <= max(len(text.removesuffix("\n").split("\n")) for text in texts)
 
     def lines(self, path: str, start: int, end: int) -> str:
         content = self.read(path) or ""

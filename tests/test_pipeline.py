@@ -10,6 +10,7 @@ from wisdom.engine import Engine
 from wisdom.gateway import Gateway
 from wisdom.models import ReviewerState, Status, Usage, Verdict
 from wisdom.pipeline import gaps, review, reviewable_files, total_usage
+from wisdom.report import render
 
 from .conftest import CONFIG, KEY
 from .factories import finding, result, run
@@ -20,19 +21,13 @@ FILES = [{"path": PATH, "will_review": True}, {"path": "logo.png", "will_review"
 BUG = {"path": PATH, "content": "Division by zero", "start_line": 10, "end_line": 10}
 
 
-def judge(request):
-    """An adjudicator that confirms everything and finds nothing new."""
-    system = json.loads(request.content)["messages"][0]["content"]
-    if "Write a short summary" in system:
-        answer = {"summary": "Adds average."}
-    elif "Look for important defects they missed" in system:
-        answer = {"findings": []}
-    else:
-        decision = {
+def judge(_request):
+    """An adjudicator that confirms everything."""
+    decision = {
             "id": "C1", "status": "confirmed", "severity": "high", "title": "Crashes", "problem": "p",
             "impact": "i", "steps": [{"source": "a", "target": "b", "text": "c"}] * 2, "reason": "r", "path": PATH, "code": "    return total(items) / len(items)",
         }  # fmt: skip
-        answer = {"decisions": [decision]}
+    answer = {"decisions": [decision]}
     call = {"id": "1", "function": {"name": "submit", "arguments": json.dumps(answer)}}
     usage = {"prompt_tokens": 10, "completion_tokens": 1, "cost": 0.01}
     body = {"choices": [{"message": {"tool_calls": [call]}}], "usage": usage}
@@ -66,10 +61,9 @@ def test_a_whole_review(go, repo, pr):
     assert (first.files_selected, first.files_completed) == (1, 1)
     assert (outcome.files_reviewed, outcome.files_excluded) == ([PATH], ["logo.png"])
     assert (outcome.pr, outcome.merge_base, outcome.engine_version) == (pr, repo.base, VERSION)
-    assert (outcome.total.calls, outcome.total.input_tokens) == (3, 30)
-    assert outcome.total.cost_usd == pytest.approx(0.03)
+    assert (outcome.total.calls, outcome.total.input_tokens) == (1, 10)
+    assert outcome.total.cost_usd == pytest.approx(0.01)
     assert outcome.budget_usd == 5
-    assert outcome.summary == "Adds average."
 
 
 def test_reviewers_are_told_the_description_is_untrusted(go, repo, fake_engine):
@@ -93,6 +87,22 @@ def test_one_reviewer_failing_leaves_the_others(go, repo):
     assert (outcome.complete, outcome.verdict) == (True, Verdict.approve)
 
 
+def test_a_reviewer_without_a_model_is_skipped_and_named(repo, pr, fake_engine):
+    clean = report(head=repo.head)
+    fake_engine.play(FILES, beta=clean, gamma=clean)
+    config = parse_config(CONFIG.format(port=1))
+    client = httpx.Client(transport=httpx.MockTransport(judge))
+    with Gateway(config, {"FAKE_API_KEY": KEY}, client) as gateway:
+        del gateway.reviewers["Alpha"]
+        gateway.unavailable["Alpha"] = "model 'lab/alpha' is not offered"
+        outcome = review(repo, config, fake_engine.load(), gateway, pr)
+    alpha = outcome.reviewers[0]
+    assert (alpha.state, alpha.attempts) == (ReviewerState.failed, 0)
+    assert (outcome.complete, len(fake_engine.calls)) == (True, 2)
+    shown = render(outcome, show_reviewers=False)
+    assert "> 1 of 3 reviewers were skipped: model 'lab/alpha' is not offered." in shown
+
+
 def test_too_few_reviewers_never_approves(go, repo):
     outcome = go(alpha={"exit": 1}, beta={"exit": 1}, gamma=report(head=repo.head))
     assert not outcome.complete
@@ -106,7 +116,8 @@ def test_a_failed_reviewer_is_tried_again(monkeypatch, repo, pr, fake_engine):
     monkeypatch.setattr("wisdom.panel.time", clock)
     clean = report(head=repo.head)
     fake_engine.play(FILES, alpha={"exit": 1}, beta=clean, gamma=clean)
-    config = parse_config(CONFIG.format(port=1).replace("attempts = 1", "attempts = 3"))
+    monkeypatch.setattr("wisdom.panel.ATTEMPTS", 3)
+    config = parse_config(CONFIG.format(port=1))
     client = httpx.Client(transport=httpx.MockTransport(judge))
     with Gateway(config, {"FAKE_API_KEY": KEY}, client) as gateway:
         outcome = review(repo, config, fake_engine.load(), gateway, pr)
@@ -161,6 +172,8 @@ def test_nothing_reviewable_is_not_a_clean_result(go):
         ("big.py", "too_large", True),
         ("nul.py", "binary", True),
         ("logo.PNG", "binary", False),
+        ("prices.xlsx", "binary", False),
+        ("tool.jar", "binary", True),
         ("docs/old.md", "binary", False),  # deleted
         ("notes.xyz", "unsupported_ext", False),
     ],
@@ -191,16 +204,30 @@ def test_preview_without_files(fake_engine, repo, config):
 def test_every_gap_is_reported(config):
     record = result().adjudication
     assert gaps([run("Alpha"), run("Beta")], record, config) == []
-    unfinished = record.model_copy(update={"verified": False, "swept": False, "error": "timed out"})
+    unfinished = record.model_copy(update={"verified": False, "error": "timed out"})
     assert gaps([run("Alpha"), run("Beta", state="partial")], unfinished, config) == [
         "only 1 of 2 reviewers finished (2 required)",
         "not every finding could be adjudicated",
-        "the search for missed defects did not finish",
         "adjudication stopped: timed out",
     ]
-    # Only the summary failed: the review itself is complete.
-    late = record.model_copy(update={"error": "timed out"})
-    assert gaps([run("Alpha"), run("Beta")], late, config) == []
+
+
+def test_a_clean_result_needs_enough_reviewers_with_a_confirmed_commit(go, repo):
+    clean, unnamed = report(head=repo.head), report(head=None)
+    enough = go(alpha=clean, beta=clean, gamma=unnamed)
+    assert (enough.complete, enough.verdict) == (True, Verdict.approve)
+    short = go(alpha=clean, beta=unnamed, gamma=unnamed)
+    assert short.incomplete_reasons == [
+        "only 1 of 3 reviewers finished on a confirmed commit (2 required)"
+    ]
+    assert short.verdict is Verdict.comment
+
+
+def test_an_unnamed_commit_loses_no_finding(go, repo):
+    clean = report(head=repo.head)
+    outcome = go(alpha=report(BUG, head=None), beta=clean, gamma=clean)
+    assert [f.reviewers for f in outcome.findings] == [["Alpha"]]
+    assert outcome.verdict is Verdict.request_changes
 
 
 def test_one_reviewer_listed_twice_counts_once(config):

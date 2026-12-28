@@ -1,2 +1,0 @@
-title = "Simplify label formatting"
-body = "`Address` never holds a null, so the label no longer checks for one. The printed text is unchanged."

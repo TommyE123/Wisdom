@@ -24,11 +24,9 @@
         v
   normalise -> deduplicate mechanically (attribution kept)
         v
-  adjudicate: verify each candidate against source, blind to who raised it
+  drop findings whose file or line doesn't exist (plain code)
         v
-  sweep: look for what everyone missed -> verified by a fresh session, same rules
-        v
-  compose: merge remaining duplicates, write the summary
+  adjudicate: check each finding against source, merge duplicates, blind to who raised it
         v
   verdict (plain code, not a model) -> result.json (artifact)
         |
@@ -48,19 +46,35 @@
 | `engine.py`     | OpenCodeReview: version check, isolated run, output parsing     |
 | `panel.py`      | Parallel, failure-tolerant execution of the reviewers           |
 | `findings.py`   | Normalisation and mechanical deduplication                      |
-| `adjudicate.py` | Verification, sweep and composition                             |
+| `adjudicate.py` | Verification of the findings                                    |
 | `pipeline.py`   | Ties the stages together and computes the verdict               |
 | `report.py`     | Renders the review; neutralises untrusted text                  |
 | `github.py`     | GitHub API access and publishing                                |
-| `history.py`    | Performance statistics from recorded results                    |
-| `bench.py`      | Scores models on planted bugs; see [benchmark.md](benchmark.md) |
+| `azure.py`      | Azure DevOps API access and publishing                          |
 
 ## Decisions and why
 
-**OpenCodeReview is the review engine.** Wisdom never asks a model to "review this diff" itself,
-apart from the adjudicator's sweep. OCR selects files, groups them, runs its agent loop and locates
-comments. OCR's own concurrency parallelises files within one model; Wisdom's panel is separate OCR
-processes.
+**OpenCodeReview is the review engine.** Wisdom never asks a model to "review this diff" itself.
+OCR selects files, groups them, runs its agent loop and locates comments. OCR's own concurrency
+parallelises files within one model; Wisdom's panel is separate OCR processes.
+
+**The adjudicator doesn't look for bugs.** It makes one pass over what the reviewers found: it merges
+duplicates, rejects what is clearly wrong and leaves what it can't settle as a question. An earlier
+version also searched the diff for bugs that everyone had missed. That cost more model calls and made
+the adjudicator the judge of its own findings.
+
+**Findings must point at a real place before the adjudicator sees them.** Plain code rejects a finding
+only if its file or line doesn't exist, neither at the head commit nor among what the pull request
+removed. It doesn't compare the quoted code: reviewers quote loosely, and every rule tried for that
+also dropped valid findings. The adjudicator settles those, and `confirmed` still needs an exact
+quote. Rejected findings are listed near the end of the review, folded, with the reason. They never
+affect the verdict.
+
+**A reviewer that doesn't name its commit is kept, with a note.** OCR reports the commit it reviewed.
+If that is another commit, the reviewer failed. If it is missing, throwing the findings away could
+lose a real bug, so they go through the same checks and the review says that the commit couldn't be
+confirmed. Such a reviewer doesn't count towards the `min_reviewers` that a complete review needs, so
+it can never be what makes a review clean.
 
 **The base commit is checked out, never the head.** OCR 1.15.1 loads `.opencodereview/rule.json`
 from the working tree. With the PR head checked out, a PR can add an `exclude` rule and hide its own
@@ -113,13 +127,24 @@ don't act on. Unusable steps are dropped without a retry, and never affect the f
 configured severity; `APPROVE` only if nothing was found *and* the review was complete; otherwise
 `COMMENT`. An incomplete review never approves.
 
+**What wasn't checked is shown, not hidden.** If adjudication stops early, the findings it didn't reach
+come last in the review, marked as not checked. They never affect the verdict. An earlier request
+for changes also stays while a serious finding is left for a person to settle, because the model may
+only be less sure than last time about the same bug.
+
 **Three jobs.** The first checks access and pins the commits before anything can be spent, so an
 outsider's comment cannot cancel or replace a running review. The job that talks to models cannot
 write to GitHub. The job that writes to GitHub has no provider key and no PR source, and treats
 `result.json` as untrusted input.
 
-**No server, no database.** Every run's `result.json` is a workflow artifact; `wisdom collect` and
-`wisdom stats` aggregate them.
+**No server, no database.** Every run's `result.json` is a workflow artifact.
+
+**Azure DevOps only comments, and only when asked.** A vote would have to be withdrawn later, while
+Azure can already block merging on open comments. It starts from a check that someone queues
+on the pull request. Azure takes that run's pipeline file from the pull request itself, so the key is
+behind an approval that no pipeline file can remove. That approval also decides who may spend, so
+Wisdom has no setting for it. Two stages replace GitHub's three jobs, because nothing needs checking
+before the review can start.
 
 ## Assumptions
 
@@ -127,8 +152,7 @@ write to GitHub. The job that writes to GitHub has no provider key and no PR sou
   available on GitHub Enterprise Server.
 - Providers speak the OpenAI chat-completions protocol. All the default panel's vendors do, directly
   or via OpenRouter.
-- The default models are starting points, not measured winners. `wisdom bench` can measure
-  them, but no real scores exist yet.
+- The default models are starting points, not measured winners.
 
 ## GitHub App (optional)
 

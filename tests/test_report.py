@@ -32,9 +32,10 @@ def test_long_file_names_cannot_make_the_review_too_long_to_post():
 
 def test_untrusted_text_is_neutralised():
     text = clean(
-        "@octocat <img src=x> ![a](http://evil) [ok](http://evil) <!-- hide --> closes #12"
+        "@octocat <img src=x> @<1234-ab> ![a](http://evil) [ok](http://evil) <!-- hide --> closes #12"
     )
     assert "@octocat" not in text
+    assert "@<" not in text
     assert "<img" not in text
     assert "](" not in text
     assert "<!--" not in text
@@ -95,13 +96,63 @@ def test_body_groups_by_severity_and_separates_uncertain_findings():
     )
     assert "2 confirmed · 1 for human judgement · 1 rejected" in body
     assert "Ask the owner" in body
-    assert "Wrong thing" not in body
+    assert body.index("🤔 Needs human judgement:") < body.index("Wrong thing")
+
+
+def test_rejected_findings_are_folded_with_the_reason():
+    wrong = finding(
+        "C1", status="rejected", title="Leaks @me", problem="No lock", reason="The caller locks",
+        anchor=None,
+    )  # fmt: skip
+    body = render(result(wrong, finding("C2", status="needs_human"), reviewers=[]))
+    section = body[body.index("<summary>1 rejected finding(s), and why</summary>") :]
+    head = "<b>🗑️ Rejected:</b> Leaks @\u200bme (<code>shop/pricing.py</code>, high)"
+    assert f"{head}\n\nNo lock" in section
+    assert "**Why it was rejected:** The caller locks" in section
+    assert "Found by Alpha" in section
+    assert section.count("</details>") == 1
+    assert "Alpha" not in render(result(wrong, reviewers=[]), show_reviewers=False)
+    assert "Rejected" not in render(result(finding()))
+
+
+def test_a_rejected_path_cannot_add_markup():
+    f = finding(
+        status="rejected", title="Odd ` tick", path="@octocat <img src=x> <!-- x", anchor=None
+    )
+    body = render(result(f))
+    assert "<img" not in body
+    assert "<!-- x" not in body
+    assert "Odd &#96; tick (<code>@octocat &lt;img src=x&gt; &lt;!-- x</code>, high)" in body
+
+
+def test_a_long_review_shortens_rejected_findings_first():
+    wrong = [finding(f"R{i}", status="rejected", problem="w" * 3000) for i in range(20)]
+    body = render(result(*wrong, finding("C1", problem="x" * 3000)))
+    assert len(body) <= BODY_LIMIT
+    assert "20 rejected finding(s). This review is too long to list them" in body
+    assert "w" * 3000 not in body
+    assert "x" * 3000 in body
+
+
+def test_rejected_findings_never_cost_a_diagram():
+    wrong = [finding(f"R{i}", status="rejected", problem="w" * 3000) for i in range(20)]
+    body = render(result(*wrong, finding("C1", steps=[step()] * 3)))
+    assert len(body) <= BODY_LIMIT
+    assert "```mermaid" in body
+    assert "Shortened" not in body
 
 
 def test_incomplete_review_says_so():
-    body = render(result(finding(status="unverified", title="Secret hunch"), complete=False))
-    assert "incomplete" in body
-    assert "Secret hunch" not in body
+    assert "incomplete" in render(result(complete=False))
+
+
+def test_findings_never_checked_come_last_and_say_so():
+    unchecked = finding("C1", status="unverified", title="A hunch @me", severity="critical")
+    body = render(result(unchecked, finding("C2", status="needs_human"), complete=False))
+    assert "0 confirmed · 1 for human judgement · 1 not checked" in body
+    assert "> 1 finding(s) were raised but never checked." in body
+    assert "<b>❔ Not checked:</b> A hunch @\u200bme" in body
+    assert body.index("Needs human judgement:") < body.index("Not checked:")
 
 
 def test_reviewers_can_be_hidden():
@@ -132,7 +183,6 @@ def test_numbers_in_the_review_match_the_result():
         result(
             finding("C1", reviewers=["Alpha", "Beta"]),
             finding("C2", reviewers=["Beta"], status="rejected"),
-            finding("S1", reviewers=["adjudicator"]),
             reviewers=[
                 run("Alpha"),
                 run("Beta", state="partial", error="1 of 2 | files"),
@@ -142,9 +192,24 @@ def test_numbers_in_the_review_match_the_result():
     )
     assert "| Alpha | `lab/alpha` | complete | 0 | 1 | $0.100 | 10s |" in body
     assert "| Beta | `lab/beta` | partial: 1 of 2 / files | 0 | 1 | $0.100 | 10s |" in body
-    assert "| Adjudicator | `lab/judge` | complete | | 1 missed by all | $0.000 | 0s |" in body
+    assert "| Adjudicator | `lab/judge` | complete | | | $0.000 | 0s |" in body
     assert "about $1.23 of $5.00 · 12,345 tokens in, 678 out · 1.0 min" in body
     assert f"Commit {'a' * 12} ·" in body
+
+
+def test_reviewers_whose_commit_is_unknown_are_mentioned():
+    runs = [
+        run("Alpha", commit_confirmed=False),
+        run("Beta"),
+        run("Gamma", state="partial", commit_confirmed=False),
+    ]
+    assert "> The commit that 2 of 3 reviewers looked at couldn't be" in render(
+        result(reviewers=runs)
+    )
+    # A failed reviewer contributed nothing, so there is nothing to warn about.
+    assert "looked at" not in render(
+        result(reviewers=[run(state="failed", commit_confirmed=False)])
+    )
 
 
 def test_a_finding_shows_everything_a_person_needs():

@@ -1,2 +1,0 @@
-title = "Retry webhook deliveries"
-body = "Short outages at the customer's end lost events. A delivery now gets four attempts within a few seconds."

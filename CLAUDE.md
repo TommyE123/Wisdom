@@ -142,16 +142,15 @@ pull request content).
   and their configuration). Docs, comments, formatting, or metadata only is not substantive, except
   for agent-governance files, which are substantive even when the diff is only documentation or
   configuration. If in doubt, treat it as substantive.
-- CodeRabbit isn't installed on this repository. `.coderabbit.yaml` keeps its automatic reviews
-  disabled if the user installs it. Never request a CodeRabbit full review or follow-up review
-  (`@coderabbitai full review` or `@coderabbitai review`) unless the user tells you to. When the
-  user does, run the `coderabbit-review` skill. It is an independent gate, not a step in a sequence
-  with the agents.
+- CodeRabbit is installed, and `.coderabbit.yaml` keeps its automatic reviews off so they don't use
+  up the free allowance. The user starts each review by commenting on the PR. Never request a
+  CodeRabbit full review or follow-up review (`@coderabbitai full review` or `@coderabbitai review`),
+  or tick a "Trigger review" box, unless the user tells you to. When the user does, run the
+  `coderabbit-review` skill. It is an independent gate, not a step in a sequence with the agents.
 - A PR is only ready for the owner when CI is green on the current head, including MegaLinter and the
-  `Tests` workflow, which runs the unit and integration tests and mypy. `Mutation Testing` is
-  informational: a lower score isn't a failure, but look at the survivors in code you changed. Fix
-  issues the PR introduced. A check that is still pending, or skipped without a verified reason, is
-  not green. Don't change workflows or thresholds to get these passing.
+  `Tests` workflow, which runs the unit and integration tests and mypy. Fix issues the PR
+  introduced. A check that is still pending, or skipped without a verified reason, is not green.
+  Don't change workflows or thresholds to get these passing.
 - An OCR upgrade is only ready when the integration tests pass against the proposed version. If they
   didn't run, say so.
 - When a CodeRabbit review completes with requested changes, make each change, disagree with it, or

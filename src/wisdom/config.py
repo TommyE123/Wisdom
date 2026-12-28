@@ -1,7 +1,5 @@
 """Configuration, from the base commit and the owner's overlay. Never from the pull request."""
 
-from __future__ import annotations
-
 import hashlib
 import tomllib
 from typing import TYPE_CHECKING, Any, Literal, Self
@@ -73,9 +71,6 @@ class Adjudicator(ModelRef):
     """The adjudicator's model and limits."""
 
     model: str = "anthropic/claude-opus-5.6"
-    sweep: bool = True
-    batch_size: int = Field(default=8, ge=1, le=30)
-    max_steps: int = Field(default=30, ge=3, le=100)
     timeout_minutes: float = Field(default=20, gt=0)
 
 
@@ -83,32 +78,37 @@ class Engine(Section):
     """How OpenCodeReview runs."""
 
     effort: Literal["low", "medium", "high"] = "low"
-    filter: bool = True
     concurrency: int = Field(default=4, ge=1, le=32)
-    language: str = "English"
 
 
 class Limits(Section):
-    """Spending, time and call limits."""
+    """Spending and time limits."""
 
     max_usd: float = Field(default=5.0, gt=0)
     adjudication_share: float = Field(default=0.4, gt=0, lt=1)
     parallel_reviewers: int = Field(default=6, ge=1)
     min_reviewers: int = Field(default=2, ge=1)
     reviewer_timeout_minutes: float = Field(default=20, gt=0)
-    reviewer_attempts: int = Field(default=2, ge=1, le=5)
-    request_timeout_seconds: int = Field(default=300, ge=5)
-    request_retries: int = Field(default=2, ge=0, le=10)
-    max_calls_per_reviewer: int = Field(default=300, ge=1)
 
 
 class Review(Section):
     """What is reviewed, and when."""
 
-    # Pull request events only: a comment or the "Run workflow" button always works.
-    when: Literal["every_push", "first", "manual"] = "every_push"
+    # Pull request events only: the owner's comment or "Run workflow" button always works.
+    when: Literal["every_push", "first", "manual"] = "manual"
     exclude: list[str] = Field(default_factory=list)
     include_pr_description: bool = True
+
+    @field_validator("exclude")
+    @classmethod
+    def _patterns(cls, value: list[str]) -> list[str]:
+        """OpenCodeReview splits on every comma, and matches files, so these would exclude nothing."""
+        for pattern in value:
+            if "," in pattern:
+                raise ValueError(f"'{pattern}' has a comma; list each pattern separately")
+            if pattern.endswith("/"):
+                raise ValueError(f"'{pattern}' matches no file; write '{pattern}**'")
+        return value
 
 
 class Publish(Section):
@@ -130,9 +130,6 @@ DEFAULT_REVIEWERS = [
     Reviewer(name="OpenAI", model="openai/gpt-6.2-sol"),
     Reviewer(name="Gemini", model="google/gemini-helium"),
     Reviewer(name="DeepSeek", model="deepseek/deepseek-v4.1-flash-1214"),
-    Reviewer(name="GLM", model="z-ai/glm-5.4"),
-    Reviewer(name="Kimi", model="moonshotai/kimi-k3.1-pro"),
-    Reviewer(name="Grok", model="x-ai/grok-4.7"),
 ]
 
 
@@ -217,10 +214,7 @@ def parse_config(text: str, overlay: str = "") -> Config:
         raise ConfigError("; ".join(lines) + source) from exc
 
 
-def load_config(path: Path, *, required: bool = False, overlay: str = "") -> Config:
-    """Load a file, or the defaults if it does not exist, and apply the overlay."""
-    if path.is_file():
-        return parse_config(path.read_text(encoding="utf-8"), overlay)
-    if required:
-        raise ConfigError(f"{path} not found")
-    return parse_config("", overlay)
+def load_config(repo: Path, overlay: str = "") -> Config:
+    """Load a checkout's file, or the defaults if it does not exist, and apply the overlay."""
+    path = repo / DEFAULT_PATH
+    return parse_config(path.read_text(encoding="utf-8") if path.is_file() else "", overlay)

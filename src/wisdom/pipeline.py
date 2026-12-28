@@ -1,7 +1,5 @@
 """The review pipeline: panel, normalisation, adjudication, verdict."""
 
-from __future__ import annotations
-
 import logging
 import time
 from datetime import UTC, datetime
@@ -36,27 +34,41 @@ log = logging.getLogger("wisdom")
 # Files that are binary by nature. Any other file the engine calls binary may be source with a NUL byte.
 ASSETS = frozenset(
     [
+        ".7z",
         ".avif",
         ".bmp",
+        ".docx",
         ".eot",
+        ".flac",
         ".gif",
         ".gz",
+        ".heic",
+        ".icns",
         ".ico",
         ".jpeg",
         ".jpg",
         ".mo",
+        ".mov",
         ".mp3",
         ".mp4",
+        ".ogg",
         ".otf",
         ".pdf",
         ".png",
+        ".pptx",
+        ".psd",
+        ".tar",
+        ".tgz",
         ".tiff",
+        ".ttc",
         ".ttf",
         ".wav",
         ".webm",
         ".webp",
         ".woff",
         ".woff2",
+        ".xlsx",
+        ".xz",
         ".zip",
     ]
 )
@@ -77,17 +89,34 @@ def decide(findings: Iterable[Finding], complete: bool, policy: Publish) -> Verd
 def gaps(runs: list[ReviewerRun], adjudication: Adjudication, config: Config) -> list[str]:
     """What stopped this from being a complete review."""
     reasons = []
-    finished = len({r.name for r in runs if r.state is ReviewerState.complete})
+    complete = [r for r in runs if r.state is ReviewerState.complete]
+    finished = len({r.name for r in complete})
+    confirmed = len({r.name for r in complete if r.commit_confirmed})
     needed = config.limits.min_reviewers
     if finished < needed:
         reasons.append(f"only {finished} of {len(runs)} reviewers finished ({needed} required)")
+    elif confirmed < needed:
+        reasons.append(
+            f"only {confirmed} of {len(runs)} reviewers finished on a confirmed commit ({needed} required)"
+        )
     if not adjudication.verified:
         reasons.append("not every finding could be adjudicated")
-    if config.adjudicator.sweep and not adjudication.swept:
-        reasons.append("the search for missed defects did not finish")
-    if reasons and adjudication.error:
+    if adjudication.error:
         reasons.append(f"adjudication stopped: {adjudication.error}")
     return reasons
+
+
+def recheck(result: ReviewResult, config: Config) -> ReviewResult:
+    """Work out the verdict again, so an edited artifact can't turn findings or gaps into approval."""
+    missing = gaps(result.reviewers, result.adjudication, config)
+    complete = result.complete and not missing
+    return result.model_copy(
+        update={
+            "verdict": decide(result.findings, complete, config.publish),
+            "complete": complete,
+            "incomplete_reasons": result.incomplete_reasons or missing,
+        }
+    )
 
 
 def _could_hide_code(entry: dict[str, Any], repo: Repo) -> bool:
@@ -146,22 +175,19 @@ def review(
         log.info(
             "%d finding(s), %d after merging", sum(len(r.findings) for r in runs), len(candidates)
         )
-        adjudicator = Adjudicator(repo, config, gateway.adjudicator, pr, reviewed)
-        findings, adjudication, summary = adjudicator.run(candidates)
+        adjudicator = Adjudicator(repo, config, gateway.adjudicator, pr)
+        findings, adjudication = adjudicator.run(candidates)
         reasons += gaps(runs, adjudication, config)
     else:
-        runs, findings, summary = (
-            [],
-            [],
-            "The engine found no reviewable files in this pull request.",
-        )
+        runs, findings = [], []
         reasons.append("nothing was reviewed")
         adjudication = Adjudication(
             provider=config.adjudicator.provider, model=config.adjudicator.model
         )
     for run in runs:
         # Calls that outlived their reviewer have settled by now.
-        run.usage = gateway.reviewers[run.name].recorded()
+        if run.name in gateway.reviewers:
+            run.usage = gateway.reviewers[run.name].recorded()
     usage = total_usage([*(r.usage for r in runs), adjudication.usage])
     complete = not reasons
     return ReviewResult(
@@ -177,7 +203,6 @@ def review(
         verdict=decide(findings, complete, config.publish),
         complete=complete,
         incomplete_reasons=reasons,
-        summary=summary,
         reviewers=runs,
         adjudication=adjudication,
         findings=findings,

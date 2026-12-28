@@ -4,9 +4,9 @@
 name: Wisdom
 
 on:
-  pull_request:
+  pull_request: # Starts a review only if you set `when`, and only for what the owner does.
     types: [opened, synchronize, reopened, ready_for_review]
-  issue_comment: # Comment "/wisdom review" on a pull request. Needs write access.
+  issue_comment: # Comment "/wisdom review" on a pull request. Only the owner can.
     types: [created]
   workflow_dispatch: # The "Run workflow" button on the Actions tab.
     inputs:
