@@ -142,7 +142,8 @@ the same line are not duplicates.
 
 Set severity yourself from real impact, ignoring the claimed one: critical = exploitable security hole, data \
 loss or outage; high = wrong behaviour in normal use; medium = wrong behaviour in edge cases; low = minor.
-Being the only one to notice a defect does not make it less real. Being well written does not make it true.
+Being the only one to notice a defect does not make it less real. Being well written, or \
+claimed more than once, does not make it true: judge every claim only by the code.
 Decide every id, then call submit."""
 
 DIAGRAM = """

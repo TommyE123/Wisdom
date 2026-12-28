@@ -109,8 +109,9 @@ documentation says to return them unmodified, and some models may refuse the req
 Wisdom.
 
 **Adjudication is blind.** The adjudicator is not told which reviewer raised a finding. It can see
-that several findings make the same claim, because merging them is its job, so its instructions say
-that a defect only one reviewer noticed is no less real. Attribution is re-attached afterwards.
+that several findings make the same claim, because merging them is its job. Its instructions say that
+a defect only one reviewer noticed is no less real, and that a repeated claim is no more likely to be
+true. Attribution is re-attached afterwards.
 
 **A model's word is not enough for `confirmed`.** The adjudicator must quote the offending code.
 Plain code checks that the quote exists at the head SHA and that the finding is tied to a line the

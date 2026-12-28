@@ -109,6 +109,13 @@ def test_adjudicator_is_blind_to_attribution(judge):
     assert not any(name in sent for name in ("Alpha", "Beta", "Gamma", "lab/alpha"))
 
 
+def test_repeated_claims_are_not_votes(judge):
+    *_, lane = judge(ONE, submit(confirmed()))
+    rules = lane.payloads[0]["messages"][0]["content"]
+    assert "only one to notice a defect does not make it less real" in rules
+    assert "claimed more than once, does not make it true" in rules
+
+
 def test_severity_must_be_stated(judge):
     vague = {k: v for k, v in confirmed().items() if k != "severity"}
     script = (submit(vague), submit(confirmed()))

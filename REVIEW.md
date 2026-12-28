@@ -135,7 +135,8 @@ A wrong verdict is worse than no verdict. Pay particular attention to:
 - Failed, partial, or unreadable reviewer output treated as a clean review.
 - An incomplete review that could approve.
 - A finding published as confirmed without being checked against the source.
-- Reviewer names or counts reaching the adjudicator, which would turn it into a vote.
+- Reviewer names, or a count of them, given to the adjudicator, or repeated claims treated as votes.
+  It sees repeated claims, because merging duplicates is its job.
 - Reviewers seeing different commits, or each other's findings.
 - Lost or wrong attribution of a finding to its reviewers.
 
