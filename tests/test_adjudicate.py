@@ -4,7 +4,7 @@ import pytest
 
 from wisdom.adjudicate import Adjudicator, Decision, _near, verify_quote
 from wisdom.config import Publish
-from wisdom.findings import cluster, fingerprint
+from wisdom.findings import fingerprint, to_candidates
 from wisdom.gateway import Response
 from wisdom.models import Finding, RawFinding, Severity, Status, Usage
 from wisdom.repo import Repo
@@ -74,7 +74,7 @@ def judge(repo, config, pr):
     def run(raws, *script):
         lane = FakeLane(*script)
         adjudicator = Adjudicator(repo, config, lane, pr)
-        findings, record = adjudicator.run(cluster(raws, repo))
+        findings, record = adjudicator.run(to_candidates(raws, repo))
         return {f.id: f for f in findings}, record, lane
 
     return run
@@ -93,25 +93,27 @@ def test_single_reviewer_finding_survives(judge):
 
 def test_unanimous_false_positive_is_rejected(judge):
     raws = [raw(r, "Division by zero") for r in ("Alpha", "Beta", "Gamma")]
-    rejected = {"id": "C1", "status": "rejected", "reason": "guarded by the caller"}
-    findings, *_ = judge(raws, submit(rejected))
-    assert findings["C1"].status is Status.rejected
-    assert findings["C1"].reviewers == ["Alpha", "Beta", "Gamma"]
+    rejected = {"status": "rejected", "reason": "guarded by the caller"}
+    findings, *_ = judge(raws, submit(*(rejected | {"id": i} for i in ("C1", "C2", "C3"))))
+    assert [f.status for f in findings.values()] == [Status.rejected] * 3
     assert findings["C1"].problem == "Division by zero"  # what was claimed, for the review to show
 
 
 def test_adjudicator_is_blind_to_attribution(judge):
     raws = [raw(r, "Division by zero") for r in ("Alpha", "Beta", "Gamma")]
-    *_, lane = judge(raws, submit(confirmed()))
+    findings, *_, lane = judge(
+        raws, submit(confirmed(), duplicate("C2", "C1"), duplicate("C3", "C1"))
+    )
+    assert findings["C1"].reviewers == ["Alpha", "Beta", "Gamma"]
     sent = json.dumps(lane.payloads)
     assert not any(name in sent for name in ("Alpha", "Beta", "Gamma", "lab/alpha"))
 
 
-def test_adjudicator_cannot_infer_how_many_reported_it(judge):
-    text = "Division by zero"
-    raws = [raw("Alpha", text, severity="high"), raw("Beta", text, severity="medium")]
-    *_, lane = judge(raws, submit(confirmed()))
-    assert "claimed severity: high\n" in lane.payloads[0]["messages"][-1]["content"]
+def test_repeated_claims_are_not_votes(judge):
+    *_, lane = judge(ONE, submit(confirmed()))
+    rules = lane.payloads[0]["messages"][0]["content"]
+    assert "only one to notice a defect does not make it less real" in rules
+    assert "claimed more than once, does not make it true" in rules
 
 
 def test_severity_must_be_stated(judge):
@@ -232,7 +234,7 @@ def test_transient_failures_are_retried(repo, config, pr, monkeypatch):
         Response(200, b'{"error": {}}'),
         submit(confirmed()),
     )
-    _, record = Adjudicator(repo, config, lane, pr).run(cluster(ONE, repo))
+    _, record = Adjudicator(repo, config, lane, pr).run(to_candidates(ONE, repo))
     assert not record.error
 
 
@@ -248,7 +250,7 @@ def test_time_is_checked_between_the_tools_of_one_answer(repo, config, pr, monke
         return ""
 
     monkeypatch.setattr(adjudicator.session, "_dispatch", slow)
-    _, record = adjudicator.run(cluster(ONE, repo))
+    _, record = adjudicator.run(to_candidates(ONE, repo))
     assert (len(used), record.error) == (1, "adjudication timed out")
 
 
@@ -399,7 +401,7 @@ def test_a_repeated_quote_is_anchored_where_the_reviewer_pointed(tmp_path, confi
     repo = Repo(tmp_path, base, head)
     decision = confirmed(code="    return x.value", replacement="    return 0")
     lane = FakeLane(submit(decision))
-    candidates = cluster([raw("Alpha", "x may be None", start=6)], repo)
+    candidates = to_candidates([raw("Alpha", "x may be None", start=6)], repo)
     [f], *_ = Adjudicator(repo, config, lane, pr).run(candidates)
     assert f.anchor
     assert (f.anchor.start_line, f.replacement) == (6, "    return 0")
@@ -432,7 +434,7 @@ def test_later_batches_can_point_at_earlier_decisions(repo, config, pr, monkeypa
     monkeypatch.setattr("wisdom.adjudicate.BATCH_SIZE", 1)
     raws = [raw("Alpha", "one", 9), raw("Beta", "two", 10)]
     lane = FakeLane(submit(confirmed()), submit(duplicate("C2", "C1")))
-    findings, record = Adjudicator(repo, config, lane, pr).run(cluster(raws, repo))
+    findings, record = Adjudicator(repo, config, lane, pr).run(to_candidates(raws, repo))
     assert {f.id: f.reviewers for f in findings}["C1"] == ["Alpha", "Beta"]
     assert record.verified
     second = lane.payloads[1]["messages"][1]["content"]
@@ -445,7 +447,7 @@ def test_an_adjudicator_that_never_submits_is_stopped(repo, config, pr, monkeypa
     monkeypatch.setattr("wisdom.adjudicate.BATCH_SIZE", 1)
     monkeypatch.setattr("wisdom.adjudicate.MAX_STEPS", 3)
     lane = FakeLane(*[tool_call("list_files")] * 50)
-    findings, record = Adjudicator(repo, config, lane, pr).run(cluster(THREE, repo))
+    findings, record = Adjudicator(repo, config, lane, pr).run(to_candidates(THREE, repo))
     assert len(lane.payloads) == 12  # one conversation may be bad luck, a second is not
     assert "Call submit now" in told(lane, 3)
     assert record.error == "the adjudicator did not submit a usable answer"
@@ -462,7 +464,7 @@ def test_running_out_of_time_stops_adjudication(repo, config, pr):
     late = config.adjudicator.model_copy(update={"timeout_minutes": 1e-9})
     config = config.model_copy(update={"adjudicator": late})
     lane = FakeLane()
-    findings, record = Adjudicator(repo, config, lane, pr).run(cluster(ONE, repo))
+    findings, record = Adjudicator(repo, config, lane, pr).run(to_candidates(ONE, repo))
     assert record.error == "adjudication timed out"
     assert findings[0].status is Status.unverified
 
@@ -471,7 +473,7 @@ def test_the_most_severe_findings_come_first(repo, config, pr):
     answers = submit(confirmed(severity="low"), confirmed("C2", severity="critical"))
     lane = FakeLane(answers)
     raws = [raw("Alpha", "one", 9), raw("Beta", "two", 10)]
-    findings, *_ = Adjudicator(repo, config, lane, pr).run(cluster(raws, repo))
+    findings, *_ = Adjudicator(repo, config, lane, pr).run(to_candidates(raws, repo))
     assert [f.id for f in findings] == ["C2", "C1"]
 
 
@@ -539,7 +541,7 @@ def test_a_line_number_does_not_carry_over_to_another_file(tmp_path):
     decision = Decision.model_validate(
         confirmed(path="b.py", code="return x.value", severity="high")
     )
-    [candidate] = cluster([raw("Alpha", "Null value", 50)], Repo(tmp_path, base, head))
+    [candidate] = to_candidates([raw("Alpha", "Null value", 50)], Repo(tmp_path, base, head))
     anchor, problem = verify_quote(Repo(tmp_path, base, head), decision, _near(decision, candidate))
     assert problem == ""
     assert anchor
@@ -572,7 +574,7 @@ def test_unusable_steps_cost_neither_the_finding_nor_a_retry(judge, steps):
 def test_steps_are_not_asked_for_when_diagrams_are_off(repo, config, pr):
     config = config.model_copy(update={"publish": Publish(diagrams=False)})
     lane = FakeLane(submit(confirmed()))
-    Adjudicator(repo, config, lane, pr).run(cluster(ONE, repo))
+    Adjudicator(repo, config, lane, pr).run(to_candidates(ONE, repo))
     assert "`steps`" not in lane.payloads[0]["messages"][0]["content"]
 
 
@@ -582,7 +584,7 @@ def test_one_stuck_batch_does_not_stop_the_others(repo, config, pr, monkeypatch)
     raws = [raw("Alpha", "Division by zero"), raw("Beta", "Blows up without any products")]
     silent = [{"role": "assistant", "content": "hm"}]
     lane = FakeLane(*[silent] * 6, submit(confirmed("C2")))
-    findings, record = Adjudicator(repo, config, lane, pr).run(cluster(raws, repo))
+    findings, record = Adjudicator(repo, config, lane, pr).run(to_candidates(raws, repo))
     assert {f.id: f.status for f in findings} == {
         "C1": Status.unverified,
         "C2": Status.confirmed,
@@ -603,7 +605,7 @@ def test_caching_is_requested_where_it_is_opt_in(repo, config, pr, ref, cached):
     chosen = config.adjudicator.model_copy(update=ref)
     config = config.model_copy(update={"adjudicator": chosen})
     lane = FakeLane(submit(confirmed()))
-    Adjudicator(repo, config, lane, pr).run(cluster(ONE, repo))
+    Adjudicator(repo, config, lane, pr).run(to_candidates(ONE, repo))
     assert all(("cache_control" in payload) is cached for payload in lane.payloads)
 
 
@@ -641,6 +643,6 @@ def test_a_retry_never_sleeps_past_the_deadline(repo, config, pr, monkeypatch):
     monkeypatch.setattr("wisdom.adjudicate.time", Clock)
     monkeypatch.setattr("wisdom.adjudicate.REQUEST_RETRIES", 2)
     adjudicator = Adjudicator(repo, config, lane, pr)
-    _, record = adjudicator.run(cluster(ONE, repo))
+    _, record = adjudicator.run(to_candidates(ONE, repo))
     assert record.error == "adjudication timed out"
     assert sleeps == [0.5]
