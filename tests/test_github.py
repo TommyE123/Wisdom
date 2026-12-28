@@ -238,6 +238,15 @@ def test_incomplete_review_does_not_lift_a_block():
     assert len(fake.writes) == 1
 
 
+@pytest.mark.parametrize(("severity", "lifted"), [("critical", False), ("medium", True)])
+def test_block_stays_while_a_serious_question_is_open(severity, lifted):
+    fake = FakeGitHub(reviews=[mine("CHANGES_REQUESTED")])
+    question = finding(status="needs_human", severity=severity)
+    publish(fake.github, result(question), Config(), trusted_base=True)
+    assert fake.writes[0][2]["event"] == "COMMENT"
+    assert (len(fake.writes) == 2) is lifted
+
+
 def test_block_stays_while_a_blocking_finding_remains():
     fake = FakeGitHub(reviews=[mine("CHANGES_REQUESTED")])
     publish(
@@ -355,8 +364,8 @@ def test_a_malformed_app_slug_is_refused(slug):
         FakeGitHub(app=slug).github  # noqa: B018 - building the client is the test
 
 
-def when(mode, path=DEFAULT_PATH):
-    return {(path, "b" * 40): f'[review]\nwhen = "{mode}"'}
+def when(mode):
+    return {(DEFAULT_PATH, "b" * 40): f'[review]\nwhen = "{mode}"'}
 
 
 @pytest.mark.parametrize(
@@ -406,15 +415,6 @@ def test_nothing_starts_by_itself_unless_turned_on():
 def test_the_free_setup_check_needs_no_owner():
     trigger = Trigger("workflow_dispatch", "someone", preflight=True)
     assert resolve(FakeGitHub(permission="write").github, 7, trigger)[0]
-
-
-def test_when_is_read_from_the_chosen_path():
-    fake = FakeGitHub(files=when("every_push") | when("manual", "ci/wisdom.toml"))
-    trigger = Trigger("pull_request", "owner", action="opened")
-    assert resolve(fake.github, 7, trigger)[0]
-    assert not resolve(fake.github, 7, trigger, "ci/wisdom.toml")[0]
-    with pytest.raises(ConfigError, match="not found"):
-        resolve(fake.github, 7, trigger, "ci/typo.toml")
 
 
 @pytest.mark.parametrize("text", ['[review]\nwhen = "never"', "[review"])

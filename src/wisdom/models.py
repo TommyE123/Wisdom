@@ -163,7 +163,7 @@ class ReviewerRun(Model):
     model: str
     state: ReviewerState
     error: str = ""
-    attempts: int = 1
+    attempts: int = 1  # 0: it never started, because its model isn't offered
     duration_s: float = 0.0
     files_selected: int = 0
     files_completed: int = 0
@@ -211,7 +211,6 @@ class ReviewResult(Model):
     verdict: Verdict
     complete: bool
     incomplete_reasons: list[str] = Field(default_factory=list)
-    summary: str
     reviewers: list[ReviewerRun]
     adjudication: Adjudication
     findings: list[Finding]

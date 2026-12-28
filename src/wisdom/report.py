@@ -33,6 +33,12 @@ SEVERITY = {
     Severity.low: "🔵 Low",
 }
 
+UNCONFIRMED = {
+    Status.needs_human: "🤔 Needs human judgement",
+    Status.unverified: "❔ Not checked",
+    Status.rejected: "🗑️ Rejected",
+}
+
 
 def clean(text: str, limit: int = 4000) -> str:
     """Make untrusted prose safe to post. Works by inserting zero-width spaces, so it reads the same."""
@@ -209,7 +215,7 @@ def _counts(result: ReviewResult) -> str:
         Status.confirmed: "confirmed",
         Status.needs_human: "for human judgement",
         Status.rejected: "rejected",
-        Status.unverified: "unverified",
+        Status.unverified: "not checked",
     }
     totals = {s: sum(f.status is s for f in result.findings) for s in labels}
     return " · ".join(
@@ -219,12 +225,13 @@ def _counts(result: ReviewResult) -> str:
 
 def _heading(finding: Finding) -> str:
     """One line that says what a finding is, in HTML because `<summary>` ignores Markdown."""
-    human = finding.status is Status.needs_human
-    label = "🤔 Needs human judgement" if human else SEVERITY[finding.severity]
+    label = UNCONFIRMED.get(finding.status)
     title = re.sub(r"`([^`]+)`", r"<code>\1</code>", html.escape(line(finding.title)))
     where = html.escape(_where(finding).strip("`"))
-    severity = f", {finding.severity.value}" if human else ""
-    heading = f"<b>{label}:</b> {title} (<code>{where}</code>{severity})"
+    severity = f", {finding.severity.value}" if label else ""
+    heading = (
+        f"<b>{label or SEVERITY[finding.severity]}:</b> {title} (<code>{where}</code>{severity})"
+    )
     # Outside `<summary>` Markdown still applies, even inside `<code>`: __init__.py would turn bold.
     return re.sub(r"[\\`*_~\[\]]", lambda c: f"&#{ord(c[0])};", heading)
 
@@ -235,8 +242,9 @@ def _entries(
     """Each finding a person should see, worst first: in full, and as one line for a long review."""
     confirmed = [f for f in result.findings if f.status is Status.confirmed]
     human = [f for f in result.findings if f.status is Status.needs_human]
+    unchecked = [f for f in result.findings if f.status is Status.unverified]
     entries = []
-    for f in [*sorted(confirmed, key=lambda f: f.severity.rank), *human]:
+    for f in [*sorted(confirmed, key=lambda f: f.severity.rank), *human, *unchecked]:
         head = _heading(f)
         if f.id in inline:
             full = f"{head}: see the comment on the code."
@@ -248,6 +256,21 @@ def _entries(
             full = _details(head, _detail(f, show_reviewers, suggest=False))
         entries.append((full, head))
     return entries
+
+
+def _rejected(result: ReviewResult, show_reviewers: bool) -> list[tuple[str, str]]:
+    """What was turned down and why, folded into one entry, so that a wrong rejection can be spotted."""
+    rejected = [f for f in result.findings if f.status is Status.rejected]
+    if not rejected:
+        return []
+    items = [
+        f"{_heading(f)}\n\n{clean(f.problem)}\n\n"
+        f"**Why it was rejected:** {clean(f.reason)}{_found_by(f, show_reviewers)}"
+        for f in rejected
+    ]
+    head = f"{len(rejected)} rejected finding(s)"
+    short = f"{head}. This review is too long to list them; they are in the run's artifact."
+    return [(_details(f"{head}, and why", "\n\n".join(items)), short)]
 
 
 def _short(path: str) -> str:
@@ -298,22 +321,31 @@ def render(
             f"> The commit that {unnamed} of {len(result.reviewers)} reviewers looked at couldn't be "
             "confirmed, because the review engine didn't name it. Their findings are included."
         )
+    if skipped := [r for r in result.reviewers if r.attempts == 0]:
+        reasons = "; ".join(line(r.error) for r in skipped)
+        parts.append(
+            f"> {len(skipped)} of {len(result.reviewers)} reviewers were skipped: {reasons}. Choose "
+            "another model in the configuration."
+        )
     if result.files_excluded:
         parts.append(
             f"> {len(result.files_excluded)} changed file(s) were not reviewed, listed below."
         )
-    if result.summary:
-        parts.append(clean(result.summary, 2000))
     unverified = sum(f.status is Status.unverified for f in result.findings)
     if unverified:
         parts.append(
-            f"{unverified} finding(s) were raised but never verified, so they are not shown here. "
-            "They are in the run's `result.json` artifact."
+            f"> {unverified} finding(s) were raised but never checked. They come last, in the "
+            "reviewer's own words, and may be wrong."
         )
     entries = _entries(result, inline or set(), already_open or {}, show_reviewers)
+    rejected = _rejected(result, show_reviewers)
+    entries += rejected
     tail = _footer(result, show_reviewers)
     shown = [full for full, _ in entries]
     body = "\n\n".join([*parts, *shown, tail])
+    if len(body) > BODY_LIMIT and rejected:  # these go before anything about a real finding does
+        shown[-1] = rejected[0][1]
+        body = "\n\n".join([*parts, *shown, tail])
     if len(body) > BODY_LIMIT and any(f.steps for f in result.findings):
         return render(
             without_diagrams(result), show_reviewers=show_reviewers, inline=inline,

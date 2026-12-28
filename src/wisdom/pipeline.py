@@ -34,27 +34,41 @@ log = logging.getLogger("wisdom")
 # Files that are binary by nature. Any other file the engine calls binary may be source with a NUL byte.
 ASSETS = frozenset(
     [
+        ".7z",
         ".avif",
         ".bmp",
+        ".docx",
         ".eot",
+        ".flac",
         ".gif",
         ".gz",
+        ".heic",
+        ".icns",
         ".ico",
         ".jpeg",
         ".jpg",
         ".mo",
+        ".mov",
         ".mp3",
         ".mp4",
+        ".ogg",
         ".otf",
         ".pdf",
         ".png",
+        ".pptx",
+        ".psd",
+        ".tar",
+        ".tgz",
         ".tiff",
+        ".ttc",
         ".ttf",
         ".wav",
         ".webm",
         ".webp",
         ".woff",
         ".woff2",
+        ".xlsx",
+        ".xz",
         ".zip",
     ]
 )
@@ -87,7 +101,7 @@ def gaps(runs: list[ReviewerRun], adjudication: Adjudication, config: Config) ->
         )
     if not adjudication.verified:
         reasons.append("not every finding could be adjudicated")
-    if reasons and adjudication.error:
+    if adjudication.error:
         reasons.append(f"adjudication stopped: {adjudication.error}")
     return reasons
 
@@ -161,22 +175,19 @@ def review(
         log.info(
             "%d finding(s), %d after merging", sum(len(r.findings) for r in runs), len(candidates)
         )
-        adjudicator = Adjudicator(repo, config, gateway.adjudicator, pr, reviewed)
-        findings, adjudication, summary = adjudicator.run(candidates)
+        adjudicator = Adjudicator(repo, config, gateway.adjudicator, pr)
+        findings, adjudication = adjudicator.run(candidates)
         reasons += gaps(runs, adjudication, config)
     else:
-        runs, findings, summary = (
-            [],
-            [],
-            "The engine found no reviewable files in this pull request.",
-        )
+        runs, findings = [], []
         reasons.append("nothing was reviewed")
         adjudication = Adjudication(
             provider=config.adjudicator.provider, model=config.adjudicator.model
         )
     for run in runs:
         # Calls that outlived their reviewer have settled by now.
-        run.usage = gateway.reviewers[run.name].recorded()
+        if run.name in gateway.reviewers:
+            run.usage = gateway.reviewers[run.name].recorded()
     usage = total_usage([*(r.usage for r in runs), adjudication.usage])
     complete = not reasons
     return ReviewResult(
@@ -192,7 +203,6 @@ def review(
         verdict=decide(findings, complete, config.publish),
         complete=complete,
         incomplete_reasons=reasons,
-        summary=summary,
         reviewers=runs,
         adjudication=adjudication,
         findings=findings,

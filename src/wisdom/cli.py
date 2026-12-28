@@ -10,7 +10,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from . import __version__, azure
-from .config import DEFAULT_PATH, OVERLAY_ENV, Config, ConfigError, load_config
+from .config import OVERLAY_ENV, ConfigError, load_config
 from .engine import Engine, EngineError
 from .gateway import Gateway
 from .github import GitHub, GitHubError, Trigger, publish, resolve
@@ -50,15 +50,10 @@ def _overlay() -> str:
     return os.environ.get(OVERLAY_ENV, "")
 
 
-def _config(args: argparse.Namespace) -> Config:
-    path = args.config or args.repo / DEFAULT_PATH
-    return load_config(path, required=bool(args.config), overlay=_overlay())
-
-
 def cmd_resolve(args: argparse.Namespace) -> int:
     """Find the commits to review, or say why there is nothing to do."""
     trigger = Trigger(args.event, args.actor, args.action, args.preflight)
-    pr, reason = resolve(_github(args), args.pr, trigger, args.config_path, _overlay())
+    pr, reason = resolve(_github(args), args.pr, trigger, _overlay())
     if pr:
         _check_app(args)
         args.out.write_text(pr.model_dump_json(indent=2), encoding="utf-8")
@@ -79,7 +74,7 @@ def cmd_resolve(args: argparse.Namespace) -> int:
 
 def cmd_check(args: argparse.Namespace) -> int:
     """Validate the setup and show what would be reviewed, without calling a model."""
-    config = _config(args)
+    config = load_config(args.repo, _overlay())
     engine = Engine.load(args.engine)
     pr = PullRequest.model_validate_json(args.pr_file.read_bytes())
     repo = Repo(args.repo, pr.base_sha, pr.head_sha)
@@ -106,7 +101,7 @@ def cmd_check(args: argparse.Namespace) -> int:
 
 def cmd_review(args: argparse.Namespace) -> int:
     """Review a pull request and write the result."""
-    config = _config(args)
+    config = load_config(args.repo, _overlay())
     engine = Engine.load(args.engine)
     pr = PullRequest.model_validate_json(args.pr_file.read_bytes())
     repo = Repo(args.repo, pr.base_sha, pr.head_sha)
@@ -116,18 +111,15 @@ def cmd_review(args: argparse.Namespace) -> int:
             os.environ.pop(name, None)
         result = review(repo, config, engine, gateway, pr)
         text = gateway.redact(result.model_dump_json(indent=2))
-    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.parent.mkdir(parents=True, exist_ok=True)  # never lose a review that was paid for
     args.out.write_text(text, encoding="utf-8")
-    shown = result if config.publish.diagrams else without_diagrams(result)
-    markdown = render(shown, show_reviewers=config.publish.show_reviewers)
     if path := os.environ.get("GITHUB_STEP_SUMMARY"):
+        shown = result if config.publish.diagrams else without_diagrams(result)
+        markdown = render(shown, show_reviewers=config.publish.show_reviewers)
         Path(path).write_text(gateway.redact(markdown), encoding="utf-8")
-    else:
-        print(gateway.redact(markdown))
     log.info("%s, $%.4f, written to %s", result.verdict, result.total.cost_usd, args.out)
     if not result.complete and result.files_reviewed:
         log.warning("incomplete: %s", "; ".join(result.incomplete_reasons))
-        return 0 if args.allow_incomplete else 3
     return 0
 
 
@@ -138,7 +130,7 @@ def cmd_publish(args: argparse.Namespace) -> int:
     if (result.pr.repo.lower(), result.pr.number, result.pr.head_sha) != expected:
         raise ConfigError("the result belongs to a different pull request or commit")
     # The configuration is read with the job's token, so an app needs no access to the code.
-    config = _github(args).config_at(args.base, args.config_path, _overlay())
+    config = _github(args).config_at(args.base, _overlay())
     if config.sha256() != result.config_sha256:
         # Re-running only this job picks up an edited variable, which would change the verdict.
         raise ConfigError(
@@ -185,7 +177,6 @@ def _parser() -> argparse.ArgumentParser:
     local = argparse.ArgumentParser(add_help=False)
     local.add_argument("--repo", type=Path, default=Path(), help="git repository to review")
     local.add_argument("--pr-file", type=Path, required=True, help="output of `wisdom resolve`")
-    local.add_argument("--config", type=Path, help=f"default: {DEFAULT_PATH} in the working tree")
     local.add_argument(
         "--engine", type=Path, default=Path("engine"), help="directory with the pinned engine"
     )
@@ -195,10 +186,7 @@ def _parser() -> argparse.ArgumentParser:
     remote.add_argument("--app-slug", default="", help="the GitHub App Wisdom posts as, if any")
 
     p = commands.add_parser("review", parents=[local], help="run the panel and the adjudicator")
-    p.add_argument("--out", type=Path, default=Path("wisdom-out/result.json"))
-    p.add_argument(
-        "--allow-incomplete", action="store_true", help="exit 0 even if the review is incomplete"
-    )
+    p.add_argument("--out", type=Path, required=True)
     p.set_defaults(run=cmd_review)
 
     p = commands.add_parser(
@@ -211,7 +199,6 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--event", default="workflow_dispatch")
     p.add_argument("--action", default="", help="the pull_request event's action")
     p.add_argument("--actor", default="")
-    p.add_argument("--config-path", default=DEFAULT_PATH)
     p.add_argument("--app-client-id", default="")
     p.add_argument("--preflight", action="store_true", help="ignore the review.when setting")
     p.add_argument("--out", type=Path, default=Path("pr.json"))
@@ -228,7 +215,6 @@ def _parser() -> argparse.ArgumentParser:
         "--trusted-base", choices=("true", "false"), default="false",
         help="whether the pull request was reviewed against the default branch; needed to approve",
     )  # fmt: skip
-    p.add_argument("--config-path", default=DEFAULT_PATH)
     p.set_defaults(run=cmd_publish)
 
     p = commands.add_parser("azure-resolve", help="find the commits, in Azure DevOps")
