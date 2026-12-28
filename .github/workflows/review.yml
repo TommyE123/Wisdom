@@ -5,8 +5,8 @@
 #   publish  posts one review. Can write to the pull request; holds no provider key. The only job
 #            given your GitHub App's private key, if you use one.
 #
-# When someone asks by comment, `seen` posts an owl to say so, and `clear` removes it at the end.
-# Neither runs any of Wisdom's code or receives a secret, and neither can stop a review.
+# `seen` starts a check on the pull request, and posts an owl if someone asked by comment. `clear`
+# ends the check and removes the owl. Neither runs any of Wisdom's code or receives a secret, and neither can stop a review.
 #
 # Pull request code is never checked out or run. The reasons are in docs/security.md.
 name: Wisdom review
@@ -120,22 +120,36 @@ jobs:
           overwrite: true
 
   seen:
-    name: Say the request was seen
+    name: Say the review has started
     needs: resolve
-    # Only for a comment that starts a review, so the last line matches the `review` job's check.
+    # Only when a review will run, so the last line matches the `review` job's check.
     if: >-
-      github.event_name == 'issue_comment' && !inputs.preflight &&
+      !inputs.preflight &&
       needs.resolve.outputs.proceed == 'true' &&
       github.triggering_actor == github.actor
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      pull-requests: write # Posts the comment.
+      pull-requests: write # Posts the owl.
+      statuses: write # Sets the check.
     outputs:
       comment: ${{ steps.owl.outputs.comment }}
     steps:
+      # On the commit under review: these runs belong to the default branch, so GitHub doesn't list
+      # them with the pull request's checks.
+      - name: Start the check
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ needs.resolve.outputs.head }}
+        run: |
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" --silent -f context=Wisdom \
+            -f state=pending -f description="Reviewing" -f target_url="$run" ||
+            echo "::warning title=Wisdom::could not start the check"
+
       - name: Post the owl
         id: owl
+        if: github.event_name == 'issue_comment'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ inputs.pr-number }}
@@ -149,15 +163,35 @@ jobs:
           fi
 
   clear:
-    name: Clear the owl
-    needs: [seen, review, publish]
-    if: always() && needs.seen.outputs.comment != ''
+    name: Say how the review ended
+    needs: [resolve, seen, review, publish]
+    # However the review ended, and even if `seen` was cut short: the check must not stay pending.
+    if: always() && needs.seen.result != 'skipped'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      pull-requests: write # Deletes or changes the comment.
+      pull-requests: write # Deletes or changes the owl.
+      statuses: write # Sets the check.
     steps:
+      - name: End the check
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ needs.resolve.outputs.head }}
+          RESULT: ${{ needs.publish.result }}
+          STATE: ${{ needs.publish.outputs.state }}
+          SUMMARY: ${{ needs.publish.outputs.summary }}
+          REVIEW_URL: ${{ needs.publish.outputs.url }}
+        run: |
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          if [[ $RESULT != success ]]; then
+            STATE=error SUMMARY="The review didn't finish"
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" --silent -f context=Wisdom \
+            -f state="$STATE" -f description="$SUMMARY" -f target_url="${REVIEW_URL:-$run}" ||
+            echo "::warning title=Wisdom::could not end the check"
+
       - name: Delete the owl, or say why there is no review
+        if: needs.seen.outputs.comment != ''
         env:
           GITHUB_TOKEN: ${{ github.token }}
           COMMENT: ${{ needs.seen.outputs.comment }}
@@ -284,6 +318,8 @@ jobs:
       pull-requests: write # Posts the review. Unused with an app, but permissions can't be conditional.
     outputs:
       url: ${{ steps.publish.outputs.url }}
+      state: ${{ steps.publish.outputs.state }}
+      summary: ${{ steps.publish.outputs.summary }}
     steps:
       - name: Check out Wisdom
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

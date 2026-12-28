@@ -5,7 +5,7 @@ import httpx
 import pytest
 
 from wisdom.config import DEFAULT_PATH, Config, ConfigError, Publish
-from wisdom.github import BOT, GitHub, GitHubError, Trigger, publish, resolve
+from wisdom.github import BOT, GitHub, GitHubError, Trigger, outcome, publish, resolve
 from wisdom.report import REVIEW_MARK, finding_mark, run_id
 
 from .factories import HEAD, finding, result, run
@@ -289,6 +289,44 @@ def test_writes_are_not_retried():
     with pytest.raises(GitHubError):
         github.request("POST", "pulls/7/reviews", json={})
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("reviewed", "policy", "expected"),
+    [
+        (result(), {}, ("success", "Reviewed: no findings")),
+        (
+            result(
+                finding(severity="low"),
+                finding("C2", status="unverified"),
+                finding("C3", status="rejected"),
+            ),
+            {},
+            ("success", "Reviewed: 2 findings"),
+        ),
+        (result(finding()), {}, ("failure", "Changes requested: 1 finding")),
+        (result(finding()), {"request_changes": False}, ("success", "Reviewed: 1 finding")),
+        (result(complete=False), {}, ("error", "Incomplete review: no findings")),
+        # Worked out again, so an edited result can't turn a gap or a finding into a pass.
+        (result(reviewers=[run()]), {}, ("error", "Incomplete review: no findings")),
+        (result(finding(), verdict="APPROVE"), {}, ("failure", "Changes requested: 1 finding")),
+        (result(finding(), complete=False), {}, ("failure", "Changes requested: 1 finding")),
+        (
+            result(files_reviewed=[], incomplete_reasons=["nothing was reviewed"]),
+            {},
+            ("success", "Nothing to review"),
+        ),
+        (
+            result(
+                files_reviewed=[], incomplete_reasons=["1 changed file(s) too large", "nothing"]
+            ),
+            {},
+            ("error", "Not reviewed: files were too large or unreadable"),
+        ),
+    ],
+)
+def test_the_check_shows_how_the_review_ended(reviewed, policy, expected):
+    assert outcome(reviewed, Config(publish=Publish(**policy))) == expected
 
 
 def test_nothing_reviewed_publishes_nothing():
