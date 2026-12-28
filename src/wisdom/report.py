@@ -182,7 +182,7 @@ def _label(text: str) -> str:
 
 def _diagram(finding: Finding) -> str:
     """Draw how a serious bug happens. The model only supplies labels; every statement is ours."""
-    serious = finding.severity in (Severity.critical, Severity.high)
+    serious = _is_serious(finding.severity)
     if finding.status is not Status.confirmed or not serious or not finding.steps:
         return ""
     ids: dict[str, str] = {}
@@ -515,7 +515,7 @@ def _opening(result: ReviewResult) -> list[str]:
         texts = [counts]
     headline = {
         Verdict.approve: "nothing to fix",
-        Verdict.comment: "worth a look" if counts else "nothing found",
+        Verdict.comment: "worth a look",
         Verdict.request_changes: "fix before merging",
     }[result.verdict]
     if not result.complete and result.verdict is not Verdict.request_changes:
