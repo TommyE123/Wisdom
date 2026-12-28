@@ -131,6 +131,9 @@ DONE = _status("success", "another-review")
         ([OLDER], "", True),
         ([NEWER, OLDER], "", False),
         ([DONE, NEWER, OLDER], "", False),
+        ([_status("error", "another-review"), NEWER, OLDER], "", False),
+        # The newer one was cancelled, so it has no review to show.
+        ([_status("error", f"{RUNS}/2"), NEWER, OLDER], "", True),
         # Re-run after a newer review ended.
         ([OLDER, DONE, NEWER, OLDER], "", True),
         # `seen` couldn't start the check, with and without an earlier review.
