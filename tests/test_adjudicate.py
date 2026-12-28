@@ -101,6 +101,7 @@ def test_unanimous_false_positive_is_rejected(judge):
     findings, *_ = judge(raws, submit(rejected), SUMMARY)
     assert findings["C1"].status is Status.rejected
     assert findings["C1"].reviewers == ["Alpha", "Beta", "Gamma"]
+    assert findings["C1"].problem == "Division by zero"  # what was claimed, for the review to show
 
 
 def test_adjudicator_is_blind_to_attribution(judge):

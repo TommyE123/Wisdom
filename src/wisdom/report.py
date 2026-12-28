@@ -33,9 +33,10 @@ SEVERITY = {
     Severity.low: "🔵 Low",
 }
 
-UNSETTLED = {
+UNCONFIRMED = {
     Status.needs_human: "🤔 Needs human judgement",
     Status.unverified: "❔ Not checked",
+    Status.rejected: "🗑️ Rejected",
 }
 
 
@@ -224,7 +225,7 @@ def _counts(result: ReviewResult) -> str:
 
 def _heading(finding: Finding) -> str:
     """One line that says what a finding is, in HTML because `<summary>` ignores Markdown."""
-    label = UNSETTLED.get(finding.status)
+    label = UNCONFIRMED.get(finding.status)
     title = re.sub(r"`([^`]+)`", r"<code>\1</code>", html.escape(line(finding.title)))
     where = html.escape(_where(finding).strip("`"))
     severity = f", {finding.severity.value}" if label else ""
@@ -263,12 +264,13 @@ def _rejected(result: ReviewResult, show_reviewers: bool) -> list[tuple[str, str
     if not rejected:
         return []
     items = [
-        f"**{line(f.title)}** ({_where(f)}, {f.severity.value})\n\n{clean(f.problem)}\n\n"
+        f"{_heading(f)}\n\n{clean(f.problem)}\n\n"
         f"**Why it was rejected:** {clean(f.reason)}{_found_by(f, show_reviewers)}"
         for f in rejected
     ]
     head = f"{len(rejected)} rejected finding(s)"
-    return [(_details(f"🗑️ {head}, and why", "\n\n".join(items)), f"{head}, not listed here.")]
+    short = f"{head}. This review is too long to list them; they are in the run's artifact."
+    return [(_details(f"{head}, and why", "\n\n".join(items)), short)]
 
 
 def _short(path: str) -> str:
@@ -338,10 +340,14 @@ def render(
             "reviewer's own words, and may be wrong."
         )
     entries = _entries(result, inline or set(), already_open or {}, show_reviewers)
-    entries += _rejected(result, show_reviewers)  # last, so a long review shortens it first
+    rejected = _rejected(result, show_reviewers)
+    entries += rejected
     tail = _footer(result, show_reviewers)
     shown = [full for full, _ in entries]
     body = "\n\n".join([*parts, *shown, tail])
+    if len(body) > BODY_LIMIT and rejected:  # these go before anything about a real finding does
+        shown[-1] = rejected[0][1]
+        body = "\n\n".join([*parts, *shown, tail])
     if len(body) > BODY_LIMIT and any(f.steps for f in result.findings):
         return render(
             without_diagrams(result), show_reviewers=show_reviewers, inline=inline,
