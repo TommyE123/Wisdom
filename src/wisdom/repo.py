@@ -273,6 +273,14 @@ class Repo:
             return diff is not None
         return line <= max(len(text.removesuffix("\n").split("\n")) for text in texts)
 
+    def changed_since(self, sha: str, path: str) -> bool:
+        """Whether head has another version of a file. False if `sha` is gone, as after a force push."""
+        if not _SHA.match(sha):
+            return False
+        old = self._run("rev-parse", "--verify", "--quiet", f"{sha}:{path}", check=False)
+        new = self._run("rev-parse", "--verify", "--quiet", f"{self.head}:{path}", check=False)
+        return old.returncode == 0 and old.stdout != new.stdout
+
     def lines(self, path: str, start: int, end: int) -> str:
         content = self.read(path) or ""
         return "\n".join(content.split("\n")[start - 1 : end])

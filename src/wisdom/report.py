@@ -10,7 +10,16 @@ import re
 import unicodedata
 from typing import Any
 
-from .models import Finding, ReviewerState, ReviewResult, Severity, Status, Verdict
+from .models import (
+    EarlierComment,
+    Finding,
+    ReviewerState,
+    ReviewResult,
+    Severity,
+    Status,
+    Verdict,
+)
+from .pipeline import still_open
 
 BODY_LIMIT = 60_000
 MAX_PARTICIPANTS = 6
@@ -20,6 +29,8 @@ PATH_LIMIT = 120
 ZW = "\u200b"
 REVIEW_MARK = "<!-- wisdom:review:"
 _FINDING_MARK = re.compile(r"<!-- wisdom:finding:([0-9a-f]{16}) -->")
+
+_OLDER = "<details>\n<summary>🦉 Older Wisdom review. Open questions in it weren't checked again.</summary>"
 
 HEADLINE = {
     Verdict.approve: "✅ Approve",
@@ -81,6 +92,32 @@ def marked_fingerprint(body: str) -> str | None:
     # Ours comes last; anything earlier is text we quoted.
     marks: list[str] = _FINDING_MARK.findall(body)
     return marks[-1] if marks else None
+
+
+def claim(body: str) -> tuple[Severity, str]:
+    """What a comment of ours said, without who raised it, for the adjudicator to check again."""
+    text = re.sub(
+        r"(?ms)^(`{3,})\w*\n.*?^\1$", "", body
+    )  # a diagram, or code that would replace it
+    text = text.split("<sub>Found by ")[0].split("<!-- wisdom:")[0].replace(ZW, "")
+    title = text.partition("\n")[0]
+    # Ours always names one. If someone edited it out, treat the comment as serious.
+    severity = next((s for s, label in SEVERITY.items() if label in title), Severity.high)
+    return severity, re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+def fixed_comment(body: str, sha: str, reason: str) -> str:
+    """An earlier comment, marked as fixed. Without its marker, the same bug would be raised anew."""
+    original = _FINDING_MARK.sub("", body).replace("```suggestion", "```").strip()
+    return f"✅ **Fixed in {sha[:12]}:** {line(reason, 400)}\n\n{_details('Original comment', original)}"
+
+
+def folded(body: str) -> str:
+    """An older review, folded. Its marker stays last, because that is how we recognise it."""
+    text, mark, identifier = body.rpartition(REVIEW_MARK)
+    if text.startswith(_OLDER):
+        return body
+    return f"{_OLDER}\n\n{text.strip()}\n\n</details>\n\n{mark}{identifier}"
 
 
 def run_id(result: ReviewResult) -> str:
@@ -274,6 +311,23 @@ def _rejected(result: ReviewResult, show_reviewers: bool) -> list[tuple[str, str
     return [(_details(f"{head}, and why", "\n\n".join(items)), short)]
 
 
+def _still_open(comments: list[EarlierComment]) -> list[tuple[str, str]]:
+    """Links to earlier comments that weren't fixed, or that nobody could settle."""
+    if not comments:
+        return []
+    items = []
+    for c in comments:
+        title = line(c.claim.partition("\n")[0].replace("**", ""))
+        state = "still there" if c.status is Status.confirmed else "may still be there"
+        items.append(f"- {title} ({_where_was(c)}): {state}, [see the comment]({c.url}).")
+    head = f"{len(comments)} earlier comment(s) still open"
+    return [(_details(head, "\n".join(items)), f"{head}.")]
+
+
+def _where_was(comment: EarlierComment) -> str:
+    return code_span(f"{comment.path}:{comment.line}" if comment.line else comment.path)
+
+
 def _short(path: str) -> str:
     """Long paths lose their middle, so that the file's own name stays."""
     return path if len(path) <= PATH_LIMIT else f"{path[:40]}…{path[-79:]}"
@@ -339,6 +393,7 @@ def render(
             "reviewer's own words, and may be wrong."
         )
     entries = _entries(result, inline or set(), already_open or {}, show_reviewers)
+    entries += _still_open(still_open(result))
     rejected = _rejected(result, show_reviewers)
     entries += rejected
     tail = _footer(result, show_reviewers)

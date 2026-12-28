@@ -6,7 +6,7 @@ from wisdom.adjudicate import Adjudicator, Decision, _near, verify_quote
 from wisdom.config import Publish
 from wisdom.findings import fingerprint, to_candidates
 from wisdom.gateway import Response
-from wisdom.models import Finding, RawFinding, Severity, Status, Usage
+from wisdom.models import EarlierComment, Finding, RawFinding, Severity, Status, Usage
 from wisdom.repo import Repo
 
 from .conftest import commit, git
@@ -427,6 +427,78 @@ def test_a_dangling_duplicate_is_not_lost(judge):
     lost = submit(duplicate("C1", "C9"))
     findings, record, *_ = judge(ONE, lost, lost, lost)
     assert (findings["C1"].status, findings["C1"].duplicate_of) == (Status.unverified, None)
+    assert not record.verified
+
+
+def comment(identifier=1, **kw):
+    base = {"id": identifier, "url": "u", "path": PATH, "severity": "high", "claim": "Old claim"}
+    return EarlierComment.model_validate(base | {"commit": "", "fingerprint": ""} | kw)
+
+
+@pytest.fixture
+def again(repo, config, pr):
+    """Judge one new finding, then these earlier comments."""
+
+    def run(comments, *script):
+        lane = FakeLane(submit(confirmed()), *script)
+        pull = pr.model_copy(update={"earlier": comments})
+        adjudicator = Adjudicator(repo, config, lane, pull)
+        findings, record = adjudicator.run(to_candidates(ONE, repo))
+        assert [f.status for f in findings] == [Status.confirmed]
+        return adjudicator.earlier, record, lane
+
+    return run
+
+
+def verdict(status, identifier="E1", **kw):
+    return {"id": identifier, "status": status, "reason": "read it"} | kw
+
+
+@pytest.mark.parametrize(
+    ("path", "status"), [(PATH, Status.fixed), ("shop/cart.py", Status.needs_human)]
+)
+def test_fixed_needs_the_file_to_have_changed(again, repo, path, status):
+    [earlier], record, lane = again(
+        [comment(commit=repo.base, path=path)], submit(verdict("fixed"))
+    )
+    assert (earlier.status, earlier.reason) == (status, "read it")
+    assert (record.verified, record.error) == (True, "")
+    asked = lane.payloads[1]["messages"][1]["content"]
+    assert "Old claim" in asked
+    assert f"C1: {PATH}: Crashes on an empty list" in asked
+
+
+def test_an_earlier_comment_can_match_a_new_finding(again):
+    script = submit(verdict("duplicate", duplicate_of="C1"))
+    [earlier], *_ = again([comment()], script)
+    assert (earlier.status, earlier.duplicate_of) == (Status.duplicate, "C1")
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        verdict("unverified"),
+        verdict("fixed", reason=" "),
+        verdict("duplicate", duplicate_of="E2"),
+        verdict("fixed", identifier="E9"),
+    ],
+)
+def test_an_unusable_answer_leaves_an_earlier_comment_open(again, repo, bad):
+    earlier, record, _ = again([comment(commit=repo.base)], *[submit(bad)] * 3)
+    assert [e.status for e in earlier] == [Status.unverified]
+    assert record.verified
+
+
+def test_failing_to_recheck_does_not_spoil_the_review(again):
+    earlier, record, _ = again([comment(), comment(2)], Response(402, b"{}"))
+    assert [e.status for e in earlier] == [Status.unverified] * 2
+    assert (record.verified, record.error) == (True, "")
+
+
+def test_a_new_finding_cannot_be_called_fixed(judge):
+    answer = submit(verdict("fixed", "C1"))
+    findings, record, _ = judge(ONE, answer, answer, answer)
+    assert findings["C1"].status is Status.unverified
     assert not record.verified
 
 

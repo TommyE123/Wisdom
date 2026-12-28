@@ -40,6 +40,20 @@ the review is posted, or says so if there was nothing to review or the review di
 The run's summary shows the review and what it cost. An incomplete review, for example when a
 provider was down, is still published. It says what is missing and never approves.
 
+### Reviewing the same pull request again
+
+Each new review also checks Wisdom's earlier comments on the code:
+
+- **Fixed:** the comment is edited to say so, with the original folded underneath.
+- **Still there, or unclear:** the review links to it, and Wisdom won't approve. If it is serious, an
+  earlier request for changes stays too. If you don't mean to fix it, delete the comment.
+- **Older reviews** are folded once a complete review replaces them, except one that is still
+  requesting changes.
+
+Comments are edited and reviews folded only on pull requests into the default branch. Wisdom doesn't
+resolve the threads, because that would need write access to your code. Azure DevOps has none of
+this yet.
+
 ### The check on the pull request
 
 While a review runs, the pull request shows a check named `Wisdom`, on the commit being reviewed. It

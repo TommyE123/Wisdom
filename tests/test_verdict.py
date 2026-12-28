@@ -25,6 +25,10 @@ def test_verdict(findings, complete, expected):
     assert decide(findings, complete, Publish()) is expected
 
 
+def test_an_earlier_comment_that_is_still_open_only_rules_out_approving():
+    assert decide([], True, Publish(), earlier_open=True) is Verdict.comment
+
+
 def test_threshold_is_configurable():
     policy = Publish(request_changes_at=Severity.critical)
     assert decide([finding(severity="high")], True, policy) is Verdict.comment

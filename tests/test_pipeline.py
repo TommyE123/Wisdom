@@ -8,7 +8,8 @@ import pytest
 from wisdom.config import parse_config
 from wisdom.engine import Engine
 from wisdom.gateway import Gateway
-from wisdom.models import ReviewerState, Status, Usage, Verdict
+from wisdom.models import EarlierComment, ReviewerState, Severity, Status, Usage, Verdict
+from wisdom.panel import background
 from wisdom.pipeline import gaps, review, reviewable_files, total_usage
 from wisdom.report import render
 
@@ -27,7 +28,8 @@ def judge(_request):
             "id": "C1", "status": "confirmed", "severity": "high", "title": "Crashes", "problem": "p",
             "impact": "i", "steps": [{"source": "a", "target": "b", "text": "c"}] * 2, "reason": "r", "path": PATH, "code": "    return total(items) / len(items)",
         }  # fmt: skip
-    answer = {"decisions": [decision]}
+    fixed = {"id": "E1", "status": "fixed", "reason": "gone"}
+    answer = {"decisions": [decision, fixed]}
     call = {"id": "1", "function": {"name": "submit", "arguments": json.dumps(answer)}}
     usage = {"prompt_tokens": 10, "completion_tokens": 1, "cost": 0.01}
     body = {"choices": [{"message": {"tool_calls": [call]}}], "usage": usage}
@@ -44,6 +46,24 @@ def go(repo, pr, fake_engine):
             return review(repo, config, fake_engine.load(), gateway, pr)
 
     return run_review
+
+
+def test_earlier_comments_reach_the_result_but_not_the_reviewers(go, repo, pr):
+    old = EarlierComment(
+        id=1,
+        url="u",
+        path=PATH,
+        commit=repo.base,
+        severity=Severity.high,
+        claim="Old",
+        fingerprint="",
+    )
+    pr.earlier.append(old)
+    clean = report(head=repo.head)
+    outcome = go(alpha=clean, beta=clean, gamma=clean)
+    assert [e.status for e in outcome.pr.earlier] == [Status.fixed]
+    assert (outcome.findings, outcome.verdict) == ([], Verdict.approve)
+    assert "Old" not in background(pr, parse_config(CONFIG.format(port=1)))
 
 
 def test_a_whole_review(go, repo, pr):

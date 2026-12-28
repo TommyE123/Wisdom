@@ -126,6 +126,20 @@ when two sentences differed by one name, and merging only identical wording matc
 reviews. The adjudicator credits every reviewer. Findings reach it in file and line order, so likely
 duplicates are judged together.
 
+**Earlier comments are checked again, because silence proves nothing.** Models vary: two reviews of
+the same commit by different models matched only 11 of 23 comments. So after the new findings, the
+adjudicator also decides about Wisdom's own earlier comments on the code: fixed, still there, unsure,
+wrong, or the same as a new finding. `resolve` reads them, and the adjudicator isn't told who raised
+them. They come last, so they never use up money that new findings need, and failing to check them
+doesn't make the review incomplete.
+
+- "Fixed" is a separate answer from "rejected", because the adjudicator sometimes changes its mind about
+  code that hasn't changed. It also needs the comment's file to have changed since.
+- One that is still open rules out approving. If it is serious, it also keeps an earlier request for
+  changes. It never requests changes by itself: a person may have decided against fixing it.
+- `publish` edits only comments that it finds on the pull request under Wisdom's own account.
+- Threads aren't resolved. GitHub reportedly requires write access to the code for that.
+
 **The adjudicator never writes Mermaid.** For a serious bug it may list a few steps as data, and plain
 code draws them. Each piece of text becomes a label made of characters that Mermaid, HTML and Markdown
 don't act on. Unusable steps are dropped without a retry, and never affect the finding or the verdict.

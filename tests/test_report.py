@@ -3,9 +3,10 @@ import re
 import pytest
 from pydantic import ValidationError
 
-from wisdom.models import Status, Usage
+from wisdom.models import Severity, Status, Usage
 from wisdom.report import (
     BODY_LIMIT,
+    claim,
     clean,
     code_span,
     fence,
@@ -49,6 +50,16 @@ def test_untrusted_text_cannot_open_a_block_or_decode_to_a_mention():
     assert "~~~" not in text
     assert not re.search(r"&#?\w+;", text)
     assert clean("if (a && b)") == "if (a && b)"
+
+
+def test_a_comment_is_checked_again_without_who_found_it_or_what_to_replace():
+    step = {"source": "a", "target": "b", "text": "c"}
+    f = finding(replacement="return 0", steps=[step, step], fix="Return 0 for @nobody")
+    severity, text = claim(inline_comment(f, show_reviewers=True)["body"])
+    assert severity is Severity.high
+    assert "len(items) is 0" in text
+    assert text.endswith("**Fix:** Return 0 for @nobody")
+    assert claim("edited by hand")[0] is Severity.high
 
 
 def test_quoted_markers_are_not_ours():
