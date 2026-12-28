@@ -128,8 +128,11 @@ def test_a_search_that_never_ends_well_is_refused(checkout, pattern):
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="other systems may not enforce the limit")
-def test_a_search_cannot_take_all_the_memory(checkout, monkeypatch):
+def test_a_search_cannot_take_all_the_memory(checkout, monkeypatch, tmp_path_factory):
     path, base, _ = checkout
+    home = tmp_path_factory.mktemp("home")
+    (home / ".gitconfig").write_text("[grep]\n\tthreads = 16\n")  # git's default on 16 cores
+    monkeypatch.setenv("HOME", str(home))
     repo = Repo(path, base, commit(path, {"long.txt": "a" * 60_000 + "!\n"}))
     monkeypatch.setattr("wisdom.repo.SEARCH_MEMORY_KB", 100 * 1024)
     before = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
