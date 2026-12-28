@@ -1,6 +1,6 @@
 """Adjudication: one pass over the reviewers' findings, against the source. It never looks for new ones.
 
-There is no voting. The adjudicator is never told who, or how many, raised a candidate. Its own word is not
+There is no voting. The adjudicator is never told who raised a candidate. Its own word is not
 enough either: `confirmed` requires quoted code that Wisdom finds at the head commit and can tie to the diff.
 """
 
@@ -142,7 +142,8 @@ the same line are not duplicates.
 
 Set severity yourself from real impact, ignoring the claimed one: critical = exploitable security hole, data \
 loss or outage; high = wrong behaviour in normal use; medium = wrong behaviour in edge cases; low = minor.
-Being the only one to notice a defect does not make it less real. Being well written does not make it true.
+Being the only one to notice a defect does not make it less real. Being well written, or \
+claimed more than once, does not make it true: judge every claim only by the code.
 Decide every id, then call submit."""
 
 DIAGRAM = """
@@ -543,12 +544,12 @@ class Adjudicator:
         return Finding(
             id=candidate.id,
             status=status,
-            reviewers=candidate.reviewers,
+            reviewers=[candidate.reviewer],
             path=anchor.path if anchor else candidate.path,
             severity=d.severity or candidate.severity,
             category=candidate.category,
-            title=d.title.strip() or candidate.reports[0].message.split("\n")[0][:100],
-            problem=d.problem.strip() or candidate.reports[0].message,  # optional in a rejection
+            title=d.title.strip() or candidate.message.split("\n")[0][:100],
+            problem=d.problem.strip() or candidate.message,  # optional in a rejection
             impact=d.impact.strip(),
             reason=reason,
             fix=d.fix.strip(),
@@ -583,17 +584,16 @@ class Adjudicator:
 
 
 def _describe(candidate: Candidate) -> str:
-    """Present a candidate without revealing its reviewers or how many there were."""
-    report = max(candidate.reports, key=lambda r: len(r.message))
+    """Present a candidate without revealing who raised it."""
     where = f"{candidate.start_line}-{candidate.end_line}" if candidate.start_line else "unknown"
     parts = [
         f"--- {candidate.id}\nfile: {candidate.path}\nlines: {where}",
-        f"claimed severity: {candidate.severity}\nclaim: {report.message[:4000]}",
+        f"claimed severity: {candidate.severity}\nclaim: {candidate.message[:4000]}",
     ]
-    if report.existing_code:
-        parts.append(f"code quoted by the claim:\n{report.existing_code[:3000]}")
-    if report.suggestion:
-        parts.append(f"suggested code:\n{report.suggestion[:3000]}")
+    if candidate.existing_code:
+        parts.append(f"code quoted by the claim:\n{candidate.existing_code[:3000]}")
+    if candidate.suggestion:
+        parts.append(f"suggested code:\n{candidate.suggestion[:3000]}")
     return "\n".join(parts)
 
 
@@ -601,15 +601,14 @@ def _undecided(
     candidate: Candidate, status: Status = Status.unverified, reason: str = NO_DECISION
 ) -> Finding:
     """A finding in the reviewer's own words, because the adjudicator gave none."""
-    report = candidate.reports[0]
     return Finding(
         id=candidate.id,
         status=status,
-        reviewers=candidate.reviewers,
+        reviewers=[candidate.reviewer],
         path=candidate.path,
         severity=candidate.severity,
         category=candidate.category,
-        title=report.message.split("\n")[0][:100],
-        problem=report.message,
+        title=candidate.message.split("\n")[0][:100],
+        problem=candidate.message,
         reason=reason,
     )
