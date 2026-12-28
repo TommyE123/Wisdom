@@ -355,9 +355,10 @@ class Gateway:
             value = env.get(name, "").strip()
             if not value:
                 raise ConfigError(
-                    f"{name} is not set (needed by provider '{ref.provider}'). In GitHub Actions, add "
-                    "OPENROUTER_API_KEY as a repository secret and pass it under `secrets:`; no other "
-                    "key is passed on there. In Azure DevOps, add the key to the Review step's `env`"
+                    f"{name} is not set (needed by provider '{ref.provider}'). GitHub Actions "
+                    "passes on only OPENROUTER_API_KEY: add that as a repository secret, pass it under "
+                    "`secrets:`, and call every model through OpenRouter. In Azure DevOps, add "
+                    f"{name} to the Review step's `env`"
                 )
             self.keys[name] = value
         self.unavailable: dict[str, str] = {}  # reviewer to the reason it can't run

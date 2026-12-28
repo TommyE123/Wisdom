@@ -111,6 +111,7 @@ def cmd_review(args: argparse.Namespace) -> int:
             os.environ.pop(name, None)
         result = review(repo, config, engine, gateway, pr)
         text = gateway.redact(result.model_dump_json(indent=2))
+    args.out.parent.mkdir(parents=True, exist_ok=True)  # never lose a review that was paid for
     args.out.write_text(text, encoding="utf-8")
     if path := os.environ.get("GITHUB_STEP_SUMMARY"):
         shown = result if config.publish.diagrams else without_diagrams(result)

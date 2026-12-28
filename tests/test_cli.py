@@ -60,7 +60,7 @@ def local(checkout, fake_engine, tmp_path, monkeypatch):
 
 
 def test_review_writes_the_result(wisdom, local, tmp_path, capsys, checkout):
-    out = tmp_path / "result.json"
+    out = tmp_path / "new" / "result.json"
     assert wisdom("review", *local, "--out", out) == 0
     written = ReviewResult.model_validate_json(out.read_text())
     assert (written.pr.base_sha, written.pr.head_sha) == checkout[1:]

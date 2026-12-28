@@ -145,8 +145,9 @@ def test_rate_limits_pass_through():
 
 
 def test_missing_key_is_named():
-    with pytest.raises(ConfigError, match="FAKE_API_KEY is not set"):
+    with pytest.raises(ConfigError, match="FAKE_API_KEY is not set") as error:
         gateway(lambda r: reply(), env={})
+    assert "In Azure DevOps, add FAKE_API_KEY to" in str(error.value)
 
 
 def test_openrouter_catalogue():
