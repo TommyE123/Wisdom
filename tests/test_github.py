@@ -114,6 +114,8 @@ def test_one_review_with_inline_comments():
     [comment] = body["comments"]
     assert "Crashes on an empty list" in comment["body"]
     assert "Alpha" in comment["body"]
+    assert "Fix with Claude" in comment["body"]
+    assert '<a href="https://github.com/acme/shop/pull/7/files#diff-' in body["body"]
     assert "Elsewhere" in body["body"]
 
 
@@ -121,7 +123,7 @@ def test_approval_is_off_by_default():
     fake = FakeGitHub()
     publish(fake.github, result(), Config())
     assert fake.writes[0][2]["event"] == "COMMENT"
-    assert "Wisdom: ✅ Approve" in fake.writes[0][2]["body"]
+    assert "Wisdom: nothing to fix" in fake.writes[0][2]["body"]
     fake = FakeGitHub()
     publish(fake.github, result(), Config(publish=Publish(approve=True)), trusted_base=True)
     assert fake.writes[0][2]["event"] == "APPROVE"
@@ -737,7 +739,7 @@ def test_a_serious_comment_that_is_still_open_keeps_a_block(status, severity, li
     publish(fake.github, rechecked(status, comments=comments), config, trusted_base=True)
     is_open = status in (Status.confirmed, Status.unverified)
     assert fake.writes[0][2]["event"] == ("COMMENT" if is_open else "APPROVE")
-    assert ("1 earlier comment(s) still open" in fake.writes[0][2]["body"]) is is_open
+    assert ("1 still open from before" in fake.writes[0][2]["body"]) is is_open
     assert bool(fake.lifted) is lifted
 
 
@@ -747,7 +749,7 @@ def test_a_lesser_bug_in_the_same_code_does_not_stand_in_for_a_serious_one():
     fake = FakeGitHub(comments=comments, reviews=[mine("CHANGES_REQUESTED")])
     review = rechecked(Status.confirmed, lesser, comments=comments)
     publish(fake.github, review, Config(), trusted_base=True)
-    assert "1 earlier comment(s) still open" in fake.writes[0][2]["body"]
+    assert "1 still open from before" in fake.writes[0][2]["body"]
     assert fake.lifted == []
 
 

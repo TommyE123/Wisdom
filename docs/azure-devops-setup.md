@@ -54,6 +54,8 @@ If posting fails, for example because step 6 was missed, fix the cause and re-ru
 - **It only comments.** It never votes, so it can't approve or reject. To stop a merge while comments
   are open, turn on **Check for comment resolution** in the branch policy. The summary is left open
   only when it asks for changes.
+- **It looks plainer.** There are no coloured boxes, diagrams or links to Claude, because Microsoft
+  doesn't document the first two for pull requests, and the links need a repository on GitHub.
 - **You always start it by hand**, so `when` under `[review]` does nothing. Neither does `approve` or
   `diagrams` under `[publish]`.
 - **It reviews only pull requests into the default branch.** Whoever opens a pull request picks its
