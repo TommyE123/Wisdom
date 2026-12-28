@@ -65,6 +65,7 @@
       "matchUpdateTypes": ["major", "minor"],
       "groupName": "Python",
       "minimumGroupSize": 5,
+      "minimumReleaseAge": "7 days",
       "minimumReleaseAgeBehaviour": "timestamp-optional"
     },
     {
