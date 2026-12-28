@@ -22,7 +22,7 @@
         |             +--> metering gateway (localhost, in the Wisdom process)
         |                  holds the key, pins the model, meters cost, enforces caps
         v
-  normalise -> deduplicate mechanically (attribution kept)
+  normalise -> fill in missing lines, sort by file and line
         v
   drop findings whose file or line doesn't exist (plain code)
         v
@@ -47,7 +47,7 @@
 | `gateway.py`    | Provider access: key custody, metering, budget, call limits     |
 | `engine.py`     | OpenCodeReview: version check, isolated run, output parsing     |
 | `panel.py`      | Parallel, failure-tolerant execution of the reviewers           |
-| `findings.py`   | Normalisation and mechanical deduplication                      |
+| `findings.py`   | Locates, sorts and numbers the findings                         |
 | `adjudicate.py` | Verification and composition                                    |
 | `pipeline.py`   | Ties the stages together and computes the verdict               |
 | `report.py`     | Renders the review; neutralises untrusted text                  |
