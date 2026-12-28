@@ -490,21 +490,12 @@ class Adjudicator:
                 batch = candidates[i : i + BATCH_SIZE]
                 log.info("rechecking %s", ", ".join(c.id for c in batch))
                 answer = self.session.run(
-                    RECHECK, self._verify_prompt(batch), partial(self._recheck_problems, batch)
+                    RECHECK, self._verify_prompt(batch), partial(self._problems, batch)
                 )
                 decided |= {d.id: d for d in answer.decisions if not self._recheck_problem(d)}
         except AdjudicationError as exc:
             log.warning("could not recheck every earlier comment: %s", exc)
         self.earlier = [self._outcome(c, decided.get(key)) for key, c in numbered.items()]
-
-    def _recheck_problems(self, batch: list[Candidate], answer: Decisions) -> list[str]:
-        by_id = {d.id: d for d in answer.decisions}
-        problems = [f"{c.id}: no decision" for c in batch if c.id not in by_id]
-        for candidate in batch:
-            decision = by_id.get(candidate.id)
-            if decision and (problem := self._recheck_problem(decision)):
-                problems.append(f"{candidate.id}: {problem}")
-        return problems
 
     def _recheck_problem(self, d: Decision) -> str:
         if d.status is Status.unverified:
@@ -572,6 +563,8 @@ class Adjudicator:
         return problems
 
     def _problem(self, d: Decision, candidate: Candidate, by_id: dict[str, Decision]) -> str:
+        if not candidate.reviewer:  # only an earlier comment of ours has none
+            return self._recheck_problem(d)
         if d.status is Status.duplicate:
             return self._duplicate_problem(d, by_id)
         open_ = d.status in (Status.confirmed, Status.needs_human)
