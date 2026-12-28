@@ -202,13 +202,14 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           COMMENT: ${{ needs.seen.outputs.comment }}
           RESULT: ${{ needs.publish.result }}
+          SUMMARY: ${{ needs.publish.outputs.summary }}
           REVIEW_URL: ${{ needs.publish.outputs.url }}
         run: |
           run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           if [[ $RESULT != success ]]; then
             change=(--method PATCH -f body="🦉 Wisdom didn't finish this review. [See why]($run).")
           elif [[ -z $REVIEW_URL ]]; then
-            change=(--method PATCH -f body="🦉 Wisdom found [nothing to review]($run).")
+            change=(--method PATCH -f body="🦉 $SUMMARY. [See the run]($run).")
           else
             change=(--method DELETE)
           fi

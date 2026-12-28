@@ -89,6 +89,12 @@ def test_the_check_and_owl_jobs_receive_no_secret_and_cannot_hold_up_a_review():
         assert "clear" not in needs
 
 
+def test_the_owl_gives_the_same_reason_as_the_check():
+    owl = REVIEW.split("- name: Delete the owl")[1].split("\n  review:")[0]
+    assert "SUMMARY: ${{ needs.publish.outputs.summary }}" in owl
+    assert 'body="🦉 $SUMMARY. [See the run]($run)."' in owl
+
+
 def test_an_older_review_leaves_a_newer_ones_check_alone():
     end = REVIEW.split("- name: End the check")[1].split("\n      - name:")[0]
     guard, write = end.split('[[ -n $pending && $pending != "$run" ]]')
