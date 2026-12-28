@@ -10,6 +10,8 @@ Its design keeps those three apart.
 | `resolve` | The pull request's details          | Read-only            | None          |
 | `review`  | The code, through git at fixed SHAs | Read-only            | One step only |
 | `publish` | The result file and configuration   | Pull requests: write | None          |
+| `seen`    | Nothing from the pull request       | Pull requests: write | None          |
+| `clear`   | Nothing from the pull request       | Pull requests: write | None          |
 
 - **Pull request code is never checked out or run.** The base commit is checked out. The pull
   request's commits are only fetched as git objects.

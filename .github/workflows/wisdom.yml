@@ -29,7 +29,7 @@ jobs:
     uses: ./.github/workflows/review.yml
     permissions:
       contents: read
-      pull-requests: write # Only the publishing job uses this.
+      pull-requests: write # Posts the review and the owl. The review job can't use it.
     with:
       pr-number: ${{ github.event.issue.number || inputs.pr-number }}
       preflight: ${{ inputs.preflight || false }}

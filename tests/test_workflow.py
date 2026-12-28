@@ -63,3 +63,23 @@ def test_only_the_person_already_checked_can_re_run_a_paid_review():
     )
     # The concurrency group too, or a refused re-run could cancel a paid review.
     assert review.count("github.triggering_actor == github.actor") == 2
+
+
+def test_the_owl_is_posted_only_for_a_comment_that_starts_a_review():
+    seen = REVIEW.split("\n  seen:")[1].split("\n  clear:")[0]
+    condition = " ".join(seen.split("if: >-")[1].split("runs-on:")[0].split())
+    assert condition == (
+        "github.event_name == 'issue_comment' && !inputs.preflight && "
+        "needs.resolve.outputs.proceed == 'true' && "
+        "github.triggering_actor == github.actor"
+    )
+
+
+def test_the_owl_jobs_receive_no_secret_and_cannot_hold_up_a_review():
+    owl = REVIEW.split("\n  seen:")[1].split("\n  review:")[0]
+    assert "secrets." not in owl
+    assert "uses:" not in owl
+    for job in ("review", "publish"):
+        needs = REVIEW.split(f"\n  {job}:")[1].split("needs: ")[1].splitlines()[0]
+        assert "seen" not in needs
+        assert "clear" not in needs

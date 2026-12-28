@@ -138,6 +138,11 @@ outsider's comment cannot cancel or replace a running review. The job that talks
 write to GitHub. The job that writes to GitHub has no provider key and no PR source, and treats
 `result.json` as untrusted input.
 
+**An owl says a request was seen.** Two more small jobs post a comment when the owner asks for a review
+by comment, and remove it at the end. It is a comment because GitHub has no owl reaction, and
+reactions need a permission that Wisdom otherwise does without. The jobs are separate so that
+`resolve` stays read-only, and they run no code of Wisdom's.
+
 **No server, no database.** Every run's `result.json` is a workflow artifact.
 
 **Azure DevOps only comments, and only when asked.** A vote would have to be withdrawn later, while
