@@ -1,7 +1,11 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": "Dependency-update policy for Wisdom. Renovate raises the PRs; the owner reviews and merges every one.",
-  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests",
+    "customManagers:dockerfileVersions"
+  ],
   "timezone": "Europe/London",
   "internalChecksFilter": "strict",
   "platformAutomerge": false,
