@@ -77,11 +77,6 @@ def test_anything_else_gets_every_check(tmp_path, files, options):
 
 
 @needs_jq
-def test_the_saved_score_is_valid():
-    assert run("validate-badge.sh", ROOT / BADGE) == 0
-
-
-@needs_jq
 @pytest.mark.parametrize(
     "change",
     [

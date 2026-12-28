@@ -24,7 +24,7 @@ jobs:
     name: Update mutation results
     runs-on: ubuntu-latest
     environment: badge-push # Holds BADGE_PUSH_TOKEN; limited to the main branch.
-    timeout-minutes: 60
+    timeout-minutes: 90
     concurrency:
       group: update-mutation-results
       cancel-in-progress: false

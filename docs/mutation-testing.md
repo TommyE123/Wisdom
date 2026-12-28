@@ -11,8 +11,6 @@ lower the score unless the owner agrees.
 
 ## Running it
 
-Mutmut needs Linux or macOS.
-
 ```bash
 ./mutation.sh                                  # everything
 ./mutation.sh "wisdom.findings*"               # some mutants
@@ -29,8 +27,8 @@ changed.
   next to the one on `main`. The run's artifact lists the survivors.
 - **Update Mutation Results** does a full run after each merge to `main`. If the score changed, it
   opens a pull request that updates `.github/badges/mutation.json` and merges itself once the
-  required checks pass. The README badge and the comments read that file. Only the check of that file
-  runs on such a pull request, not the tests or MegaLinter.
+  required checks pass. The README badge and the comments read that file. On such a pull request, the
+  tests and MegaLinter are skipped, and **Unit Tests** only validates that file.
 
 If `main` moves during an update, nothing is saved, and the run for the newer commit takes over.
 
@@ -45,6 +43,8 @@ Mutation Results** needs a personal access token:
 2. In **Settings > Environments**, create an environment called `badge-push`. Under **Deployment
    branches and tags**, allow only `main`.
 3. Add the token to that environment as a secret called `BADGE_PUSH_TOKEN`.
+4. In **Settings > Rules**, exclude `chore/update-mutation-results` from any ruleset that blocks force
+   pushes. Otherwise a score update that is still open can't be replaced by a newer one.
 
 **Allow auto-merge** must be on in the repository settings. When the token expires, the workflow fails
 until you replace the secret. Nothing else is affected.
@@ -61,6 +61,5 @@ that make no difference. Don't write a test only to kill one.
 
 - **The integration tests**, which run the real engine and take seconds each. `tests/fake_engine.py`
   stands in for the engine instead.
-- **Decorated functions**, such as properties and validators, which Mutmut doesn't mutate.
-- **Tests that read repository files**, which don't exist in the copy Mutmut works in. They test no
-  application code.
+- **Most decorated functions**, such as properties and validators, which Mutmut doesn't mutate.
+- **Tests that read repository files**, which don't exist in the copy Mutmut works in.

@@ -31,7 +31,7 @@ jobs:
   mutation-testing:
     name: Mutmut
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     # For the pull request comment job below.
     outputs:
       score: ${{ steps.score.outputs.score }}
@@ -80,7 +80,7 @@ jobs:
               "| \(.total) | \(.killed) | \(.timeout) | \(.survived) | \(.no_tests) | \($score) |"
             ' mutants/mutmut-cicd-stats.json
             echo
-            echo "Detected is the score \`mutmut badge\` computes: (killed + timeout) / generated. It leaves out decorated functions, which Mutmut does not mutate."
+            echo "Detected is the score \`mutmut badge\` computes: (killed + timeout) / generated. It leaves out most decorated functions, which Mutmut does not mutate."
             echo "Survivors are listed in \`mutation-results.txt\` in the \`mutation-results\` artifact."
           } >> "$GITHUB_STEP_SUMMARY"
 

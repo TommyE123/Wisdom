@@ -46,13 +46,14 @@ branch = true
 [tool.mutmut]
 source_paths = ["src/wisdom"]
 also_copy = ["examples"] # tests/test_azure.py reads the example pipeline
-# These read files that don't exist inside mutants/ (.claude/, .devcontainer/, .github/, docs/, the
-# installed engine), and the integration tests take seconds each.
+# These read files that don't exist inside mutants/ (.claude/, .devcontainer/, .github/, docs/, linter
+# configs, the installed engine), and the integration tests take seconds each.
 pytest_add_cli_args_test_selection = [
     "--ignore=tests/integration",
     "--ignore=tests/test_claude_hooks.py",
     "--ignore=tests/test_devcontainer.py",
     "--ignore=tests/test_docs.py",
     "--ignore=tests/test_mutation_badge.py",
+    "--ignore=tests/test_python_version.py",
     "--ignore=tests/test_workflow.py",
 ]
