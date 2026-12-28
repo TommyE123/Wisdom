@@ -113,5 +113,5 @@ Fewer hosts qualify under these limits, so a model may become unavailable. OpenR
 options under [provider logging](https://openrouter.ai/docs/features/privacy-and-logging) and
 [data collection](https://openrouter.ai/docs/guides/privacy/data-collection).
 
-You can also [use a provider directly](github-setup.md#using-a-provider-directly), under your own
-agreement with it. If code must not leave your organisation at all, don't use Wisdom on it.
+In Azure DevOps you can also [use a provider directly](configuration.md#adding-a-provider), under your
+own agreement with it. If code must not leave your organisation at all, don't use Wisdom on it.

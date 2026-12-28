@@ -9,11 +9,11 @@ import httpx
 import pytest
 
 from wisdom import cli
-from wisdom.config import Config, parse_config
+from wisdom.config import DEFAULT_PATH, Config, parse_config
 from wisdom.gateway import Gateway
 from wisdom.models import PullRequest, ReviewResult
 
-from .conftest import CONFIG, KEY
+from .conftest import CONFIG, KEY, write
 from .factories import HEAD, finding, result
 from .fake_engine import VERSION, report
 from .test_github import FakeGitHub
@@ -45,8 +45,7 @@ def local(checkout, fake_engine, tmp_path, monkeypatch):
     pr = PullRequest(repo="acme/shop", number=7, base_sha=base, head_sha=head)
     pr_file = tmp_path / "pr.json"
     pr_file.write_text(pr.model_dump_json())
-    config = tmp_path / "wisdom.toml"
-    config.write_text(CONFIG.format(port=1))
+    write(path, {DEFAULT_PATH: CONFIG.format(port=1)})
     fake_engine.head = head
     clean = report(head=head)
     fake_engine.play(FILES, alpha=report(BUG, head=head), beta=clean, gamma=clean)
@@ -57,55 +56,54 @@ def local(checkout, fake_engine, tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "Gateway", gateway)
     monkeypatch.setenv("FAKE_API_KEY", KEY)
     engine = fake_engine.directory
-    return ["--repo", path, "--pr-file", pr_file, "--engine", engine, "--config", config]
+    return ["--repo", path, "--pr-file", pr_file, "--engine", engine]
 
 
-def test_review_writes_the_result_and_prints_it(wisdom, local, tmp_path, capsys, checkout):
+def test_review_writes_the_result(wisdom, local, tmp_path, capsys, checkout):
     out = tmp_path / "new" / "result.json"
     assert wisdom("review", *local, "--out", out) == 0
     written = ReviewResult.model_validate_json(out.read_text())
     assert (written.pr.base_sha, written.pr.head_sha) == checkout[1:]
     assert (written.pr.repo, written.pr.number) == ("acme/shop", 7)
-    assert "## 🦉 Wisdom: 🛑 Request changes" in capsys.readouterr().out
+    assert capsys.readouterr().out == ""
     assert "FAKE_API_KEY" not in cli.os.environ
 
 
 @pytest.mark.parametrize("diagrams", ["true", "false"])
-def test_diagrams_follow_the_configuration(wisdom, local, tmp_path, capsys, diagrams):
-    with (tmp_path / "wisdom.toml").open("a") as config:
-        config.write(f"[publish]\ndiagrams = {diagrams}\n")
+def test_diagrams_follow_the_configuration(wisdom, local, tmp_path, monkeypatch, diagrams):
+    page = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(page))
+    monkeypatch.setenv("WISDOM_CONFIG", f"[publish]\ndiagrams = {diagrams}")
     assert wisdom("review", *local, "--out", tmp_path / "r.json") == 0
-    assert ("mermaid" in capsys.readouterr().out) is (diagrams == "true")
+    assert ("mermaid" in page.read_text()) is (diagrams == "true")
 
 
-def test_the_summary_goes_to_the_workflow_page(wisdom, local, tmp_path, capsys, monkeypatch):
+def test_the_summary_goes_to_the_workflow_page(wisdom, local, tmp_path, monkeypatch):
     page = tmp_path / "summary.md"
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(page))
     assert wisdom("review", *local, "--out", tmp_path / "r.json") == 0
     assert "## 🦉 Wisdom: 🛑 Request changes" in page.read_text()
-    assert capsys.readouterr().out == ""
 
 
-def test_a_key_quoted_by_a_model_is_redacted(wisdom, local, tmp_path, capsys, fake_engine):
+def test_a_key_quoted_by_a_model_is_redacted(wisdom, local, tmp_path, monkeypatch, fake_engine):
+    page = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(page))
     leak = report(BUG | {"content": f"Hard-coded {KEY}"}, head=fake_engine.head)
     clean = report(head=fake_engine.head)
     fake_engine.play(FILES, alpha=leak, beta=clean, gamma=clean)
     out = tmp_path / "r.json"
     assert wisdom("review", *local, "--out", out) == 0
     assert "[redacted]" in out.read_text()
-    assert KEY not in out.read_text() + capsys.readouterr().out
+    assert KEY not in out.read_text() + page.read_text()
 
 
-def test_an_incomplete_review_has_its_own_exit_code(
-    wisdom, local, tmp_path, fake_engine, monkeypatch
-):
+def test_an_incomplete_review_is_still_handed_on(wisdom, local, tmp_path, fake_engine):
     fake_engine.play(
         FILES, alpha={"exit": 1}, beta={"exit": 1}, gamma=report(head=fake_engine.head)
     )
-    args = ["review", *local, "--out", tmp_path / "r.json"]
-    assert wisdom(*args) == 3
-    monkeypatch.setenv("FAKE_API_KEY", KEY)  # the first review removed it from the environment
-    assert wisdom(*args, "--allow-incomplete") == 0
+    out = tmp_path / "r.json"
+    assert wisdom("review", *local, "--out", out) == 0
+    assert not ReviewResult.model_validate_json(out.read_text()).complete
 
 
 def test_nothing_to_review_is_not_a_failure(wisdom, local, tmp_path, fake_engine):
@@ -139,11 +137,10 @@ def test_check_shows_the_setup_without_calling_a_model(
 
 
 def test_configuration_comes_from_the_checked_out_base(wisdom, local, capsys, checkout):
-    # The head commit sets approve and nothing else; the base commit has no file, so defaults apply.
-    assert wisdom("check", *local[:-2]) == 0
+    # The head commit sets approve and nothing else; without a file at the base, defaults apply.
+    (checkout[0] / DEFAULT_PATH).unlink()
+    assert wisdom("check", *local) == 0
     assert "reviewer DeepSeek" in capsys.readouterr().out
-    assert wisdom("check", *local[:-1], checkout[0] / "missing.toml") == 2
-    assert "missing.toml not found" in capsys.readouterr().err
 
 
 def test_mistakes_are_explained(wisdom, capsys, tmp_path):
@@ -224,10 +221,10 @@ def test_publish_reads_the_base_configuration_and_posts_as_the_app(wisdom, monke
     monkeypatch.setenv("WISDOM_APP_TOKEN", "app-token")
     monkeypatch.setenv("WISDOM_CONFIG", "the overlay")
     args = ["publish", "--result", path, "--base", "b" * 40, "--github-repo", "acme/shop"]
-    args += ["--pr", 7, "--head", HEAD, "--config-path", "w.toml"]
+    args += ["--pr", 7, "--head", HEAD]
     assert wisdom(*args) == 0
     # The app may post, but has no access to the code, so the job's own token reads the file.
-    assert asked == [("", "b" * 40, "w.toml", "the overlay")]
+    assert asked == [("", "b" * 40, "the overlay")]
     assert wisdom(*args, "--trusted-base", "true") == 0
     assert used == [("app-token", policy, {"trusted_base": t}) for t in (False, True)]
 
