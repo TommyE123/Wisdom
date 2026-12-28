@@ -19,7 +19,9 @@
     "PATH": "/home/vscode/.venv/bin:${containerEnv:PATH}"
   },
 
-  "mounts": ["source=wisdom-gh-config,target=/home/vscode/.config/gh,type=volume"],
+  "mounts": [
+    "source=wisdom-gh-config,target=/home/vscode/.config/gh,type=volume"
+  ],
 
   "postCreateCommand": "bash .devcontainer/post-create.sh",
   "waitFor": "postCreateCommand",
