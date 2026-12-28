@@ -318,7 +318,11 @@ def _still_open(comments: list[EarlierComment]) -> list[tuple[str, str]]:
     items = []
     for c in comments:
         title = line(c.claim.partition("\n")[0].replace("**", ""))
-        state = "still there" if c.status is Status.confirmed else "may still be there"
+        state = (
+            "still there"
+            if c.status in (Status.confirmed, Status.duplicate)
+            else "may still be there"
+        )
         items.append(f"- {title} ({_where_was(c)}): {state}, [see the comment]({c.url}).")
     head = f"{len(comments)} earlier comment(s) still open"
     return [(_details(head, "\n".join(items)), f"{head}.")]

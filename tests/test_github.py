@@ -751,6 +751,18 @@ def test_a_lesser_bug_in_the_same_code_does_not_stand_in_for_a_serious_one():
     assert fake.lifted == []
 
 
+@pytest.mark.parametrize(("severity", "lifted"), [("low", False), ("high", False), (None, True)])
+def test_a_serious_comment_matched_with_a_lesser_finding_keeps_a_block(severity, lifted):
+    comments = [noted()]
+    same = [finding("C2", severity=severity, status="needs_human")] if severity else []
+    status = Status.duplicate if severity else Status.fixed
+    fake = FakeGitHub(comments=comments, reviews=[mine("CHANGES_REQUESTED")])
+    review = rechecked(status, *same, comments=comments, duplicate_of="C2")
+    publish(fake.github, review, Config(), trusted_base=True)
+    assert ("still open" in fake.writes[0][2]["body"]) is (severity == "low")
+    assert bool(fake.lifted) is lifted
+
+
 def test_a_new_bug_in_the_same_code_is_not_hidden_behind_a_fixed_comment():
     comments = [noted()]
     fake = FakeGitHub(comments=comments)

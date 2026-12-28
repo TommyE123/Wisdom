@@ -495,6 +495,14 @@ def test_failing_to_recheck_does_not_spoil_the_review(again):
     assert (record.verified, record.error) == (True, "")
 
 
+def test_an_answer_about_a_comment_that_was_not_asked_about_is_ignored(again, repo, monkeypatch):
+    monkeypatch.setattr("wisdom.adjudicate.BATCH_SIZE", 1)
+    comments = [comment(commit=repo.base), comment(2, commit=repo.base)]
+    early = submit(verdict("fixed"), verdict("fixed", "E2"))
+    earlier, *_ = again(comments, early, Response(402, b"{}"))
+    assert [e.status for e in earlier] == [Status.fixed, Status.unverified]
+
+
 def test_a_new_finding_cannot_be_called_fixed(judge):
     answer = submit(verdict("fixed", "C1"))
     findings, record, _ = judge(ONE, answer, answer, answer)
