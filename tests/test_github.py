@@ -741,6 +741,29 @@ def test_a_serious_comment_that_is_still_open_keeps_a_block(status, severity, li
     assert bool(fake.lifted) is lifted
 
 
+def test_a_lesser_bug_in_the_same_code_does_not_stand_in_for_a_serious_one():
+    comments = [noted()]
+    lesser = finding(severity="low")  # quotes the same code
+    fake = FakeGitHub(comments=comments, reviews=[mine("CHANGES_REQUESTED")])
+    review = rechecked(Status.confirmed, lesser, comments=comments)
+    publish(fake.github, review, Config(), trusted_base=True)
+    assert "1 earlier comment(s) still open" in fake.writes[0][2]["body"]
+    assert fake.lifted == []
+
+
+def test_a_new_bug_in_the_same_code_is_not_hidden_behind_a_fixed_comment():
+    comments = [noted()]
+    fake = FakeGitHub(comments=comments)
+    publish(
+        fake.github,
+        rechecked(Status.fixed, finding(), comments=comments),
+        Config(),
+        trusted_base=True,
+    )
+    assert len(fake.writes[0][2]["comments"]) == 1
+    assert fake.writes[1][1] == "pulls/comments/70"
+
+
 def test_a_deleted_comment_no_longer_counts():
     fake = FakeGitHub()
     review = rechecked(Status.confirmed, comments=[noted()])

@@ -393,7 +393,7 @@ def render(
             "reviewer's own words, and may be wrong."
         )
     entries = _entries(result, inline or set(), already_open or {}, show_reviewers)
-    entries += _still_open(still_open(result))
+    entries += _still_open(still_open(result.pr.earlier, result.findings))
     rejected = _rejected(result, show_reviewers)
     entries += rejected
     tail = _footer(result, show_reviewers)

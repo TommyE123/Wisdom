@@ -50,6 +50,9 @@ Each new review also checks Wisdom's earlier comments on the code:
 - **Older reviews** are folded once a complete review replaces them, except one that is still
   requesting changes.
 
+After a rebase or an amended commit, Wisdom may no longer have the version a comment was about. It
+then can't tell that the file changed, so it leaves the comment open.
+
 Comments are edited and reviews folded only on pull requests into the default branch. Wisdom doesn't
 resolve the threads, because that would need write access to your code. Azure DevOps has none of
 this yet.

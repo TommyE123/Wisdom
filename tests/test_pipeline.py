@@ -48,21 +48,28 @@ def go(repo, pr, fake_engine):
     return run_review
 
 
-def test_earlier_comments_reach_the_result_but_not_the_reviewers(go, repo, pr):
+@pytest.mark.parametrize(
+    ("path", "status", "expected"),
+    [
+        (PATH, Status.fixed, Verdict.approve),
+        ("shop/cart.py", Status.needs_human, Verdict.comment),  # unchanged, so not fixed
+    ],
+)
+def test_earlier_comments_reach_the_result_but_not_the_reviewers(go, pr, path, status, expected):
     old = EarlierComment(
         id=1,
         url="u",
-        path=PATH,
-        commit=repo.base,
+        path=path,
+        commit=pr.base_sha,
         severity=Severity.high,
         claim="Old",
         fingerprint="",
     )
     pr.earlier.append(old)
-    clean = report(head=repo.head)
+    clean = report(head=pr.head_sha)
     outcome = go(alpha=clean, beta=clean, gamma=clean)
-    assert [e.status for e in outcome.pr.earlier] == [Status.fixed]
-    assert (outcome.findings, outcome.verdict) == ([], Verdict.approve)
+    assert [e.status for e in outcome.pr.earlier] == [status]
+    assert (outcome.findings, outcome.verdict) == ([], expected)
     assert "Old" not in background(pr, parse_config(CONFIG.format(port=1)))
 
 

@@ -263,7 +263,8 @@ def _links(result: ReviewResult, comments: dict[int, dict[str, Any]]) -> dict[st
 
     A finding that the adjudicator matched with one of them counts, even if it quotes other lines.
     """
-    current = {i: c for i, c in comments.items() if c.get("line") is not None}
+    fixed = {e.id for e in result.pr.earlier if e.status is Status.fixed}  # about to be marked so
+    current = {i: c for i, c in comments.items() if c.get("line") is not None and i not in fixed}
     links = {str(marked_fingerprint(c["body"])): str(c["html_url"]) for c in current.values()}
     same = {e.duplicate_of: e.url for e in result.pr.earlier if e.id in current}
     matched = {f.fingerprint: same[f.id] for f in result.findings if f.id in same}
@@ -317,7 +318,10 @@ def publish(
     unsettled = any(
         f.status is Status.needs_human and f.severity.rank <= policy.request_changes_at.rank
         for f in result.findings
-    ) or any(e.severity.rank <= policy.request_changes_at.rank for e in still_open(result))
+    ) or any(
+        e.severity.rank <= policy.request_changes_at.rank
+        for e in still_open(result.pr.earlier, result.findings)
+    )
     blocking = unsettled or result.verdict is Verdict.request_changes
     clean = result.complete and current and not blocking
     if published is not None:
@@ -384,7 +388,9 @@ def outcome(result: ReviewResult, config: Config) -> tuple[str, str]:
         return "success", "Nothing to review"
     result = recheck(result, config)
     open_ones = (Status.confirmed, Status.needs_human, Status.unverified)
-    count = sum(f.status in open_ones for f in result.findings) + len(still_open(result))
+    count = sum(f.status in open_ones for f in result.findings) + len(
+        still_open(result.pr.earlier, result.findings)
+    )
     found = f"{count or 'no'} finding{'' if count == 1 else 's'}"
     if result.verdict is Verdict.request_changes and config.publish.request_changes:
         return "failure", f"Changes requested: {found}"
