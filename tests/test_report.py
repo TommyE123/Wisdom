@@ -486,9 +486,10 @@ def test_claude_links_hold_only_our_words():
 
 
 def test_a_link_goes_to_the_line_on_the_diff():
-    f = finding()
+    anchor = finding().anchor
+    assert anchor
     # The first part is `printf shop/pricing.py | sha256sum`.
-    assert on_the_diff(result().pr, f) == (
+    assert on_the_diff(result().pr, anchor) == (
         "https://github.com/acme/shop/pull/7/files#diff-75a79a47e646dc67c13247ff90959fffea080db0f01a1152f64d8e421a0077a3R10"
     )
 

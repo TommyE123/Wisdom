@@ -13,6 +13,7 @@ from typing import Any, NamedTuple
 from urllib.parse import quote
 
 from .models import (
+    Anchor,
     EarlierComment,
     Finding,
     PullRequest,
@@ -376,11 +377,8 @@ def _finding_row(finding: Finding, url: str, *about: str, text: str = "") -> str
     )
 
 
-def on_the_diff(pr: PullRequest, finding: Finding) -> str:
+def on_the_diff(pr: PullRequest, a: Anchor) -> str:
     """Where the comment on the code will be. Its own address isn't known until GitHub creates it."""
-    if finding.anchor is None:
-        return ""
-    a = finding.anchor
     file = hashlib.sha256(a.path.encode()).hexdigest()
     return f"https://github.com/{pr.repo}/pull/{pr.number}/files#diff-{file}R{a.end_line}"
 

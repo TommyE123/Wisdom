@@ -84,5 +84,9 @@ def sample():
 if __name__ == "__main__":
     review = sample()
     on_lines = [f for f in review.findings if is_inline(f)]
-    print(render(review, inline={f.id: on_the_diff(review.pr, f) for f in on_lines}))
+    print(
+        render(
+            review, inline={f.id: on_the_diff(review.pr, f.anchor) for f in on_lines if f.anchor}
+        )
+    )
     print(f"\n---\n\n{inline_comment(on_lines[0], show_reviewers=True, pr=review.pr)['body']}")

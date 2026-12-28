@@ -337,9 +337,9 @@ def publish(
     seen = set(open_comments)
     comments, inline = [], {}
     for finding in result.findings:
-        if is_inline(finding) and finding.fingerprint not in seen:
+        if finding.anchor and is_inline(finding) and finding.fingerprint not in seen:
             seen.add(finding.fingerprint)
-            inline[finding.id] = on_the_diff(result.pr, finding)
+            inline[finding.id] = on_the_diff(result.pr, finding.anchor)
             comments.append(inline_comment(finding, policy.show_reviewers, result.pr))
 
     def post(
