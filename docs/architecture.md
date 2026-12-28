@@ -142,9 +142,9 @@ write to GitHub. The job that writes to GitHub has no provider key and no PR sou
 `result.json` as untrusted input.
 
 **An owl says a request was seen.** Two more small jobs post a comment when the owner asks for a
-review by comment, and remove it once the review is posted. It is a comment because GitHub has no owl
-reaction, and reactions need a permission that Wisdom otherwise does without. The jobs are separate so
-that `resolve` stays read-only, and they run no code of Wisdom's.
+review by comment, and remove it once the review is posted. It is a comment because GitHub has no
+owl reaction, and reactions need a permission that Wisdom otherwise does without. The jobs are
+separate so that `resolve` stays read-only, and they run no code of Wisdom's.
 
 **No server, no database.** Every run's `result.json` is a workflow artifact.
 
