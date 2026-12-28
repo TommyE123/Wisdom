@@ -43,7 +43,7 @@ provider was down, is still published. It says what is missing and never approve
 ### The check on the pull request
 
 While a review runs, the pull request shows a check named `Wisdom`, on the commit being reviewed. It
-ends however the review ends, and links to the review:
+ends however the review ends, and links to the review, or to the run if none was posted:
 
 | Check   | Meaning                                                                         |
 |---------|---------------------------------------------------------------------------------|

@@ -122,7 +122,7 @@ def _status(state: str, url: str) -> dict[str, str]:
 
 RUNS = "https://github.com/o/r/actions/runs"
 OLDER, NEWER = _status("pending", f"{RUNS}/1"), _status("pending", f"{RUNS}/2")
-NEWER_DONE = _status("success", "newer-review")
+DONE = _status("success", "another-review")
 
 
 @pytest.mark.parametrize(
@@ -130,15 +130,16 @@ NEWER_DONE = _status("success", "newer-review")
     [
         ([OLDER], "", True),
         ([NEWER, OLDER], "", False),
-        ([NEWER_DONE, NEWER, OLDER], "", False),
-        # An earlier review that ended before this one started.
-        ([OLDER, NEWER_DONE, NEWER], "", True),
-        # `seen` couldn't start the check.
+        ([DONE, NEWER, OLDER], "", False),
+        # Re-run after a newer review ended.
+        ([OLDER, DONE, NEWER, OLDER], "", True),
+        # `seen` couldn't start the check, with and without an earlier review.
         ([], "", True),
+        ([DONE, _status("pending", f"{RUNS}/0")], "", True),
         ([OLDER], "yes", True),
     ],
 )
-def test_a_review_ends_the_check_unless_a_later_one_started(
+def test_a_review_ends_the_check_unless_a_newer_one_has_it(
     tmp_path: Path, statuses: list[dict[str, str]], unreadable: str, written: bool
 ):
     end = REVIEW.split("- name: End the check")[1].split("\n      - name:")[0]
