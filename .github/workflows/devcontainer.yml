@@ -39,8 +39,6 @@ jobs:
           push: never
           runCmd: |
             set -ex
-            # The action ignores remoteEnv in devcontainer.json, which sets this.
-            export PATH="$UV_PROJECT_ENVIRONMENT/bin:$PATH"
             uv --version
             node --version
             gh --version
