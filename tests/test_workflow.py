@@ -65,23 +65,54 @@ def test_only_the_person_already_checked_can_re_run_a_paid_review():
     assert review.count("github.triggering_actor == github.actor") == 2
 
 
-def test_the_owl_is_posted_only_for_a_comment_that_starts_a_review():
+def test_the_check_and_the_owl_start_only_when_a_review_will_run():
     seen = REVIEW.split("\n  seen:")[1].split("\n  clear:")[0]
     condition = " ".join(seen.split("if: >-")[1].split("runs-on:")[0].split())
     assert condition == (
-        "github.event_name == 'issue_comment' && !inputs.preflight && "
+        "!inputs.preflight && "
         "needs.resolve.outputs.proceed == 'true' && "
         "github.triggering_actor == github.actor"
     )
+    owl = seen.split("- name: Post the owl")[1]
+    assert "if: github.event_name == 'issue_comment'" in owl
 
 
-def test_the_owl_jobs_receive_no_secret_and_cannot_hold_up_a_review():
-    owl = REVIEW.split("\n  seen:")[1].split("\n  review:")[0]
-    assert "secrets." not in owl
-    assert "uses:" not in owl
-    # `always()`, so that a failed or cancelled review is reported.
-    assert "if: always() && needs.seen.outputs.comment != ''" in owl
+def test_the_check_and_owl_jobs_receive_no_secret_and_cannot_hold_up_a_review():
+    jobs = REVIEW.split("\n  seen:")[1].split("\n  review:")[0]
+    assert "secrets." not in jobs
+    assert " uses:" not in jobs
+    # `always()`, so that a failed or cancelled review ends the check too.
+    assert "if: always() && needs.seen.result != 'skipped'" in jobs
     for job in ("review", "publish"):
         needs = REVIEW.split(f"\n  {job}:")[1].split("needs: ")[1].splitlines()[0]
         assert "seen" not in needs
         assert "clear" not in needs
+
+
+def test_the_owl_gives_the_same_reason_as_the_check():
+    owl = REVIEW.split("- name: Delete the owl")[1].split("\n  review:")[0]
+    assert "SUMMARY: ${{ needs.publish.outputs.summary }}" in owl
+    assert 'body="🦉 $SUMMARY. [See the run]($run)."' in owl
+
+
+def test_an_older_review_leaves_a_newer_ones_check_alone():
+    end = REVIEW.split("- name: End the check")[1].split("\n      - name:")[0]
+    guard, write = end.split('[[ -n $pending && $pending != "$run" ]]')
+    assert 'select(.context == "Wisdom" and .state == "pending").target_url' in guard
+    assert write.index("exit 0") < write.index("/statuses/$HEAD_SHA")
+
+
+def test_only_the_jobs_without_code_or_keys_can_set_the_check():
+    jobs = re.split(r"\n(?=  \w+:\n)", REVIEW.split("\njobs:")[1])
+    allowed = [j.split(":")[0].strip() for j in jobs if "statuses: write" in j]
+    assert allowed == ["seen", "clear"]
+
+
+def test_every_caller_grants_what_the_workflow_asks_for():
+    asked = set(re.findall(r"^      ([\w-]+): write", REVIEW, re.MULTILINE))
+    assert asked == {"pull-requests", "statuses"}
+    callers = [ROOT / "examples/wisdom.yml"]
+    callers += [ROOT / f".github/workflows/{n}.yml" for n in ("wisdom", "wisdom-preflight")]
+    for caller in callers:
+        text = caller.read_text(encoding="utf-8")
+        assert set(re.findall(r"^      ([\w-]+): write", text, re.MULTILINE)) == asked

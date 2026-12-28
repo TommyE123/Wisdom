@@ -40,6 +40,21 @@ the review is posted, or says so if there was nothing to review or the review di
 The run's summary shows the review and what it cost. An incomplete review, for example when a
 provider was down, is still published. It says what is missing and never approves.
 
+### The check on the pull request
+
+While a review runs, the pull request shows a check named `Wisdom`, on the commit being reviewed. It
+always ends, and links to the review:
+
+| Check   | Meaning                                                                         |
+|---------|---------------------------------------------------------------------------------|
+| Pending | The review is running, or waiting for an earlier one                            |
+| Success | The review finished, or there was nothing to review. It may still have findings |
+| Failure | Wisdom requested changes                                                        |
+| Error   | The review is incomplete, failed or was cancelled, or a file couldn't be read   |
+
+Don't make it a required check. Reviews are optional, so that would block every pull request you never
+asked Wisdom to review.
+
 ### Who can start a review
 
 Only the repository's owner, because each review spends the owner's money. That covers comments, the

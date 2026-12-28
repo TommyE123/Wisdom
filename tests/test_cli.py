@@ -185,13 +185,15 @@ def test_publish_checks_whose_result_it_is(wisdom, monkeypatch, tmp_path, change
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
     assert wisdom(*args) == 0
     assert len(fake.writes) == 1
-    assert output.read_text().startswith("url=")
+    assert output.read_text() == (
+        "url=https://github.com/r\nstate=failure\nsummary=Changes requested: 1 finding\n"
+    )
     monkeypatch.delenv("GITHUB_OUTPUT")  # outside a workflow there is nowhere to write it
     assert wisdom(*args) == 0
     assert output.read_text().count("url=") == 1
 
 
-def test_publish_reports_no_url_when_nothing_was_reviewed(wisdom, monkeypatch, tmp_path):
+def test_publish_reports_when_nothing_was_reviewed(wisdom, monkeypatch, tmp_path):
     fake = FakeGitHub()
     monkeypatch.setattr(cli, "_github", lambda *_: fake.github)
     output, path = tmp_path / "output", tmp_path / "r.json"
@@ -201,7 +203,7 @@ def test_publish_reports_no_url_when_nothing_was_reviewed(wisdom, monkeypatch, t
     args = ["publish", "--result", path, "--base", "b" * 40, "--github-repo", "acme/shop"]
     assert wisdom(*args, "--pr", 7, "--head", HEAD) == 0
     assert fake.writes == []
-    assert not output.exists()
+    assert output.read_text() == "url=\nstate=success\nsummary=Nothing to review\n"
 
 
 def test_publish_reads_the_base_configuration_and_posts_as_the_app(wisdom, monkeypatch, tmp_path):
