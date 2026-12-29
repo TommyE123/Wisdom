@@ -1,4 +1,5 @@
 import json
+import time
 
 import pytest
 
@@ -366,6 +367,29 @@ def test_a_diff_too_large_for_the_prompt_is_named_instead(judge, monkeypatch):
         assert "+def average" not in prompt
 
 
+def test_the_diff_limit_counts_all_the_files_together(repo, config, pr, monkeypatch):
+    adjudicator = Adjudicator(repo, config, FakeLane(), pr)
+    first, second, third = (repo.files[path] for path in list(repo.files)[:3])
+    paths = [f.path for f in (first, second, third)]
+    size = sum(len(f.text) for f in (first, second, third))
+    monkeypatch.setattr("wisdom.adjudicate.DIFF_CHARS", size)
+    assert adjudicator._diff(paths) == "\n\n".join(f.text for f in (first, second, third))
+    monkeypatch.setattr("wisdom.adjudicate.DIFF_CHARS", size - 1)
+    shown = adjudicator._diff(paths)
+    assert shown.startswith(f"{first.text}\n\n{second.text}\n\n{third.header}\n(too large")
+    assert third.text not in shown
+
+
+@pytest.mark.parametrize("included", [True, False])
+def test_the_adjudicator_sees_the_description_only_if_allowed(repo, config, pr, included):
+    review = config.review.model_copy(update={"include_pr_description": included})
+    config = config.model_copy(update={"review": review})
+    pr = pr.model_copy(update={"body": "Only for people"})
+    lane = FakeLane(submit(confirmed()))
+    Adjudicator(repo, config, lane, pr).run(to_candidates(ONE, repo))
+    assert ("Only for people" in json.dumps(lane.payloads)) is included
+
+
 def test_the_adjudicator_sees_the_code_a_reviewer_suggested(judge):
     raws = [raw("Alpha", "Division by zero", suggestion="    return 0")]
     *_, lane = judge(raws, submit(confirmed()))
@@ -467,6 +491,14 @@ def test_running_out_of_time_stops_adjudication(repo, config, pr):
     findings, record = Adjudicator(repo, config, lane, pr).run(to_candidates(ONE, repo))
     assert record.error == "adjudication timed out"
     assert findings[0].status is Status.unverified
+
+
+def test_the_time_limit_is_in_minutes(repo, config, pr):
+    limit = config.adjudicator.model_copy(update={"timeout_minutes": 7})
+    config = config.model_copy(update={"adjudicator": limit})
+    before = time.monotonic()
+    deadline = Adjudicator(repo, config, FakeLane(), pr).session.deadline
+    assert before + 7 * 60 <= deadline <= time.monotonic() + 7 * 60
 
 
 def test_the_most_severe_findings_come_first(repo, config, pr):
