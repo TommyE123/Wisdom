@@ -231,7 +231,7 @@ def test_a_quick_run_tests_what_changed(mutation, tmp_path, monkeypatch, edit, e
     git("commit", "-am", "after")
     names = [f"wisdom.shop.{n.replace(' ', '__mutmut_')}" for n in expected]
     names = [n if "__mutmut_" in n else f"{n}__mutmut_*" for n in names]
-    assert sorted(mutation.changed("HEAD^", MAIN)) == sorted(names)
+    assert sorted(mutation.changed(MAIN)) == sorted(names)
 
 
 @pytest.mark.parametrize("parts", [1, 3, 5, 10])

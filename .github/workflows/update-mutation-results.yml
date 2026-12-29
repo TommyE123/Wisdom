@@ -82,7 +82,7 @@ jobs:
       # A missing part fails here, so a score never comes from half a run.
       - name: Put the results together
         run: |
-          python3 .github/scripts/mutation.py combine parts/*/part.json | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 .github/scripts/mutation.py combine | tee -a "$GITHUB_STEP_SUMMARY"
           uv run --locked --group mutation mutmut badge --label Mutation --input stats.json --output badge.json
           mkdir -p "$(dirname "$BADGE_FILE")"
           python3 -m json.tool --indent 2 badge.json "$BADGE_FILE"

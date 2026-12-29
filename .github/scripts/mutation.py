@@ -1,12 +1,13 @@
 """Runs mutation testing in parts, on several machines at once, and puts the results together.
 
 mutation.py run --part 2/5                      one part of a full run, for the nightly score
-mutation.py run --part 2/3 --base REF           one part of a quick run: only what changed since REF
-            [--limit SECONDS]
-mutation.py combine PART.json...                the nightly results: main.json and stats.json
-mutation.py comment PART.json...                the pull request comment, on standard output
+mutation.py run --part 2/3 --changed            one part of a quick run: only what a pull request
+            [--limit SECONDS]                   changed, on its merge commit
+mutation.py combine                             the nightly results: main.json and stats.json
+mutation.py comment                             the pull request comment, on standard output
 
-`run` writes part.json. With --base, it reads main.json if there is one. See docs/mutation-testing.md.
+`run` writes part.json. With --changed, it reads main.json if there is one.
+The other two read parts/*/part.json. See docs/mutation-testing.md.
 """  # noqa: INP001 - run directly, not a package
 
 import argparse
@@ -25,6 +26,8 @@ from typing import Any
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", re.MULTILINE)
 CAUGHT = ("killed", "timeout")
 MAX_LISTED = 40
+BASE = "HEAD^1"
+MUTANT = re.compile(r"[\w.]+__mutmut_\d+")
 
 
 def git(*args: str) -> str:
@@ -45,39 +48,43 @@ def functions(source: str) -> list[tuple[str, int, int]]:
     return found
 
 
-def touched(base: str, path: str, *, old: bool) -> set[str]:
-    """The functions with a changed line, as they are now or as they were at base."""
+def touched(path: str, *, old: bool) -> set[str]:
+    """The functions with a changed line, as they are now or as they were before."""
     lines: set[int] = set()
-    for hunk in HUNK.finditer(git("diff", "--no-renames", "-U0", base, "HEAD", "--", path)):
+    for hunk in HUNK.finditer(git("diff", "--no-renames", "-U0", BASE, "HEAD", "--", path)):
         start, count = hunk.group(1, 2) if old else hunk.group(3, 4)
         size = int(count or 1)
         # Size 0: nothing on this side. In the new code, lines were removed between this one and the next.
         lines.update(range(int(start), int(start) + (size if old or size else 2)))
-    source = git("show", f"{base if old else 'HEAD'}:{path}") if lines else ""
+    source = git("show", f"{BASE if old else 'HEAD'}:{path}") if lines else ""
     return {name for name, first, last in functions(source) if lines & set(range(first, last + 1))}
 
 
-def changed(base: str, main: dict[str, Any]) -> list[str]:
+def changed(main: dict[str, Any]) -> list[str]:
     """What a quick run tests, as Mutmut names and patterns.
 
     Everything in a changed function, and what main catches with a test that was changed or removed.
     """
     code: set[str] = set()
     tests: set[tuple[str, str]] = set()
-    for path in git("diff", "--no-renames", "--name-only", base, "HEAD").splitlines():
+    for path in git("diff", "--no-renames", "--name-only", BASE, "HEAD").splitlines():
         if path.startswith("src/") and path.endswith(".py") and Path(path).exists():
             module = path.removeprefix("src/").removesuffix(".py").replace("/", ".")
             module = module.removesuffix(".__init__")
-            code |= {f"{module}.{name}" for name in touched(base, path, old=False)}
+            code |= {f"{module}.{name}" for name in touched(path, old=False)}
         elif fnmatch.fnmatch(path, "tests/*test_*.py"):
-            names = {re.sub(r"^x(_|ǁ.*ǁ)", "", name) for name in touched(base, path, old=True)}
+            names = {re.sub(r"^x(_|ǁ.*ǁ)", "", name) for name in touched(path, old=True)}
             tests |= {(path, name) for name in names}
     weaker = {
         function
         for function, ids in main.get("tests", {}).items()
         if any((i.split("::")[0], i.split("::")[-1].split("[")[0]) in tests for i in ids)
     }
-    caught = [n for n in main.get("caught", []) if n.rpartition("__mutmut_")[0] in weaker - code]
+    caught = [
+        n
+        for n in main.get("caught", [])
+        if MUTANT.fullmatch(n) and n.rpartition("__mutmut_")[0] in weaker - code
+    ]
     return [f"{function}__mutmut_*" for function in sorted(code)] + caught
 
 
@@ -143,11 +150,11 @@ def new_misses(missed: dict[str, Any], main_missed: dict[str, Any]) -> dict[str,
     return new
 
 
-def run(part: int, parts: int, base: str | None, limit: int | None) -> None:
+def run(part: int, parts: int, limit: int | None, *, quick: bool) -> None:
     """Test one part, and write part.json."""
     main_file = Path("main.json")
     main = json.loads(main_file.read_text(encoding="utf-8")) if main_file.exists() else {}
-    picked = in_part(changed(base, main) if base else ["*__mutmut_*"], part, parts)
+    picked = in_part(changed(main) if quick else ["*__mutmut_*"], part, parts)
     output: dict[str, Any] = {"generated": 0, "results": {}, "missed": {}}
     if picked:
         process = subprocess.Popen(["./mutation.sh", *picked], start_new_session=True)  # noqa: S603
@@ -162,7 +169,7 @@ def run(part: int, parts: int, base: str | None, limit: int | None) -> None:
         # Mutmut also fails if nothing matches, such as when only a decorated function changed.
         if process.returncode and not stopped and (output["results"] or not output["generated"]):
             sys.exit(process.returncode)
-    if base:
+    if quick:
         output["main"] = main.get("missed")
     else:
         stats = json.loads(Path("mutants/mutmut-stats.json").read_text(encoding="utf-8"))
@@ -217,7 +224,7 @@ def comment(parts: list[dict[str, Any]]) -> None:
         print(f"\n⏱️ Time ran out after {tried} of {len(statuses)}. The nightly run tests the rest.")
     if lost:
         print(f"\n⏱️ Time ran out while saving, so these aren't covered: {', '.join(lost)}.")
-    if parts[0]["main"] is None:
+    if statuses and parts[0]["main"] is None:
         print("\nThere are no results from `main` to compare with, so older misses are listed too.")
     print(f"\n<sub>Tried {tried} mistakes in the changed code. Never blocks a merge.</sub>")
 
@@ -228,16 +235,17 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     runner = commands.add_parser("run")
     runner.add_argument("--part", required=True, help="such as 2/5, with at most 10 parts")
-    runner.add_argument("--base")
+    runner.add_argument("--changed", action="store_true")
     runner.add_argument("--limit", type=int)
-    for name in ("combine", "comment"):
-        commands.add_parser(name).add_argument("files", nargs="+", type=Path)
+    commands.add_parser("combine")
+    commands.add_parser("comment")
     args = parser.parse_args()
     if args.command == "run":
         part, parts = map(int, args.part.split("/"))
-        run(part, parts, args.base, args.limit)
+        run(part, parts, args.limit, quick=args.changed)
     else:
-        loaded = [json.loads(file.read_text(encoding="utf-8")) for file in args.files]
+        files = sorted(Path("parts").glob("*/part.json"))
+        loaded = [json.loads(file.read_text(encoding="utf-8")) for file in files]
         (combine if args.command == "combine" else comment)(loaded)
 
 
