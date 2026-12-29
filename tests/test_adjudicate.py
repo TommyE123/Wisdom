@@ -454,6 +454,62 @@ def test_a_dangling_duplicate_is_not_lost(judge):
     assert not record.verified
 
 
+def rejected(identifier="C1", **kw):
+    return {"id": identifier, "status": "rejected", "reason": "the caller guards it"} | kw
+
+
+@pytest.mark.parametrize(
+    ("claimed", "status"),
+    [
+        ("critical", Status.needs_human),
+        ("high", Status.needs_human),
+        ("medium", Status.rejected),
+        ("low", Status.rejected),
+    ],
+)
+def test_a_serious_claim_is_left_for_a_person_when_rejected(judge, claimed, status):
+    answer = rejected(severity="low", title="No bug", problem="It is guarded")
+    findings, record, _ = judge([raw("Alpha", "Can crash", severity=claimed)], submit(answer))
+    f = findings["C1"]
+    disputed = status is Status.needs_human
+    assert (f.status, f.disputed, f.reason) == (status, disputed, "the caller guards it")
+    if disputed:  # in the reviewer's words and with its severity, not the adjudicator's
+        assert (f.severity, f.title, f.problem) == (claimed, "Can crash", "Can crash")
+    assert record.verified
+
+
+def test_the_most_serious_claim_among_duplicates_counts(judge):
+    raws = [
+        raw("Alpha", "minor", 9),
+        raw("Beta", "serious", 10, severity="high"),
+        raw("Gamma", "worst", 10, severity="critical"),
+    ]
+    answer = submit(rejected("C1"), duplicate("C2", "C1"), duplicate("C3", "C1"))
+    findings, *_ = judge(raws, answer)
+    f = findings["C1"]
+    assert (f.id, f.status, f.severity, f.problem) == (
+        "C1",
+        Status.needs_human,
+        "critical",
+        "worst",
+    )
+    assert f.reviewers == ["Alpha", "Beta", "Gamma"]
+    assert [findings[i].status for i in ("C2", "C3")] == [Status.duplicate] * 2
+
+
+def test_a_serious_claim_about_a_line_that_is_not_there_stays_rejected(judge):
+    findings, *_ = judge([raw("Alpha", "Ghost", 999, severity="critical")])
+    assert (findings["C1"].status, findings["C1"].disputed) == (Status.rejected, False)
+
+
+def test_a_serious_claim_that_was_confirmed_keeps_the_adjudicators_severity(judge):
+    findings, *_ = judge(
+        [raw("Alpha", "x", severity="critical")], submit(confirmed(severity="low"))
+    )
+    f = findings["C1"]
+    assert (f.status, f.severity, f.disputed) == (Status.confirmed, "low", False)
+
+
 def comment(identifier=1, **kw):
     base = {"id": identifier, "url": "u", "path": PATH, "severity": "high", "claim": "Old claim"}
     return EarlierComment.model_validate(base | {"commit": "", "fingerprint": ""} | kw)
@@ -490,6 +546,19 @@ def test_fixed_needs_the_file_to_have_changed(again, repo, path, status):
     asked = lane.payloads[1]["messages"][1]["content"]
     assert "Old claim" in asked
     assert f"C1: {PATH}: Crashes on an empty list" in asked
+
+
+@pytest.mark.parametrize(
+    ("severity", "status"),
+    [
+        ("critical", Status.needs_human),
+        ("high", Status.needs_human),
+        ("medium", Status.rejected),
+    ],
+)
+def test_a_serious_earlier_comment_is_not_closed_as_wrong(again, severity, status):
+    [earlier], *_ = again([comment(severity=severity)], submit(verdict("rejected")))
+    assert (earlier.status, earlier.reason) == (status, "read it")
 
 
 def test_an_earlier_comment_can_match_a_new_finding(again):
@@ -532,7 +601,7 @@ def test_one_stuck_recheck_does_not_stop_the_others(again, monkeypatch):
     monkeypatch.setattr("wisdom.adjudicate.MAX_STEPS", 3)
     silent = [{"role": "assistant", "content": "hm"}]
     answers = [*[silent] * 6, submit(verdict("rejected", "E2"))]
-    earlier, record, _ = again([comment(), comment(2)], *answers)
+    earlier, record, _ = again([comment(), comment(2, severity="medium")], *answers)
     assert [e.status for e in earlier] == [Status.unverified, Status.rejected]
     assert record.verified
 

@@ -31,6 +31,11 @@ class Severity(StrEnum):
         """0 is the most severe."""
         return list(Severity).index(self)
 
+    @property
+    def serious(self) -> bool:
+        """Whether it is critical or high."""
+        return self in (Severity.critical, Severity.high)
+
 
 class Status(StrEnum):
     """What adjudication decided."""
@@ -130,6 +135,7 @@ class Finding(Model):
     problem: str = ""
     impact: str = ""
     reason: str = ""  # why the adjudicator decided this, or why Wisdom downgraded it
+    disputed: bool = False  # the adjudicator rejected it, but a reviewer called it serious
     fix: str = ""
     replacement: str | None = None  # exact replacement for the anchored lines
     anchor: Anchor | None = None

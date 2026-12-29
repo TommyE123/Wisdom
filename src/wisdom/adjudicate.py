@@ -435,6 +435,7 @@ class Adjudicator:
         if any(f.status is Status.unverified for f in self.findings.values()):
             self.record.verified = False
         self._credit_duplicates(candidates)
+        self._question_rejections(candidates)
         self.record.duration_s = round(time.monotonic() - started, 1)
         self.record.usage = self.lane.recorded()
         findings = sorted(self.findings.values(), key=lambda f: (f.severity.rank, f.path, f.id))
@@ -523,6 +524,8 @@ class Adjudicator:
         status = d.status
         if status is Status.fixed and not self.repo.changed_since(comment.commit, comment.path):
             status = Status.needs_human  # a model's word is not enough
+        if status is Status.rejected and comment.severity.serious:
+            status = Status.needs_human  # it was confirmed before, so a person decides
         target = d.duplicate_of if status is Status.duplicate else None
         return comment.model_copy(
             update={"status": status, "reason": d.reason.strip(), "duplicate_of": target}
@@ -656,6 +659,21 @@ class Adjudicator:
             if candidate.id in lost:
                 self.findings[candidate.id] = _undecided(candidate)
                 self.record.verified = False
+
+    def _question_rejections(self, candidates: list[Candidate]) -> None:
+        """Leave a serious claim that the adjudicator rejected for a person, in the reviewer's words.
+
+        The reviewer's severity counts, because the adjudicator's may be low for the same wrong reason.
+        """
+        serious = [c for c in candidates if c.severity.serious]
+        for candidate in sorted(serious, key=lambda c: c.severity.rank):
+            own = self.findings[candidate.id]
+            finding = self.findings[own.duplicate_of or own.id]
+            if finding.status is Status.rejected and finding.reason != NOT_REAL:
+                claim = _undecided(candidate, Status.needs_human, finding.reason)
+                self.findings[finding.id] = claim.model_copy(
+                    update={"id": finding.id, "reviewers": finding.reviewers, "disputed": True}
+                )
 
 
 def _describe(candidate: Candidate) -> str:
