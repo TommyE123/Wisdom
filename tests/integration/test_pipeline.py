@@ -136,7 +136,9 @@ def test_full_flow(repo, pr, engine):
     assert [c["line"] for c in posted["comments"]] == [10]
     assert "```suggestion" in posted["comments"][0]["body"]
     assert "negative" in posted["body"]
-    assert "Adjudicator disagrees, please check:</b> The total is multiplied twice" in posted["body"]
+    assert (
+        "Adjudicator disagrees, please check:</b> The total is multiplied twice" in posted["body"]
+    )
 
 
 def test_one_reviewer_down_does_not_sink_the_review(repo, pr, engine):
