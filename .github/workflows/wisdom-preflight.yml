@@ -16,6 +16,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write # GitHub insists on this for the publishing job, which preflight skips.
+      statuses: write # The same, for the jobs that set the check.
     with:
       pr-number: ${{ github.event.pull_request.number }}
       preflight: true

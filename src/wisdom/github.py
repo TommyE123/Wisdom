@@ -325,6 +325,24 @@ def publish(
     return str(review["html_url"])
 
 
+def outcome(result: ReviewResult, config: Config) -> tuple[str, str]:
+    """The commit status for a finished review: its state, and a line of text."""
+    if not result.files_reviewed:
+        # The last reason only says that nothing was reviewed. Any other means code was missed.
+        if result.incomplete_reasons[:-1]:
+            return "error", "Not reviewed: files were too large or unreadable"
+        return "success", "Nothing to review"
+    result = recheck(result, config)
+    open_ones = (Status.confirmed, Status.needs_human, Status.unverified)
+    count = sum(f.status in open_ones for f in result.findings)
+    found = f"{count or 'no'} finding{'' if count == 1 else 's'}"
+    if result.verdict is Verdict.request_changes and config.publish.request_changes:
+        return "failure", f"Changes requested: {found}"
+    if not result.complete:
+        return "error", f"Incomplete review: {found}"
+    return "success", f"Reviewed: {found}"
+
+
 def _supersede(github: GitHub, number: int, own: list[dict[str, Any]], sha: str) -> None:
     """Dismiss our earlier requests for changes: GitHub keeps them blocking until then."""
     message = f"Superseded: Wisdom no longer finds a blocking problem at {sha[:12]}."

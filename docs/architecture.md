@@ -34,8 +34,9 @@
         v
   one GitHub review
 
- [seen and clear jobs: pull-requests: write, NO provider key; only for a comment]
-   post an owl once `resolve` accepts the request, and remove it at the end
+ [seen and clear jobs: pull-requests and statuses: write, NO provider key]
+   start a check once `resolve` accepts the request, and end it however the review ends
+   if the owner asked by comment, post an owl too, and remove it at the end
 ```
 
 ## Modules
@@ -143,10 +144,17 @@ outsider's comment cannot cancel or replace a running review. The job that talks
 write to GitHub. The job that writes to GitHub has no provider key and no PR source, and treats
 `result.json` as untrusted input.
 
-**An owl says a request was seen.** Two more small jobs post a comment when the owner asks for a
-review by comment, and remove it once the review is posted. It is a comment because GitHub has no
-owl reaction, and reactions need a permission that Wisdom otherwise does without. The jobs are
-separate so that `resolve` stays read-only, and they run no code of Wisdom's.
+**A check and an owl show that a review is running.** GitHub doesn't list a run started by a
+comment with the pull request's checks, because it belongs to the default branch. So two more
+small jobs set a commit status on the commit under review: `seen` starts it, and `clear` ends it
+whatever happened. For a request made by comment they also post an owl, and remove it once the
+review is posted. The owl is a comment because GitHub has no owl reaction. The jobs are separate
+so that `resolve` stays read-only, and they run no code of Wisdom's.
+
+**The check is information, not a gate.** Reviews are optional, so a required check would block
+every pull request that was never reviewed. A status also belongs to a commit, not to the base it
+was compared with, so it can't carry the rule that only a review against the default branch
+approves.
 
 **No server, no database.** Every run's `result.json` is a workflow artifact.
 

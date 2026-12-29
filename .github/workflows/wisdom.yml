@@ -30,6 +30,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write # Posts the review and the owl. The review job can't use it.
+      statuses: write # Shows the review as a check on the pull request.
     with:
       pr-number: ${{ github.event.issue.number || inputs.pr-number }}
       preflight: ${{ inputs.preflight || false }}

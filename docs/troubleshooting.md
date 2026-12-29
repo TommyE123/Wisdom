@@ -20,7 +20,7 @@ ticked. Errors appear at the top of the run's summary page.
 | Message                                          | What to do                                                                                                                                  |
 |--------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------|
 | `OPENROUTER_API_KEY is not set`                  | Add the secret, and pass it under `secrets:` in your workflow file                                                                          |
-| `requesting 'pull-requests: write'`              | Copy the `permissions:` block from the example. The setup check needs it too                                                                |
+| `requesting '...: write'`                        | Copy the `permissions:` block from the example. The setup check needs it too                                                                |
 | `workflow was not found`                         | Check the commit SHA in `uses:`, and that your repository allows outside actions                                                            |
 | `... is not offered by provider 'openrouter'`    | The adjudicator's model, or too many reviewers', was withdrawn. Choose another                                                              |
 | `could not load model prices`                    | The provider was unreachable. Run it again                                                                                                  |

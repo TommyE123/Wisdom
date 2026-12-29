@@ -13,7 +13,7 @@ from . import __version__, azure
 from .config import OVERLAY_ENV, ConfigError, load_config
 from .engine import Engine, EngineError
 from .gateway import Gateway
-from .github import GitHub, GitHubError, Trigger, publish, resolve
+from .github import GitHub, GitHubError, Trigger, outcome, publish, resolve
 from .models import PullRequest, ReviewResult
 from .pipeline import review, reviewable_files
 from .repo import Repo, RepoError
@@ -146,7 +146,8 @@ def cmd_publish(args: argparse.Namespace) -> int:
     url = publish(writer, result, config, trusted_base=trusted)
     if url:  # Empty when there was nothing to review.
         log.info("published %s", url)
-        _output({"url": url})
+    state, summary = outcome(result, config)
+    _output({"url": url, "state": state, "summary": summary})
     return 0
 
 
