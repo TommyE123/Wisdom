@@ -140,6 +140,20 @@ def test_rejected_findings_are_folded_with_the_reason():
     assert "Rejected" not in render(result(finding()))
 
 
+def test_a_serious_rejection_asks_for_a_check():
+    f = finding(
+        "C1", status="needs_human", disputed=True, title="Leaks @me", problem="No lock",
+        reason="The caller locks", impact="", anchor=None, line=12,
+    )  # fmt: skip
+    body = render(result(f, finding("C2", status="rejected", title="Taste")))
+    head = "<b>⚖️ Adjudicator disagrees, please check:</b> Leaks @\u200bme"
+    assert f"{head} (<code>shop/pricing.py:12</code>, high)" in body
+    assert "No lock\n\n**Why the adjudicator rejected it:** The caller locks" in body
+    assert "1 for you to judge" in body
+    assert body.index(head) < body.index("1 rejected finding, and why")
+    assert "To settle" not in body
+
+
 def test_a_rejected_path_cannot_add_markup():
     f = finding(
         status="rejected", title="Odd ` tick", path="@octocat <img src=x> <!-- x", anchor=None

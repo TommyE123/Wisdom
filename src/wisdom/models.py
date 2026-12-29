@@ -31,6 +31,11 @@ class Severity(StrEnum):
         """0 is the most severe."""
         return list(Severity).index(self)
 
+    @property
+    def serious(self) -> bool:
+        """Whether it is critical or high."""
+        return self in (Severity.critical, Severity.high)
+
 
 class Status(StrEnum):
     """What adjudication decided."""
@@ -124,12 +129,14 @@ class Finding(Model):
     status: Status
     reviewers: list[str]
     path: str
+    line: int = 0  # where the reviewer pointed, if nothing was verified; 0: unknown
     severity: Severity
     category: str
     title: str
     problem: str = ""
     impact: str = ""
     reason: str = ""  # why the adjudicator decided this, or why Wisdom downgraded it
+    disputed: bool = False  # the adjudicator rejected it, but a reviewer called it serious
     fix: str = ""
     replacement: str | None = None  # exact replacement for the anchored lines
     anchor: Anchor | None = None
@@ -187,6 +194,7 @@ class EarlierComment(Model):
     fingerprint: str
     status: Status = Status.unverified
     reason: str = ""
+    disputed: bool = False  # the adjudicator called it wrong, but it is serious
     duplicate_of: str | None = None  # a finding of this review
 
 

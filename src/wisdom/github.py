@@ -277,7 +277,9 @@ def _links(result: ReviewResult, comments: dict[int, dict[str, Any]]) -> dict[st
 
     A finding that the adjudicator matched with one of them counts, even if it quotes other lines.
     """
-    closed = {e.id for e in result.pr.earlier if e.status in (Status.fixed, Status.rejected)}
+    closed = {
+        e.id for e in result.pr.earlier if e.disputed or e.status in (Status.fixed, Status.rejected)
+    }
     current = {i: c for i, c in comments.items() if c.get("line") is not None and i not in closed}
     links = {str(marked_fingerprint(c["body"])): str(c["html_url"]) for c in current.values()}
     same = {e.duplicate_of: e.url for e in result.pr.earlier if e.id in current}

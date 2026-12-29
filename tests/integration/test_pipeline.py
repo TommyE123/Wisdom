@@ -110,7 +110,9 @@ def test_full_flow(repo, pr, engine):
     assert division.anchor
     assert (division.anchor.start_line, division.anchor.in_diff) == (10, True)
     assert found["A percent over 100 makes the price negative"].reviewers == ["Beta"]
-    assert [f.status for f in result.findings if f.reviewers == ["Gamma"]] == [Status.rejected]
+    [invented] = [f for f in result.findings if f.reviewers == ["Gamma"]]
+    # Claimed as critical, so the adjudicator's rejection is left for a person to check.
+    assert (invented.status, invented.disputed) == (Status.needs_human, True)
     assert result.verdict is Verdict.request_changes
 
     # The head commit's own rule file tried to exclude this file from review.
@@ -134,6 +136,9 @@ def test_full_flow(repo, pr, engine):
     assert [c["line"] for c in posted["comments"]] == [10]
     assert "```suggestion" in posted["comments"][0]["body"]
     assert "negative" in posted["body"]
+    assert (
+        "Adjudicator disagrees, please check:</b> The total is multiplied twice" in posted["body"]
+    )
 
 
 def test_one_reviewer_down_does_not_sink_the_review(repo, pr, engine):

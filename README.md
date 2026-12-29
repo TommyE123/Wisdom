@@ -16,7 +16,7 @@ read several reviews. Wisdom does the reading:
 
 - **Independent reviewers.** [Choose your own models][choose], two or more. None sees another's findings.
 - **No voting.** A real bug that only one model noticed is kept. A mistake that every model agrees on
-  is rejected.
+  is rejected. If a model called it critical or high, you are asked to check.
 - **Checked against the source.** To be confirmed, a finding must quote code that exists in the pull
   request's commit and be tied to a line it changed. Plain code checks that, not a model.
 - **Honest about gaps.** An incomplete review says so and never approves.
