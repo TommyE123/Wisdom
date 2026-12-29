@@ -746,6 +746,18 @@ def test_a_serious_comment_that_is_still_open_keeps_a_block(status, severity, li
     assert bool(fake.lifted) is lifted
 
 
+def test_a_comment_edited_while_the_review_ran_is_not_marked_as_fixed():
+    edited = noted()
+    edited["body"] = edited["body"].replace("Crashes on an empty list", "Leaks the session token")
+    assert edited != noted()
+    fake = FakeGitHub(comments=[edited], reviews=[mine("CHANGES_REQUESTED")])
+    review = rechecked(Status.fixed, comments=[noted()])
+    publish(fake.github, review, Config(publish=Publish(approve=True)), trusted_base=True)
+    [(method, _, posted)] = fake.writes
+    assert (method, posted["event"]) == ("POST", "COMMENT")
+    assert "1 earlier comment(s) still open" in posted["body"]
+
+
 def test_a_comment_posted_while_the_review_ran_counts_as_open():
     """A review asked for before an earlier one ended never saw what that one found."""
     fake = FakeGitHub(comments=[noted()], reviews=[mine("CHANGES_REQUESTED")])

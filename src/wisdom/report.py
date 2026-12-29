@@ -35,7 +35,10 @@ ZW = "\u200b"
 REVIEW_MARK = "<!-- wisdom:review:"
 _FINDING_MARK = re.compile(r"<!-- wisdom:finding:([0-9a-f]{16}) -->")
 
-_OLDER = "<details>\n<summary>🦉 Older Wisdom review. Open questions in it weren't checked again.</summary>"
+_OLDER = (
+    "<details>\n<summary>🦉 Older Wisdom review. "
+    "Only its comments on the code were checked again.</summary>"
+)
 
 # What we add to a comment besides the finding itself. Model text can't hold these: `clean` breaks tags.
 _ADDED = re.compile(r'<details>|<a href="|<sub>Found by |<!-- wisdom:')
