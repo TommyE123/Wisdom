@@ -24,7 +24,8 @@ changed.
 
 - **Mutation Testing** does a full run on pull requests that change the code, the tests or the
   mutation testing setup, and whenever you start it from the Actions tab. It comments with the score
-  next to the one on `main`. The run's artifact lists the survivors.
+  next to the one on `main`. Runs you start yourself, and pull requests from forks, show the score
+  only on the run's page. The run's artifact lists the survivors.
 - **Update Mutation Results** does a full run after each merge to `main`. If the score changed, it
   opens a pull request that updates `.github/badges/mutation.json` and merges itself once the
   required checks pass. The README badge and the comments read that file. On such a pull request, the

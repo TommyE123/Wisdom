@@ -66,11 +66,21 @@ def test_a_score_update_is_recognised(tmp_path):
         ([{"filename": "src/wisdom/cli.py"}], {}),
         ([{"filename": BADGE}, {"filename": "src/wisdom/cli.py"}], {}),
         ([{"filename": BADGE + ".bak"}], {}),
+        ([{"filename": BADGE + "\n"}], {}),
         ([{"filename": BADGE, "previous_filename": "src/wisdom/cli.py"}], {}),
         ([{"filename": BADGE}], {"event": "push"}),
         ([{"filename": BADGE}], {"fail": "1"}),
     ],
-    ids=["empty", "code", "score-and-code", "similar-name", "renamed", "push", "api-failure"],
+    ids=[
+        "empty",
+        "code",
+        "score-and-code",
+        "similar-name",
+        "newline",
+        "renamed",
+        "push",
+        "api-failure",
+    ],
 )
 def test_anything_else_gets_every_check(tmp_path, files, options):
     assert detect(tmp_path, files, **options) == "badge-only=false"

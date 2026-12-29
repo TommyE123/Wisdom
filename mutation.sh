@@ -15,8 +15,8 @@ mutmut() { uv run --locked --group mutation mutmut "$@"; }
 # Mutmut keeps old verdicts when only the tests change, so never reuse them.
 rm -rf mutants
 mutmut run "$@"
-# Hide what a focused run didn't select; grep exits 1 when nothing is left.
-mutmut results | grep -v ': not checked$' || true
+# Hide what a focused run didn't select.
+mutmut results | sed '/: not checked$/d'
 
 # A focused run scores only part of the code, so only a full run may update the badge.
 if [[ "$#" -eq 0 && "${UPDATE_MUTATION_BADGE:-}" == "1" ]]; then

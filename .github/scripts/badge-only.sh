@@ -10,9 +10,10 @@ badge_only=false
 if [[ "$EVENT_NAME" == "pull_request" ]]; then
   # filename and previous_filename: a rename must not hide the file it moved from.
   files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/${PR:-}/files" \
-    --jq '.[] | .filename, (.previous_filename // empty)') || files=
+    --jq '.[] | .filename, (.previous_filename // empty) | @json') || files=
+  # As JSON, because $(...) drops a newline at the end of a name.
   # Exact comparison, not a short-reading pipeline: a grep -q that exits early can break the pipe.
-  if [[ "$files" == ".github/badges/mutation.json" ]]; then
+  if [[ "$files" == '".github/badges/mutation.json"' ]]; then
     badge_only=true
   fi
 fi
