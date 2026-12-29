@@ -251,17 +251,17 @@ def _earlier(own: dict[int, dict[str, Any]]) -> list[EarlierComment]:
 def _still_there(result: ReviewResult, comments: dict[int, dict[str, Any]]) -> ReviewResult:
     """Bring the earlier comments up to date with what happened since the review started.
 
-    Those deleted or marked as fixed are left out. Those that another review has posted since are
-    added as unverified, because this one never checked them.
+    Those deleted or marked as fixed are left out. Those that were posted or edited since count as
+    unverified, because this review never checked what they say now.
     """
-    earlier = [
-        e.model_copy(update={"url": str(comments[e.id]["html_url"])})
-        for e in result.pr.earlier
-        if e.id in comments
-    ]
-    known = {e.id for e in earlier}
-    earlier += _earlier({i: c for i, c in comments.items() if i not in known})
-    return result.model_copy(update={"pr": result.pr.model_copy(update={"earlier": earlier})})
+    said = {"severity", "claim", "fingerprint"}
+    now = {e.id: e for e in _earlier(comments)}
+    for e in result.pr.earlier:
+        new = now.get(e.id)
+        if new and new.model_dump(include=said) == e.model_dump(include=said):
+            now[e.id] = e.model_copy(update={"url": new.url})
+    pr = result.pr.model_copy(update={"earlier": list(now.values())})
+    return result.model_copy(update={"pr": pr})
 
 
 def up_to_date(github: GitHub, result: ReviewResult) -> ReviewResult:

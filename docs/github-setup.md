@@ -47,9 +47,13 @@ Each new review also checks Wisdom's earlier comments on the code:
 - **Fixed:** the comment is edited to say so, with the original folded underneath.
 - **Still there, or unclear:** the review links to it, and Wisdom won't approve. If it is serious, an
   earlier request for changes stays too. If you don't mean to fix it, delete the comment. A comment
-  that another review posts while this one runs counts as unclear.
+  that is posted or edited while the review runs counts as unclear.
 - **Older reviews** are folded once a complete review replaces them, except one that is still
   requesting changes.
+
+Only comments on the code are checked again. Some findings appear only in the text of a review, for
+example because the code isn't part of the change. If the next review misses one of those, only the
+folded review still shows it.
 
 After a rebase or an amended commit, Wisdom may no longer have the version a comment was about. It
 then can't tell that the file changed, so it leaves the comment open.
