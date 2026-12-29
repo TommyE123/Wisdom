@@ -48,16 +48,17 @@ def functions(source: str) -> list[tuple[str, int, int]]:
     return found
 
 
-def touched(path: str, *, old: bool) -> set[str]:
-    """The functions with a changed line, as they are now or as they were before."""
-    lines: set[int] = set()
-    for hunk in HUNK.finditer(git("diff", "--no-renames", "-U0", BASE, "HEAD", "--", path)):
-        start, count = hunk.group(1, 2) if old else hunk.group(3, 4)
-        size = int(count or 1)
-        # Size 0: nothing on this side. In the new code, lines were removed between this one and the next.
-        lines.update(range(int(start), int(start) + (size if old or size else 2)))
-    source = git("show", f"{BASE if old else 'HEAD'}:{path}") if lines else ""
-    return {name for name, first, last in functions(source) if lines & set(range(first, last + 1))}
+def touched(path: str) -> set[str]:
+    """The functions with a line that was added, changed or removed."""
+    hunks = HUNK.findall(git("diff", "--no-renames", "-U0", BASE, "HEAD", "--", path))
+    found = set()
+    for commit, side in ((BASE, 0), ("HEAD", 2)):
+        lines = {int(h[side]) + n for h in hunks for n in range(int(h[side + 1] or 1))}
+        source = git("show", f"{commit}:{path}") if lines else ""
+        found |= {
+            name for name, first, last in functions(source) if lines & {*range(first, last + 1)}
+        }
+    return found
 
 
 def changed(main: dict[str, Any]) -> list[str]:
@@ -70,7 +71,7 @@ def changed(main: dict[str, Any]) -> list[str]:
         (path, re.sub(r"^x(_|ǁ.*ǁ)", "", name))
         for path in paths
         if fnmatch.fnmatch(path, "tests/*test_*.py")
-        for name in touched(path, old=True)
+        for name in touched(path)
     }
     weaker = {
         function
@@ -85,7 +86,7 @@ def changed(main: dict[str, Any]) -> list[str]:
     # Only names made from this source reach the command line, never text from main.json.
     for path in git("ls-files", "src/*.py").splitlines():
         module = path.removeprefix("src/").removesuffix(".py").removesuffix("/__init__")
-        code = touched(path, old=False) if path in paths else set()
+        code = touched(path) if path in paths else set()
         for name in sorted({name for name, _, _ in functions(git("show", f"HEAD:{path}"))}):
             function = f"{module.replace('/', '.')}.{name}"
             if name in code:
@@ -108,8 +109,7 @@ def read_results(picked: list[str]) -> dict[str, Any]:
     from mutmut.mutation.diff_apply import get_diff_for_mutant  # noqa: PLC0415
     from mutmut.stats import status_by_exit_code  # noqa: PLC0415
 
-    exact = set(picked)
-    patterns = re.compile("|".join(fnmatch.translate(p) for p in picked if "*" in p) or r"(?!)")
+    patterns = re.compile("|".join(map(fnmatch.translate, picked)))
     results: dict[str, str] = {}
     missed: dict[str, dict[str, Any]] = {}
     generated = 0
@@ -124,7 +124,7 @@ def read_results(picked: list[str]) -> dict[str, Any]:
         data.load()
         generated += len(data.exit_code_by_key)
         for name, code in data.exit_code_by_key.items():
-            if name not in exact and not patterns.match(name):
+            if not patterns.match(name):
                 continue
             results[name] = status_by_exit_code[code]
             if results[name] in {"survived", "no tests"}:
@@ -169,9 +169,11 @@ def run(part: int, parts: int, *, quick: bool) -> None:
             process.wait(timeout=QUICK_LIMIT if quick else None)
         except subprocess.TimeoutExpired:
             stopped = True
-            os.killpg(process.pid, signal.SIGINT)  # Mutmut keeps what it has finished
-            process.wait(timeout=30)
+            os.killpg(process.pid, signal.SIGKILL)  # Mutmut saves each result as it goes
+            process.wait()
         output = read_results(picked)
+        if stopped and not output["results"]:
+            output["results"] = {"all": "not checked"}  # before Mutmut had listed any
         # Mutmut also fails if nothing matches, such as when only a decorated function changed.
         if process.returncode and not stopped and (output["results"] or not output["generated"]):
             sys.exit(process.returncode)
@@ -219,15 +221,17 @@ def comment(parts: list[dict[str, Any]]) -> None:
         new = "" if parts[0]["main"] is None else " that `main` doesn't have"
         print(f"⚠️ **The tests miss {len(missed)} mistake(s){new}.**")
         print("Improve the tests, or say why a mistake doesn't matter.")
+        if parts[0]["main"] is None:
+            print(
+                "There are no results from `main` to compare with, so older misses are listed too."
+            )
     for miss in missed[:MAX_LISTED]:
         place = f"{miss['file']}:{miss['line']}" if miss["line"] else miss["file"]
         print(f"\n`{place}`\n\n````diff\n{miss['change']}\n````")
     if len(missed) > MAX_LISTED:
         print(f"\nAnd {len(missed) - MAX_LISTED} more, in the run's files.")
     if tried < len(statuses):
-        print(f"\n⏱️ Time ran out after {tried} of {len(statuses)}. The nightly run tests the rest.")
-    if statuses and parts[0]["main"] is None:
-        print("\nThere are no results from `main` to compare with, so older misses are listed too.")
+        print(f"\n⏱️ Time ran out after {tried}. The nightly run tests the rest.")
     print(f"\n<sub>Tried {tried} mistakes in the changed code. Never blocks a merge.</sub>")
 
 

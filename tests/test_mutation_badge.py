@@ -188,6 +188,7 @@ MAIN = {
         (("src/wisdom/shop.py", "    @old\n", ""), ["xǁShopǁbuy"]),
         (("src/wisdom/shop.py", "    @old\n", "    @old\n    @cache\n"), ["xǁShopǁbuy"]),
         (("tests/test_shop.py", "assert 1", "assert True"), ["xǁShopǁbuy 1", "xǁShopǁbuy 12"]),
+        (("tests/test_shop.py", "    assert 3", "    return\n    assert 3"), ["x_total 3"]),
         (("tests/test_shop.py", "def test_total():\n    assert 3\n", ""), ["x_total 3"]),
         (("tests/test_shop.py", "assert 3\n", "assert 3\n\ndef test_new():\n    pass\n"), []),
         (("tests/test_shop.py", "    return 1", "    return 2"), []),
@@ -200,6 +201,7 @@ MAIN = {
         "removed-decorator",
         "decorator",
         "test-changed",
+        "test-line-added",
         "test-removed",
         "test-added",
         "helper",
@@ -287,7 +289,7 @@ def test_the_comment_lists_what_is_newly_missed(mutation, capsys):
     text = capsys.readouterr().out
     assert "miss 1 mistake" in text
     assert "`src/wisdom/shop.py:7`\n\n````diff\n-a\n+b\n````" in text
-    assert "after 2 of 3" in text
+    assert "after 2." in text
 
 
 def test_copies_of_a_mistake_in_different_parts_are_counted_together(mutation, capsys):
@@ -309,7 +311,7 @@ def test_an_unfinished_run_is_not_called_clean(mutation, capsys):
     [
         ({"a": "killed"}, {}, "✅"),
         ({}, {}, "Nothing to test"),
-        ({"a": "killed"}, {"main": None}, "no results from `main`"),
+        ({"a": "survived"}, {"missed": {"a": miss("-a")}, "main": None}, "no results from `main`"),
     ],
 )
 def test_the_comment_says_why_nothing_is_listed(mutation, capsys, results, more, expected):

@@ -65,6 +65,7 @@ jobs:
       - name: Test what changed
         env:
           PART: ${{ matrix.part }}/${{ strategy.job-total }}
+          UV_NO_SYNC: "1" # mutation.sh would otherwise build and install the project
         run: |
           uv sync --locked --no-build --no-install-project --group mutation
           .venv/bin/python .github/scripts/mutation.py run --part "$PART" --changed
