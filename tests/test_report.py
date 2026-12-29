@@ -56,6 +56,13 @@ def test_untrusted_text_cannot_open_a_block_or_decode_to_a_mention():
     assert clean("if (a && b)") == "if (a && b)"
 
 
+@pytest.mark.parametrize("kind", ["NOTE", "caution"])
+def test_prose_cannot_draw_a_box_like_ours(kind):
+    quoted = clean(f"The guide says:\n\n> [!{kind}]\n> Keep this")
+    assert f"[!{kind}]" not in quoted
+    assert plain(quoted) == quoted  # and none of it is lost where our own box is taken out
+
+
 def test_a_comment_is_checked_again_without_who_found_it_or_what_to_replace():
     step = {"source": "a", "target": "b", "text": "c"}
     f = finding(replacement="return 0", steps=[step, step], fix="Return 0 for @nobody")
