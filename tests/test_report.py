@@ -518,14 +518,16 @@ def test_a_later_review_lists_what_is_open_and_what_was_fixed():
     review.pr.earlier = [
         earlier("fixed"),
         earlier("confirmed"),
+        earlier("duplicate", line=9),  # matched with a finding that can't stand in for it
         earlier("unverified", line=0),
         earlier("fixed", commit=review.pr.head_sha),  # nothing has changed since, so not credible
     ]
     body = render(review)
-    assert "> 2 still open from before · 1 fixed\n" in body
+    assert "> 3 still open from before · 1 fixed\n" in body
     link = '<a href="https://old"><b>'
     still, fixed = body[body.index("| | Still open") :].split("| | Fixed since the last review |")
     where = "<br><sub>Low · <code>shop/a.py"
     assert f"| 🔵 | {link}Off by &#124; one</b></a>{where}:3</code> · still there</sub> |" in still
+    assert f"{where}:9</code> · still there</sub> |" in still
     assert f"{where}</code> · may still be there</sub> |" in still
     assert f"| ✅ | {link}<s>Off by &#124; one</s></b></a><br><sub>Now &lt; 5</sub> |" in fixed

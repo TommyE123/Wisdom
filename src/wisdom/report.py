@@ -456,7 +456,8 @@ def _earlier(result: ReviewResult) -> list[Entry]:
     entries = []
     for c in still_open(result.pr.earlier, result.findings):
         icon, severity = SEVERITY[c.severity].split(" ")
-        state = "still there" if c.status is Status.confirmed else "may still be there"
+        known = c.status in (Status.confirmed, Status.duplicate)
+        state = "still there" if known else "may still be there"
         row = _row(icon, _title_was(c), c.url, severity, _code(_where_was(c)), state)
         entries.append(Entry(STILL_OPEN, row, row))
     for c in _fixed(result):

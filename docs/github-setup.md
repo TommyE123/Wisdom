@@ -65,14 +65,18 @@ this yet.
 ### The check on the pull request
 
 While a review runs, the pull request shows a check named `Wisdom`, on the commit being reviewed. It
-always ends, and links to the review:
+ends however the review ends, and links to the review, or to the run if none was posted:
 
 | Check   | Meaning                                                                         |
 |---------|---------------------------------------------------------------------------------|
 | Pending | The review is running, or waiting for an earlier one                            |
 | Success | The review finished, or there was nothing to review. It may still have findings |
-| Failure | Wisdom requested changes                                                        |
+| Failure | Wisdom's verdict is to request changes, even if the review is incomplete        |
 | Error   | The review is incomplete, failed or was cancelled, or a file couldn't be read   |
+
+If GitHub won't let Wisdom request changes, the review is posted as a comment, but the check still
+says Failure. If GitHub refuses the final update, the check stays pending and the run shows a
+warning. Another review of the same commit replaces it.
 
 Don't make it a required check. Reviews are optional, so that would block every pull request you never
 asked Wisdom to review.

@@ -77,18 +77,19 @@ ASSETS = frozenset(
 
 def still_open(earlier: list[EarlierComment], findings: list[Finding]) -> list[EarlierComment]:
     """Earlier comments that may still be right, and that no finding of this review stands for."""
-    unsettled = (Status.confirmed, Status.needs_human, Status.unverified)
+    settled = (Status.fixed, Status.rejected)
 
     def raised(c: EarlierComment) -> bool:
-        # The same code can hold two bugs, so a lesser one can't stand in for a serious one.
+        # A lesser finding can't stand in for a serious comment: the same code can hold two bugs, and
+        # the adjudicator can match the wrong ones.
         return any(
-            f.status is Status.confirmed
-            and f.fingerprint == c.fingerprint
+            f.status in (Status.confirmed, Status.needs_human)
+            and (f.id == c.duplicate_of or f.fingerprint == c.fingerprint)
             and f.severity.rank <= c.severity.rank
             for f in findings
         )
 
-    return [c for c in earlier if c.status in unsettled and not raised(c)]
+    return [c for c in earlier if c.status not in settled and not raised(c)]
 
 
 def decide(

@@ -492,7 +492,12 @@ class Adjudicator:
                 answer = self.session.run(
                     RECHECK, self._verify_prompt(batch), partial(self._problems, batch)
                 )
-                decided |= {d.id: d for d in answer.decisions if not self._recheck_problem(d)}
+                asked = {c.id for c in batch}  # an answer about any other wasn't checked
+                decided |= {
+                    d.id: d
+                    for d in answer.decisions
+                    if d.id in asked and not self._recheck_problem(d)
+                }
         except AdjudicationError as exc:
             log.warning("could not recheck every earlier comment: %s", exc)
         self.earlier = [self._outcome(c, decided.get(key)) for key, c in numbered.items()]

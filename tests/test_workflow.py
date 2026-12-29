@@ -1,7 +1,14 @@
 """The reusable workflow and its examples."""
 
+import json
+import os
 import re
+import subprocess
+import sys
+import textwrap
 from pathlib import Path
+
+import pytest
 
 from wisdom.config import Config, parse_config
 
@@ -95,11 +102,77 @@ def test_the_owl_gives_the_same_reason_as_the_check():
     assert 'body="🦉 $SUMMARY. [See the run]($run)."' in owl
 
 
-def test_an_older_review_leaves_a_newer_ones_check_alone():
+FAKE_GH = """\
+import json, os, pathlib, subprocess, sys
+log = pathlib.Path(os.environ["STATUSES"])
+statuses, args = json.loads(log.read_text()), sys.argv[1:]
+if "--jq" in args:
+    if os.environ.get("UNREADABLE"):
+        sys.exit(1)
+    jq = ["jq", "-r", args[args.index("--jq") + 1]]
+    sys.exit(subprocess.run(jq, input=json.dumps(statuses), text=True).returncode)
+new = dict(a.split("=", 1) for flag, a in zip(args, args[1:]) if flag == "-f")
+log.write_text(json.dumps([new, *statuses]))
+"""
+
+
+def _status(state: str, url: str) -> dict[str, str]:
+    return {"context": "Wisdom", "state": state, "target_url": url}
+
+
+RUNS = "https://github.com/o/r/actions/runs"
+OLDER, NEWER = _status("pending", f"{RUNS}/1"), _status("pending", f"{RUNS}/2")
+DONE = _status("success", "another-review")
+
+
+@pytest.mark.parametrize(
+    ("statuses", "unreadable", "written"),
+    [
+        ([OLDER], "", True),
+        ([NEWER, OLDER], "", False),
+        ([DONE, NEWER, OLDER], "", False),
+        ([_status("error", "another-review"), NEWER, OLDER], "", False),
+        # The newer one was cancelled, so it has no review to show.
+        ([_status("error", f"{RUNS}/2"), NEWER, OLDER], "", True),
+        # Re-run after a newer review ended.
+        ([OLDER, DONE, NEWER, OLDER], "", True),
+        # `seen` couldn't start the check, with and without an earlier review.
+        ([], "", True),
+        ([DONE, _status("pending", f"{RUNS}/0")], "", True),
+        ([OLDER], "yes", True),
+    ],
+)
+def test_a_review_ends_the_check_unless_a_newer_one_has_it(
+    tmp_path: Path, statuses: list[dict[str, str]], unreadable: str, written: bool
+):
     end = REVIEW.split("- name: End the check")[1].split("\n      - name:")[0]
-    guard, write = end.split('[[ -n $pending && $pending != "$run" ]]')
-    assert 'select(.context == "Wisdom" and .state == "pending").target_url' in guard
-    assert write.index("exit 0") < write.index("/statuses/$HEAD_SHA")
+    gh = tmp_path / "gh"
+    gh.write_text(f"#!{sys.executable}\n{FAKE_GH}", encoding="utf-8")
+    gh.chmod(0o755)
+    log = tmp_path / "statuses.json"
+    log.write_text(json.dumps(statuses), encoding="utf-8")
+    env = {
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "STATUSES": str(log),
+        "UNREADABLE": unreadable,
+        "GITHUB_SERVER_URL": "https://github.com",
+        "GITHUB_REPOSITORY": "o/r",
+        "GITHUB_RUN_ID": "1",
+        "HEAD_SHA": "abc",
+        "RESULT": "success",
+        "STATE": "failure",
+        "SUMMARY": "Changes requested: 1 finding",
+        "REVIEW_URL": "older-review",
+    }
+    script = textwrap.dedent(end.split("run: |\n")[1])
+    subprocess.run(["bash", "-e", "-c", script], env=env, check=True)  # noqa: S603, S607
+
+    after = json.loads(log.read_text(encoding="utf-8"))
+    if not written:
+        assert after == statuses
+        return
+    assert after[1:] == statuses
+    assert (after[0]["state"], after[0]["target_url"]) == ("failure", "older-review")
 
 
 def test_only_the_jobs_without_code_or_keys_can_set_the_check():

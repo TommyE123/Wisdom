@@ -259,6 +259,13 @@ def _still_there(result: ReviewResult, comments: dict[int, dict[str, Any]]) -> R
     return result.model_copy(update={"pr": result.pr.model_copy(update={"earlier": earlier})})
 
 
+def without_deleted(github: GitHub, result: ReviewResult) -> ReviewResult:
+    """The result as `publish` sees it, so that the check counts the same comments as the review."""
+    if not result.pr.earlier:
+        return result
+    return _still_there(result, _own_comments(github, result.pr.number))
+
+
 def _links(result: ReviewResult, comments: dict[int, dict[str, Any]]) -> dict[str, str]:
     """Fingerprint to URL of our comments that still sit on the current diff.
 
