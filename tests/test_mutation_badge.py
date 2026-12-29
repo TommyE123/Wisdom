@@ -297,13 +297,8 @@ def test_copies_of_a_mistake_in_different_parts_are_counted_together(mutation, c
     assert "miss 1 mistake" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize(
-    "unfinished",
-    [part({"a": "killed", "b": "not checked"}), part({}, lost=["src/wisdom/shop.py"])],
-    ids=["not-checked", "lost"],
-)
-def test_an_unfinished_run_is_not_called_clean(mutation, capsys, unfinished):
-    mutation.comment([part({"c": "killed"}), unfinished])
+def test_an_unfinished_run_is_not_called_clean(mutation, capsys):
+    mutation.comment([part({"c": "killed"}), part({"a": "killed", "b": "not checked"})])
     text = capsys.readouterr().out
     assert "✅" not in text
     assert "Time ran out" in text

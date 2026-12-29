@@ -67,8 +67,7 @@ jobs:
           PART: ${{ matrix.part }}/${{ strategy.job-total }}
         run: |
           uv sync --locked --no-build --no-install-project --group mutation
-          .venv/bin/python .github/scripts/mutation.py run \
-            --part "$PART" --changed --limit 170
+          .venv/bin/python .github/scripts/mutation.py run --part "$PART" --changed
 
       - name: Upload the results
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

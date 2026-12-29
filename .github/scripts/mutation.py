@@ -2,7 +2,7 @@
 
 mutation.py run --part 2/5                      one part of a full run, for the nightly score
 mutation.py run --part 2/3 --changed            one part of a quick run: only what a pull request
-            [--limit SECONDS]                   changed, on its merge commit
+                                                changed, on its merge commit
 mutation.py combine                             the nightly results: main.json and stats.json
 mutation.py comment                             the pull request comment, on standard output
 
@@ -27,6 +27,7 @@ HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", re.MULTILINE)
 CAUGHT = ("killed", "timeout")
 MAX_LISTED = 40
 BASE = "HEAD^1"
+QUICK_LIMIT = 170  # seconds
 
 
 def git(*args: str) -> str:
@@ -112,13 +113,12 @@ def read_results(picked: list[str]) -> dict[str, Any]:
     results: dict[str, str] = {}
     missed: dict[str, dict[str, Any]] = {}
     generated = 0
-    lost = []
     for meta in sorted(Path("mutants/src").rglob("*.meta")):
         path = meta.relative_to("mutants").with_suffix("")
         try:
             json.loads(meta.read_text(encoding="utf-8"))
-        except ValueError:  # stopped while Mutmut was writing it, which Mutmut reads as no results
-            lost.append(str(path))
+        except ValueError:  # stopped while Mutmut was writing it; counts as one unfinished result
+            results[str(path)] = "not checked"
             continue
         data = SourceFileMutationData(path=path)
         data.load()
@@ -137,7 +137,7 @@ def read_results(picked: list[str]) -> dict[str, Any]:
                         line for line in diff if re.match(r"[-+](?!--|\+\+)", line)
                     ),
                 }
-    return {"generated": generated, "results": results, "missed": missed, "lost": lost}
+    return {"generated": generated, "results": results, "missed": missed}
 
 
 def new_misses(missed: dict[str, Any], main_missed: dict[str, Any]) -> dict[str, Any]:
@@ -156,7 +156,7 @@ def new_misses(missed: dict[str, Any], main_missed: dict[str, Any]) -> dict[str,
     return new
 
 
-def run(part: int, parts: int, limit: int | None, *, quick: bool) -> None:
+def run(part: int, parts: int, *, quick: bool) -> None:
     """Test one part, and write part.json."""
     main_file = Path("main.json")
     main = json.loads(main_file.read_text(encoding="utf-8")) if main_file.exists() else {}
@@ -166,7 +166,7 @@ def run(part: int, parts: int, limit: int | None, *, quick: bool) -> None:
         process = subprocess.Popen(["./mutation.sh", *picked], start_new_session=True)  # noqa: S603
         stopped = False
         try:
-            process.wait(timeout=limit)
+            process.wait(timeout=QUICK_LIMIT if quick else None)
         except subprocess.TimeoutExpired:
             stopped = True
             os.killpg(process.pid, signal.SIGINT)  # Mutmut keeps what it has finished
@@ -206,17 +206,15 @@ def comment(parts: list[dict[str, Any]]) -> None:
     """Print what a quick run found."""
     statuses = [status for part in parts for status in part["results"].values()]
     tried = len(statuses) - statuses.count("not checked")
-    lost = sorted({path for part in parts for path in part.get("lost", [])})
-    done = tried == len(statuses) and not lost
     # All the parts together, because copies of one mistake can be in different parts.
     found = {name: miss for part in parts for name, miss in part["missed"].items()}
     missed = list(new_misses(found, parts[0]["main"] or {}).values())
     missed.sort(key=lambda miss: (miss["file"], miss["line"] or 0))
     print("### 🧬 Mutation check\n")
-    if not statuses and not lost:
+    if not statuses:
         print("Nothing to test: no function changed, and no test that `main` relies on.")
     elif not missed:
-        print("✅ Nothing newly missed." if done else "Nothing newly missed so far.")
+        print("✅ Nothing newly missed." if tried == len(statuses) else "Nothing new so far.")
     else:
         new = "" if parts[0]["main"] is None else " that `main` doesn't have"
         print(f"⚠️ **The tests miss {len(missed)} mistake(s){new}.**")
@@ -228,8 +226,6 @@ def comment(parts: list[dict[str, Any]]) -> None:
         print(f"\nAnd {len(missed) - MAX_LISTED} more, in the run's files.")
     if tried < len(statuses):
         print(f"\n⏱️ Time ran out after {tried} of {len(statuses)}. The nightly run tests the rest.")
-    if lost:
-        print(f"\n⏱️ Time ran out while saving, so these aren't covered: {', '.join(lost)}.")
     if statuses and parts[0]["main"] is None:
         print("\nThere are no results from `main` to compare with, so older misses are listed too.")
     print(f"\n<sub>Tried {tried} mistakes in the changed code. Never blocks a merge.</sub>")
@@ -242,13 +238,12 @@ def main() -> None:
     runner = commands.add_parser("run")
     runner.add_argument("--part", required=True, help="such as 2/5, with at most 10 parts")
     runner.add_argument("--changed", action="store_true")
-    runner.add_argument("--limit", type=int)
     commands.add_parser("combine")
     commands.add_parser("comment")
     args = parser.parse_args()
     if args.command == "run":
         part, parts = map(int, args.part.split("/"))
-        run(part, parts, args.limit, quick=args.changed)
+        run(part, parts, quick=args.changed)
     else:
         files = sorted(Path("parts").glob("*/part.json"))
         loaded = [json.loads(file.read_text(encoding="utf-8")) for file in files]
