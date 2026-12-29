@@ -27,7 +27,6 @@ HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", re.MULTILINE)
 CAUGHT = ("killed", "timeout")
 MAX_LISTED = 40
 BASE = "HEAD^1"
-MUTANT = re.compile(r"[\w.]+__mutmut_\d+")
 
 
 def git(*args: str) -> str:
@@ -65,27 +64,34 @@ def changed(main: dict[str, Any]) -> list[str]:
 
     Everything in a changed function, and what main catches with a test that was changed or removed.
     """
-    code: set[str] = set()
-    tests: set[tuple[str, str]] = set()
-    for path in git("diff", "--no-renames", "--name-only", BASE, "HEAD").splitlines():
-        if path.startswith("src/") and path.endswith(".py") and Path(path).exists():
-            module = path.removeprefix("src/").removesuffix(".py").replace("/", ".")
-            module = module.removesuffix(".__init__")
-            code |= {f"{module}.{name}" for name in touched(path, old=False)}
-        elif fnmatch.fnmatch(path, "tests/*test_*.py"):
-            names = {re.sub(r"^x(_|ǁ.*ǁ)", "", name) for name in touched(path, old=True)}
-            tests |= {(path, name) for name in names}
+    paths = git("diff", "--no-renames", "--name-only", BASE, "HEAD").splitlines()
+    tests = {
+        (path, re.sub(r"^x(_|ǁ.*ǁ)", "", name))
+        for path in paths
+        if fnmatch.fnmatch(path, "tests/*test_*.py")
+        for name in touched(path, old=True)
+    }
     weaker = {
         function
         for function, ids in main.get("tests", {}).items()
         if any((i.split("::")[0], i.split("::")[-1].split("[")[0]) in tests for i in ids)
     }
-    caught = [
-        n
-        for n in main.get("caught", [])
-        if MUTANT.fullmatch(n) and n.rpartition("__mutmut_")[0] in weaker - code
-    ]
-    return [f"{function}__mutmut_*" for function in sorted(code)] + caught
+    caught: dict[str, list[int]] = collections.defaultdict(list)
+    for name in main.get("caught", []):
+        function, _, number = name.rpartition("__mutmut_")
+        caught[function].append(int(number))
+    picked = []
+    # Only names made from this source reach the command line, never text from main.json.
+    for path in git("ls-files", "src/*.py").splitlines():
+        module = path.removeprefix("src/").removesuffix(".py").removesuffix("/__init__")
+        code = touched(path, old=False) if path in paths else set()
+        for name in sorted({name for name, _, _ in functions(git("show", f"HEAD:{path}"))}):
+            function = f"{module.replace('/', '.')}.{name}"
+            if name in code:
+                picked.append(f"{function}__mutmut_*")
+            elif function in weaker:
+                picked += [f"{function}__mutmut_{number}" for number in caught[function]]
+    return picked
 
 
 def in_part(names: list[str], part: int, parts: int) -> list[str]:
