@@ -69,11 +69,13 @@
       "minimumReleaseAgeBehaviour": "timestamp-optional"
     },
     {
-      "description": "OpenCodeReview is the review engine. Keep it on one exact version and give every upgrade, of any size, its own PR, because even a patch can change its flags, output format or prompts. Merge only once the integration tests pass against the proposed version.",
+      "description": "OpenCodeReview is the review engine. Keep it on one exact version and give every upgrade, of any size, its own PR, because even a patch can change its flags, output format or prompts. Merge only once the integration tests pass against the proposed version. Keep this after the general rule.",
       "matchPackageNames": ["@alibaba-group/**"],
       "groupName": "OpenCodeReview engine",
       "rangeStrategy": "pin",
       "separateMinorPatch": true,
+      "automerge": false,
+      "minimumReleaseAge": "7 days",
       "addLabels": ["engine"]
     },
     {
