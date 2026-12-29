@@ -489,9 +489,13 @@ class Adjudicator:
             for i in range(0, len(candidates), BATCH_SIZE):
                 batch = candidates[i : i + BATCH_SIZE]
                 log.info("rechecking %s", ", ".join(c.id for c in batch))
-                answer = self.session.run(
-                    RECHECK, self._verify_prompt(batch), partial(self._problems, batch)
-                )
+                try:
+                    answer = self.session.run(
+                        RECHECK, self._verify_prompt(batch), partial(self._problems, batch)
+                    )
+                except NoAnswerError as exc:  # as in _verify_batches
+                    log.warning("could not recheck every earlier comment: %s", exc)
+                    continue
                 asked = {c.id for c in batch}  # an answer about any other wasn't checked
                 decided |= {
                     d.id: d

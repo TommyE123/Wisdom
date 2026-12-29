@@ -51,7 +51,8 @@ Each new review also checks Wisdom's earlier comments on the code:
 
 - **Fixed:** the comment is edited to say so, with the original folded underneath.
 - **Still there, or unclear:** the review links to it, and Wisdom won't approve. If it is serious, an
-  earlier request for changes stays too. If you don't mean to fix it, delete the comment.
+  earlier request for changes stays too. If you don't mean to fix it, delete the comment. A comment
+  that another review posts while this one runs counts as unclear.
 - **Older reviews** are folded once a complete review replaces them, except one that is still
   requesting changes.
 
