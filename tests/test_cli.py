@@ -82,7 +82,7 @@ def test_the_summary_goes_to_the_workflow_page(wisdom, local, tmp_path, monkeypa
     page = tmp_path / "summary.md"
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(page))
     assert wisdom("review", *local, "--out", tmp_path / "r.json") == 0
-    assert "## 🦉 Wisdom: 🛑 Request changes" in page.read_text()
+    assert "## 🦉 Wisdom: fix before merging" in page.read_text()
 
 
 def test_a_key_quoted_by_a_model_is_redacted(wisdom, local, tmp_path, monkeypatch, fake_engine):

@@ -42,6 +42,11 @@ provider was down, is still published. It says what is missing and never approve
 
 ### Reviewing the same pull request again
 
+A review opens with what to do, then lists its findings with links to the code, the serious ones
+first. **Fix with Claude** opens [Claude Code](https://claude.ai/code) with the pull request filled
+in. Nothing starts until you send it, and it runs on your own Claude plan. Ignore the link if you
+don't use Claude.
+
 Each new review also checks Wisdom's earlier comments on the code:
 
 - **Fixed:** the comment is edited to say so, with the original folded underneath.

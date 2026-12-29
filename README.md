@@ -28,7 +28,7 @@ read several reviews. Wisdom does the reading:
 
 ## What you get
 
-![A simulated review: two confirmed bugs, one drawn as a diagram, and a question for a person][sample]
+![A simulated review that lists its findings, and a comment on the code with a diagram][sample]
 
 *A simulated example. Wisdom's own code wrote the layout; the pull request and findings are made up,
 and the line with the cost and time is left out. Findings on changed lines become comments on the

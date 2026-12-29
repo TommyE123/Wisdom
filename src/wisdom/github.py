@@ -20,6 +20,7 @@ from .report import (
     inline_comment,
     is_inline,
     marked_fingerprint,
+    on_the_diff,
     render,
     run_id,
     without_diagrams,
@@ -31,7 +32,7 @@ if TYPE_CHECKING:
 log = logging.getLogger("wisdom")
 PAGE = 100
 BOT = "github-actions[bot]"
-type Attempt = tuple[Verdict, set[str], list[dict[str, Any]]]
+type Attempt = tuple[Verdict, dict[str, str], list[dict[str, Any]]]
 _SLUG = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?")
 _REPO = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$")
 
@@ -347,14 +348,16 @@ def publish(
 
     open_comments = _links(result, comments_now)
     seen = set(open_comments)
-    comments, inline = [], set()
+    comments, inline = [], {}
     for finding in result.findings:
-        if is_inline(finding) and finding.fingerprint not in seen:
+        if finding.anchor and is_inline(finding) and finding.fingerprint not in seen:
             seen.add(finding.fingerprint)
-            inline.add(finding.id)
-            comments.append(inline_comment(finding, policy.show_reviewers))
+            inline[finding.id] = on_the_diff(result.pr, finding.anchor)
+            comments.append(inline_comment(finding, policy.show_reviewers, result.pr))
 
-    def post(event: Verdict, inline: set[str], comments: list[dict[str, Any]]) -> dict[str, Any]:
+    def post(
+        event: Verdict, inline: dict[str, str], comments: list[dict[str, Any]]
+    ) -> dict[str, Any]:
         body = render(
             result, show_reviewers=policy.show_reviewers, inline=inline,
             already_open=open_comments, notes=notes,
@@ -374,7 +377,7 @@ def publish(
     # allow. It means nothing was created, so posting again cannot duplicate the review.
     fallback = Verdict.comment if event is Verdict.approve else event
     attempt: Attempt = (event, inline, comments)
-    simpler: list[Attempt] = [(fallback, set(), []), (Verdict.comment, set(), [])]
+    simpler: list[Attempt] = [(fallback, {}, []), (Verdict.comment, {}, [])]
     while True:
         try:
             review = post(*attempt)

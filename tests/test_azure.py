@@ -106,7 +106,8 @@ def test_findings_go_on_their_lines_and_the_summary_goes_last():
     }
     assert "Crashes on an empty list" in fake.bodies()[0]
     assert "threadContext" not in summary
-    assert "see the comment on the code" in fake.bodies()[1]
+    assert f'<a href="{PAGE}1"><b>Crashes on an empty list' in fake.bodies()[1]
+    assert not any("[!" in body or "claude.ai" in body for body in fake.bodies())
     assert (comment["status"], summary["status"]) == ("active", "active")
 
 
@@ -132,7 +133,7 @@ def test_a_later_review_links_to_the_comment_already_there():
     fake.publish(result(finding()))
     fake.publish(result(finding(), started_at="2026-01-02T00:00:00+00:00"))
     assert len(fake.threads) == 3
-    assert f"[see the earlier comment]({PAGE}1)" in fake.bodies()[2]
+    assert f'<a href="{PAGE}1"><b>Crashes on an empty list' in fake.bodies()[2]
 
 
 def test_a_copied_marker_does_not_hide_a_finding():
@@ -163,7 +164,7 @@ def test_a_finding_that_cannot_go_on_its_line_is_in_the_summary(state):
 def test_an_edited_artifact_cannot_look_like_a_clean_review():
     fake = FakeAzure()
     fake.publish(result(finding(), verdict="APPROVE", reviewers=[]))
-    assert "Request changes" in fake.bodies()[-1]
+    assert "fix before merging" in fake.bodies()[-1]
     assert "This review is incomplete" in fake.bodies()[-1]
 
 

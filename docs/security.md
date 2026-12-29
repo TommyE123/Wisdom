@@ -28,6 +28,9 @@ Its design keeps those three apart.
   Anyone can copy the hidden marker, so a marker from another account is ignored. Only its own comments
   and reviews are ever edited, but someone with write access can edit them too, so the judge treats
   their text as untrusted.
+- **Links to Claude hold only Wisdom's own words**, the pull request's number and repository, and a
+  hidden marker. Claude then reads the review itself, whose text came from models, so read what it
+  proposes before you accept it.
 - **Every action is pinned to a full commit SHA.** Wisdom's own code comes from the exact commit you
   pinned.
 
