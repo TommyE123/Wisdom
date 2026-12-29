@@ -237,7 +237,9 @@ def test_publish_reads_the_base_configuration_and_posts_as_the_app(wisdom, monke
 
     monkeypatch.setattr(cli, "_github", client)
     monkeypatch.setattr(
-        cli, "publish", lambda *args, **kw: used.append((args[0].token, args[2], kw))
+        cli,
+        "publish",
+        lambda *args, **kw: used.append((args[0].token, args[2], kw)) or ("", args[1]),
     )
     monkeypatch.setenv("WISDOM_APP_TOKEN", "app-token")
     monkeypatch.setenv("WISDOM_CONFIG", "the overlay")
