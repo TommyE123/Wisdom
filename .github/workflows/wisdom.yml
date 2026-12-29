@@ -1,5 +1,4 @@
-# Wisdom reviewing its own pull requests. Off until the repository variable WISDOM_ENABLED is "true"
-# and the OPENROUTER_API_KEY secret exists.
+# Wisdom reviewing its own pull requests. Needs the OPENROUTER_API_KEY secret.
 #
 # There is no `pull_request` trigger. The local reference below would then run the pull request's own
 # version of Wisdom with the provider key. These two events use the version on the default branch,
@@ -25,7 +24,6 @@ permissions: {}
 jobs:
   wisdom:
     name: Wisdom
-    if: vars.WISDOM_ENABLED == 'true'
     uses: ./.github/workflows/review.yml
     permissions:
       contents: read
