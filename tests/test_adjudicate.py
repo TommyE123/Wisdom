@@ -512,6 +512,15 @@ def test_a_claim_can_repeat_one_rejected_in_an_earlier_batch(judge, monkeypatch)
     assert record.verified
 
 
+def test_an_earlier_rejection_cannot_be_changed_by_a_duplicate(judge, monkeypatch):
+    monkeypatch.setattr("wisdom.adjudicate.BATCH_SIZE", 1)
+    raws = [raw("Alpha", "First", 9), raw("Beta", "Again", 10)]
+    changed_mind = submit(confirmed("C1"), duplicate("C2", "C1"))
+    findings, _, lane = judge(raws, submit(rejected("C1")), changed_mind, submit(confirmed("C2")))
+    assert "C2: C1 is already decided" in told(lane, 2)
+    assert [findings[i].status for i in ("C1", "C2")] == [Status.rejected, Status.confirmed]
+
+
 @pytest.mark.parametrize(
     ("message", "title"),
     [

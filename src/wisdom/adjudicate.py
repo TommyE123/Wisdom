@@ -145,7 +145,7 @@ intent, configuration or external behaviour. Say exactly what a person must chec
 pre-existing and unaffected by this change. Also anything that is merely a matter of taste.
 - duplicate: the same underlying defect as another listed id, even one that you reject or have rejected. Set \
 duplicate_of instead of giving the same answer twice. Two different defects on the same line are not \
-duplicates. If a claim shows that an earlier rejection was wrong, decide it by itself.
+duplicates. If a claim shows that an earlier rejection was wrong, give the claim its own status instead.
 
 Set severity yourself from real impact, ignoring the claimed one: critical = exploitable security hole, data \
 loss or outage; high = wrong behaviour in normal use; medium = wrong behaviour in edge cases; low = minor.
@@ -606,6 +606,8 @@ class Adjudicator:
         known = d.duplicate_of in self.findings or target is not None
         if not known or d.duplicate_of == d.id:
             return "duplicate_of must name another listed id"
+        if target and d.duplicate_of in self.findings:  # it would be ignored, and this claim lost
+            return f"{d.duplicate_of} is already decided. If that was wrong, give this id its own status"
         if target and target.status is Status.duplicate:
             return "duplicate_of must point at the original, not at another duplicate"
         return ""
