@@ -14,8 +14,19 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Tells a pull request that only updates the mutation score from every other one. If this job fails,
+  # badge-only is empty and everything runs.
+  changes:
+    name: Changes
+    permissions:
+      contents: read
+      pull-requests: read # Lists the pull request's changed files
+    uses: ./.github/workflows/badge-only-check.yml
+
   megalinter:
     name: MegaLinter
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.badge-only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
