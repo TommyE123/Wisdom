@@ -1,4 +1,5 @@
 import os
+import shutil
 import subprocess
 from socketserver import BaseServer
 from typing import TYPE_CHECKING
@@ -132,10 +133,10 @@ def commit(path: Path, files: dict[str, str], *, remove: tuple[str, ...] = ()) -
     return git(path, "rev-parse", "HEAD")
 
 
-@pytest.fixture
-def checkout(tmp_path: Path) -> tuple[Path, str, str]:
-    """A repository with the base commit checked out, as in production."""
-    path = tmp_path / "repo"
+@pytest.fixture(scope="session")
+def template(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, str, str]:
+    """Built once and copied by `checkout`: building it takes nine git commands."""
+    path = tmp_path_factory.mktemp("template") / "repo"
     path.mkdir()
     git(path, "init", "-q", "-b", "main")
     base = commit(path, BASE)
@@ -143,6 +144,13 @@ def checkout(tmp_path: Path) -> tuple[Path, str, str]:
     head = commit(path, HEAD, remove=("docs/old.md",))
     git(path, "checkout", "-q", base)
     return path, base, head
+
+
+@pytest.fixture
+def checkout(template: tuple[Path, str, str], tmp_path: Path) -> tuple[Path, str, str]:
+    """A repository with the base commit checked out, as in production."""
+    source, base, head = template
+    return shutil.copytree(source, tmp_path / "repo"), base, head
 
 
 @pytest.fixture
