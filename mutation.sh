@@ -8,11 +8,11 @@ set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
-# Some mutants loop forever and fill the memory, which has killed GitHub's machine. This limits each
+# Some mutants loop forever and fill the memory, which can kill GitHub's machine. This limits each
 # process to 3 GB. macOS has no such limit.
 ulimit -v $((3 * 1024 * 1024)) 2>/dev/null || true
 
-# If the machine dies anyway, the log shows whether it ran out of memory.
+# If the machine still dies, the log shows whether it ran out of memory.
 if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
   vmstat --timestamp --unit M 30 &
   trap 'kill "$!" 2>/dev/null || true' EXIT

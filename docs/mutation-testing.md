@@ -20,6 +20,10 @@ uv run --group mutation mutmut show <name>     # what a mutant changed
 `mutation.sh` always starts from nothing, because Mutmut keeps old verdicts when only the tests have
 changed.
 
+Some mutants loop forever and fill the memory, so `mutation.sh` limits each process to 3 GB. Mutmut
+calls the ones that hit the limit killed, suspicious or a segfault, and only killed counts as caught.
+On GitHub, the log shows the memory in use every 30 seconds.
+
 ## In GitHub
 
 **Mutation Testing** is a quick check on pull requests that change the code, the tests or the mutation
@@ -44,10 +48,6 @@ Actions tab:
 - If the score dropped, it is still saved, and then the run fails so that you notice.
 - If a machine dies, **Re-run failed jobs** repeats only its part.
 - If `main` moves during a run, the score isn't saved until the next night.
-
-Some mistakes make the code loop forever and fill the memory, so `mutation.sh` limits each process to
-3 GB. Mutmut calls those mutants suspicious or a segfault, and they don't count as caught. On GitHub,
-the log shows the memory in use every 30 seconds.
 
 ### The token it needs
 
