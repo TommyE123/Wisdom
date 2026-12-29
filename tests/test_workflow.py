@@ -29,9 +29,10 @@ def test_the_pull_request_is_never_checked_out():
     refs = re.findall(r"^ +ref: (.+)$", REVIEW, re.MULTILINE)
     wisdom, base = "fromJSON(toJSON(job)).workflow_sha", "needs.resolve.outputs.base"
     assert set(refs) == {f"${{{{ {ref} }}}}" for ref in (wisdom, base)}
-    assert REVIEW.count("uses: actions/checkout@") == len(refs)
-    kept = re.findall(r"^ +persist-credentials: (.+)$", REVIEW, re.MULTILINE)
-    assert kept == ["false"] * len(refs)
+    checkouts = [s for s in re.split(r"\n +- ", REVIEW) if "uses: actions/checkout@" in s]
+    assert len(checkouts) == len(refs)
+    for step in checkouts:
+        assert re.search(r"^ +persist-credentials: false$", step, re.MULTILINE)
 
 
 def test_the_engine_is_installed_without_running_its_scripts():
