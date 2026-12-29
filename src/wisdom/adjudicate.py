@@ -699,6 +699,7 @@ def _undecided(
         status=status,
         reviewers=[candidate.reviewer],
         path=candidate.path,
+        line=candidate.start_line,
         severity=candidate.severity,
         category=candidate.category,
         title=candidate.message.split("\n")[0][:100],

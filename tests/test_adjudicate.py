@@ -475,6 +475,7 @@ def test_a_serious_claim_is_left_for_a_person_when_rejected(judge, claimed, stat
     assert (f.status, f.disputed, f.reason) == (status, disputed, "the caller guards it")
     if disputed:  # in the reviewer's words and with its severity, not the adjudicator's
         assert (f.severity, f.title, f.problem) == (claimed, "Can crash", "Can crash")
+        assert (f.path, f.line) == (PATH, 10)
     assert record.verified
 
 

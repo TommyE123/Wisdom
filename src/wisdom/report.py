@@ -150,7 +150,7 @@ def run_id(result: ReviewResult) -> str:
 
 def _where(finding: Finding) -> str:
     if not finding.anchor:
-        return code_span(finding.path)
+        return code_span(f"{finding.path}:{finding.line}" if finding.line else finding.path)
     a = finding.anchor
     span = str(a.start_line) if a.start_line == a.end_line else f"{a.start_line}-{a.end_line}"
     return code_span(f"{a.path}:{span}")

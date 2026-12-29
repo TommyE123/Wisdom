@@ -129,6 +129,7 @@ class Finding(Model):
     status: Status
     reviewers: list[str]
     path: str
+    line: int = 0  # where the reviewer pointed, if nothing was verified; 0: unknown
     severity: Severity
     category: str
     title: str
