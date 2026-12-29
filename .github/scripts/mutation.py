@@ -51,8 +51,8 @@ def touched(base: str, path: str, *, old: bool) -> set[str]:
     for hunk in HUNK.finditer(git("diff", "--no-renames", "-U0", base, "HEAD", "--", path)):
         start, count = hunk.group(1, 2) if old else hunk.group(3, 4)
         size = int(count or 1)
-        # Size 0: nothing on this side. In the new code, lines were removed after this one.
-        lines.update(range(int(start), int(start) + (size if old else max(size, 1))))
+        # Size 0: nothing on this side. In the new code, lines were removed between this one and the next.
+        lines.update(range(int(start), int(start) + (size if old or size else 2)))
     source = git("show", f"{base if old else 'HEAD'}:{path}") if lines else ""
     return {name for name, first, last in functions(source) if lines & set(range(first, last + 1))}
 
@@ -99,8 +99,14 @@ def read_results(picked: list[str]) -> dict[str, Any]:
     results: dict[str, str] = {}
     missed: dict[str, dict[str, Any]] = {}
     generated = 0
+    lost = []
     for meta in sorted(Path("mutants/src").rglob("*.meta")):
         path = meta.relative_to("mutants").with_suffix("")
+        try:
+            json.loads(meta.read_text(encoding="utf-8"))
+        except ValueError:  # stopped while Mutmut was writing it, which Mutmut reads as no results
+            lost.append(str(path))
+            continue
         data = SourceFileMutationData(path=path)
         data.load()
         generated += len(data.exit_code_by_key)
@@ -118,16 +124,16 @@ def read_results(picked: list[str]) -> dict[str, Any]:
                         line for line in diff if re.match(r"[-+](?!--|\+\+)", line)
                     ),
                 }
-    return {"generated": generated, "results": results, "missed": missed}
+    return {"generated": generated, "results": results, "missed": missed, "lost": lost}
 
 
-def new_misses(missed: dict[str, Any], main: dict[str, Any]) -> dict[str, Any]:
+def new_misses(missed: dict[str, Any], main_missed: dict[str, Any]) -> dict[str, Any]:
     """The misses that main doesn't have, whatever number Mutmut gives them."""
 
     def key(item: tuple[str, dict[str, Any]]) -> tuple[str, str]:
         return item[0].rpartition("__mutmut_")[0], item[1]["change"]
 
-    known = collections.Counter(map(key, main.get("missed", {}).items()))
+    known = collections.Counter(map(key, main_missed.items()))
     new = {}
     for item in missed.items():
         if known[key(item)]:
@@ -157,8 +163,7 @@ def run(part: int, parts: int, base: str | None, limit: int | None) -> None:
         if process.returncode and not stopped and (output["results"] or not output["generated"]):
             sys.exit(process.returncode)
     if base:
-        output["missed"] = new_misses(output["missed"], main)
-        output["compared"] = bool(main)
+        output["main"] = main.get("missed")
     else:
         stats = json.loads(Path("mutants/mutmut-stats.json").read_text(encoding="utf-8"))
         output["tests"] = stats["tests_by_mangled_function_name"]
@@ -188,17 +193,20 @@ def comment(parts: list[dict[str, Any]]) -> None:
     """Print what a quick run found."""
     statuses = [status for part in parts for status in part["results"].values()]
     tried = len(statuses) - statuses.count("not checked")
-    missed = [miss for part in parts for miss in part["missed"].values()]
+    lost = sorted({path for part in parts for path in part.get("lost", [])})
+    done = tried == len(statuses) and not lost
+    # All the parts together, because copies of one mistake can be in different parts.
+    found = {name: miss for part in parts for name, miss in part["missed"].items()}
+    missed = list(new_misses(found, parts[0]["main"] or {}).values())
     missed.sort(key=lambda miss: (miss["file"], miss["line"] or 0))
     print("### 🧬 Mutation check\n")
-    if not statuses:
+    if not statuses and not lost:
         print("Nothing to test: no function changed, and no test that `main` relies on.")
     elif not missed:
-        print(
-            "✅ Nothing newly missed." if tried == len(statuses) else "Nothing newly missed so far."
-        )
+        print("✅ Nothing newly missed." if done else "Nothing newly missed so far.")
     else:
-        print(f"⚠️ **The tests miss {len(missed)} mistake(s) that `main` doesn't have.**")
+        new = "" if parts[0]["main"] is None else " that `main` doesn't have"
+        print(f"⚠️ **The tests miss {len(missed)} mistake(s){new}.**")
         print("Improve the tests, or say why a mistake doesn't matter.")
     for miss in missed[:MAX_LISTED]:
         place = f"{miss['file']}:{miss['line']}" if miss["line"] else miss["file"]
@@ -207,7 +215,9 @@ def comment(parts: list[dict[str, Any]]) -> None:
         print(f"\nAnd {len(missed) - MAX_LISTED} more, in the run's files.")
     if tried < len(statuses):
         print(f"\n⏱️ Time ran out after {tried} of {len(statuses)}. The nightly run tests the rest.")
-    if not all(part.get("compared", True) for part in parts):
+    if lost:
+        print(f"\n⏱️ Time ran out while saving, so these aren't covered: {', '.join(lost)}.")
+    if parts[0]["main"] is None:
         print("\nThere are no results from `main` to compare with, so older misses are listed too.")
     print(f"\n<sub>Tried {tried} mistakes in the changed code. Never blocks a merge.</sub>")
 

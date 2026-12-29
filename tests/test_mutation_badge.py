@@ -139,6 +139,7 @@ BEFORE = {
         LIMIT = 1
 
         class Shop:
+            @old
             def buy(self):
                 return 1
 
@@ -184,7 +185,8 @@ MAIN = {
         (("src/wisdom/shop.py", "LIMIT = 1", "LIMIT = 2"), []),
         (("src/wisdom/shop.py", "total():\n    return 1", "total():\n    return 2"), ["x_total"]),
         (("src/wisdom/shop.py", "        a = 1\n", ""), ["xǁShopǁsell"]),
-        (("src/wisdom/shop.py", "    def buy", "    @cache\n    def buy"), ["xǁShopǁbuy"]),
+        (("src/wisdom/shop.py", "    @old\n", ""), ["xǁShopǁbuy"]),
+        (("src/wisdom/shop.py", "    @old\n", "    @old\n    @cache\n"), ["xǁShopǁbuy"]),
         (("tests/test_shop.py", "assert 1", "assert True"), ["xǁShopǁbuy 1", "xǁShopǁbuy 12"]),
         (("tests/test_shop.py", "def test_total():\n    assert 3\n", ""), ["x_total 3"]),
         (("tests/test_shop.py", "assert 3\n", "assert 3\n\ndef test_new():\n    pass\n"), []),
@@ -195,6 +197,7 @@ MAIN = {
         "constant",
         "function",
         "removed-line",
+        "removed-decorator",
         "decorator",
         "test-changed",
         "test-removed",
@@ -245,7 +248,7 @@ def miss(change, line=1):
 
 
 def test_a_miss_that_main_also_has_is_not_new(mutation):
-    main = {"missed": {"m.x_a__mutmut_1": miss("-a\n+b"), "m.x_b__mutmut_1": miss("-c\n+d")}}
+    main = {"m.x_a__mutmut_1": miss("-a\n+b"), "m.x_b__mutmut_1": miss("-c\n+d")}
     missed = {
         "m.x_a__mutmut_7": miss("-a\n+b", line=9),  # the same mistake with another number
         "m.x_a__mutmut_8": miss("-a\n+b"),  # main has it only once
@@ -256,7 +259,8 @@ def test_a_miss_that_main_also_has_is_not_new(mutation):
 
 
 def part(results, missed=(), **more):
-    return {"generated": 3, "tests": {}, "results": results, "missed": dict(missed)} | more
+    given = {"generated": 3, "tests": {}, "main": {}, "results": results, "missed": dict(missed)}
+    return given | more
 
 
 def test_the_parts_are_put_together(mutation, tmp_path, monkeypatch):
@@ -286,9 +290,23 @@ def test_the_comment_lists_what_is_newly_missed(mutation, capsys):
     assert "after 2 of 3" in text
 
 
-def test_an_unfinished_run_is_not_called_clean(mutation, capsys):
-    mutation.comment([part({"a": "killed", "b": "not checked"})])
-    assert "✅" not in capsys.readouterr().out
+def test_copies_of_a_mistake_in_different_parts_are_counted_together(mutation, capsys):
+    main = {"m.x_a__mutmut_1": miss("-a\n+b")}
+    names = ["m.x_a__mutmut_1", "m.x_a__mutmut_2"]
+    mutation.comment([part({n: "survived"}, {n: miss("-a\n+b")}, main=main) for n in names])
+    assert "miss 1 mistake" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "unfinished",
+    [part({"a": "killed", "b": "not checked"}), part({}, lost=["src/wisdom/shop.py"])],
+    ids=["not-checked", "lost"],
+)
+def test_an_unfinished_run_is_not_called_clean(mutation, capsys, unfinished):
+    mutation.comment([part({"c": "killed"}), unfinished])
+    text = capsys.readouterr().out
+    assert "✅" not in text
+    assert "Time ran out" in text
 
 
 @pytest.mark.parametrize(
@@ -296,7 +314,7 @@ def test_an_unfinished_run_is_not_called_clean(mutation, capsys):
     [
         ({"a": "killed"}, {}, "✅"),
         ({}, {}, "Nothing to test"),
-        ({"a": "killed"}, {"compared": False}, "no results from `main`"),
+        ({"a": "killed"}, {"main": None}, "no results from `main`"),
     ],
 )
 def test_the_comment_says_why_nothing_is_listed(mutation, capsys, results, more, expected):
