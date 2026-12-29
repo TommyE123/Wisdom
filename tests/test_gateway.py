@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from wisdom.config import Config, ConfigError, parse_config
-from wisdom.gateway import REQUEST_TIMEOUT_S, Gateway, parse_price
+from wisdom.gateway import REQUEST_TIMEOUT_S, Gateway, Price, parse_price
 
 from .conftest import CONFIG, KEY
 
@@ -543,6 +543,16 @@ def test_the_output_a_nearly_spent_budget_still_covers():
         for budget in lane._budgets:
             budget.spent = 1.0
         assert lane._affordable(1000, 10_000) == 0
+
+
+def test_a_long_prompt_is_allowed_less_output_when_it_costs_more():
+    with gateway(lambda r: reply()) as g:
+        lane = g.adjudicator
+        lane._price = Price(4e-6, 20e-6, ((2000, 4e-6, 40e-6),))
+        for budget in lane._budgets:
+            budget.limit, budget.spent = 1.00001, 0.9
+        assert lane._affordable(1999, 10_000) == 4599  # $0.092014 left, at $20 a million
+        assert lane._affordable(2000, 10_000) == 2299  # $0.09201 left, at $40 a million
 
 
 @pytest.mark.parametrize(
