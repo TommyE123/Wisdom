@@ -30,16 +30,20 @@ def test_the_pull_request_is_never_checked_out():
     wisdom, base = "fromJSON(toJSON(job)).workflow_sha", "needs.resolve.outputs.base"
     assert set(refs) == {f"${{{{ {ref} }}}}" for ref in (wisdom, base)}
     assert REVIEW.count("uses: actions/checkout@") == len(refs)
-    assert REVIEW.count("persist-credentials: false") == len(refs)
+    kept = re.findall(r"^ +persist-credentials: (.+)$", REVIEW, re.MULTILINE)
+    assert kept == ["false"] * len(refs)
 
 
 def test_the_engine_is_installed_without_running_its_scripts():
-    assert re.findall(r"npm \w+(?: \S+)?", REVIEW) == ["npm ci --ignore-scripts"]
+    # The whole command, because a later flag could turn the scripts back on.
+    install = "npm ci --ignore-scripts --no-audit --no-fund --prefix wisdom/engine"
+    assert re.findall(r"npm .+", REVIEW) == [install]
 
 
 def test_each_job_can_write_only_what_it_needs():
-    assert "\npermissions: {}\n" in REVIEW
-    assert "write-all" not in REVIEW
+    # Every job lists its permissions one per line, so none is missed below.
+    headers = re.findall(r"^ *permissions:.*$", REVIEW, re.MULTILINE)
+    assert headers == ["permissions: {}"] + ["    permissions:"] * 5
     jobs = re.split(r"\n(?=  \w+:\n)", REVIEW.split("\njobs:")[1])[1:]
     writes = {
         job.split(":")[0].strip(): re.findall(r"^      ([\w-]+): write", job, re.MULTILINE)
