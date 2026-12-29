@@ -751,7 +751,7 @@ def test_a_comment_posted_while_the_review_ran_counts_as_open():
     fake = FakeGitHub(comments=[noted()], reviews=[mine("CHANGES_REQUESTED")])
     publish(fake.github, result(), Config(publish=Publish(approve=True)), trusted_base=True)
     assert fake.writes[0][2]["event"] == "COMMENT"
-    assert "1 earlier comment(s) still open" in fake.writes[0][2]["body"]
+    assert "1 still open from before" in fake.writes[0][2]["body"]
     assert fake.lifted == []
 
 
