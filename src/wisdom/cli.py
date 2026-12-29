@@ -13,7 +13,7 @@ from . import __version__, azure
 from .config import OVERLAY_ENV, ConfigError, load_config
 from .engine import Engine, EngineError
 from .gateway import Gateway
-from .github import GitHub, GitHubError, Trigger, outcome, publish, resolve
+from .github import GitHub, GitHubError, Trigger, outcome, publish, resolve, up_to_date
 from .models import PullRequest, ReviewResult
 from .pipeline import review, reviewable_files
 from .repo import Repo, RepoError
@@ -143,10 +143,10 @@ def cmd_publish(args: argparse.Namespace) -> int:
         )
     trusted = args.trusted_base == "true"
     writer = _github(args, os.environ.get("WISDOM_APP_TOKEN", ""))
+    state, summary = outcome(up_to_date(writer, result), config)
     url = publish(writer, result, config, trusted_base=trusted)
     if url:  # Empty when there was nothing to review.
         log.info("published %s", url)
-    state, summary = outcome(result, config)
     _output({"url": url, "state": state, "summary": summary})
     return 0
 

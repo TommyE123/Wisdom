@@ -6,9 +6,10 @@ import pytest
 
 from wisdom.config import DEFAULT_PATH, Config, ConfigError, Publish
 from wisdom.github import BOT, GitHub, GitHubError, Trigger, outcome, publish, resolve
-from wisdom.report import REVIEW_MARK, finding_mark, run_id
+from wisdom.models import Status
+from wisdom.report import REVIEW_MARK, inline_comment, marked_fingerprint, run_id
 
-from .factories import HEAD, finding, result, run
+from .factories import HEAD, PATH, finding, result, run
 
 
 class FakeGitHub:
@@ -65,6 +66,10 @@ class FakeGitHub:
         return httpx.Response(200, json=items[(page - 1) * 100 : page * 100])
 
     @property
+    def lifted(self):
+        return [w[1] for w in self.writes if w[1].endswith("/dismissals")]
+
+    @property
     def github(self):
         github = GitHub(
             "acme/shop", "token", client=httpx.Client(transport=httpx.MockTransport(self))
@@ -78,6 +83,23 @@ def mine(state="COMMENTED", mark="0", **kw):
     user = {"login": kw.pop("login", BOT)}
     body = f"x {REVIEW_MARK}{mark} -->"
     return {"id": 5, "state": state, "body": body, "html_url": "old", "user": user} | kw
+
+
+def noted(f=None, **kw):
+    """A comment on the code from an earlier review."""
+    body = inline_comment(f or finding(), show_reviewers=True)["body"]
+    base = {"id": 70, "body": body, "line": 10, "path": PATH, "html_url": "https://old"}
+    return base | {"original_commit_id": "e" * 40, "user": {"login": BOT}} | kw
+
+
+def rechecked(status, *findings, comments, head=HEAD, **kw):
+    """A result whose adjudicator gave every earlier comment one status."""
+    fake = FakeGitHub(comments=comments, head=head)
+    pr, _ = resolve(fake.github, 7, Trigger("workflow_dispatch", "owner"))
+    assert pr
+    update = {"status": status, "reason": "The list is checked first"} | kw
+    earlier = [e.model_copy(update=update) for e in pr.earlier]
+    return result(*findings, pr=pr.model_copy(update={"earlier": earlier}))
 
 
 def test_one_review_with_inline_comments():
@@ -197,13 +219,7 @@ def test_publishing_twice_posts_once():
 
 def test_open_comment_is_linked_not_repeated():
     f = finding()
-    comment = {
-        "body": finding_mark(f),
-        "line": 10,
-        "html_url": "https://old",
-        "user": {"login": BOT},
-    }
-    fake = FakeGitHub(comments=[comment])
+    fake = FakeGitHub(comments=[noted(f)])
     publish(fake.github, result(f), Config())
     body = fake.writes[0][2]
     assert body["comments"] == []
@@ -214,13 +230,7 @@ def test_open_comment_is_linked_not_repeated():
 @pytest.mark.parametrize("change", [{"line": None}, {"user": {"login": "mallory"}}])
 def test_outdated_or_foreign_markers_do_not_suppress_a_finding(change):
     f = finding()
-    comment = {
-        "body": finding_mark(f),
-        "line": 10,
-        "html_url": "u",
-        "user": {"login": BOT},
-    } | change
-    fake = FakeGitHub(comments=[comment])
+    fake = FakeGitHub(comments=[noted(f, **change)])
     publish(fake.github, result(f), Config())
     assert len(fake.writes[0][2]["comments"]) == 1
 
@@ -229,7 +239,7 @@ def test_old_request_for_changes_is_dismissed_once_clean():
     reviews = [mine("CHANGES_REQUESTED"), mine("CHANGES_REQUESTED", login="human", id=6)]
     fake = FakeGitHub(reviews=reviews)
     publish(fake.github, result(), Config(), trusted_base=True)
-    assert [w[1] for w in fake.writes] == ["pulls/7/reviews", "pulls/7/reviews/5/dismissals"]
+    assert fake.lifted == ["pulls/7/reviews/5/dismissals"]
 
 
 def test_incomplete_review_does_not_lift_a_block():
@@ -246,7 +256,7 @@ def test_block_stays_while_a_serious_question_is_open(severity, lifted):
     question = finding(status="needs_human", severity=severity)
     publish(fake.github, result(question), Config(), trusted_base=True)
     assert fake.writes[0][2]["event"] == "COMMENT"
-    assert (len(fake.writes) == 2) is lifted
+    assert bool(fake.lifted) is lifted
 
 
 def test_block_stays_while_a_blocking_finding_remains():
@@ -367,18 +377,17 @@ def test_a_closed_pull_request_is_not_reviewed():
 def test_switching_to_an_app_keeps_earlier_reviews():
     """Old comments are linked, and the old account's block is lifted."""
     f = finding(severity="low")
-    comment = {"body": finding_mark(f), "line": 10, "html_url": "https://old"}
     fake = FakeGitHub(
         app="my-wisdom",
         reviews=[
             mine("CHANGES_REQUESTED"),
             mine("CHANGES_REQUESTED", login="my-wisdom[bot]", id=6),
         ],
-        comments=[comment | {"user": {"login": BOT}}],
+        comments=[noted(f)],
     )
     publish(fake.github, result(f), Config(), trusted_base=True)
     assert fake.writes[0][2]["comments"] == []
-    assert [w[1] for w in fake.writes[1:]] == [
+    assert fake.lifted == [
         "pulls/7/reviews/5/dismissals",
         "pulls/7/reviews/6/dismissals",
     ]
@@ -542,7 +551,7 @@ def test_every_old_request_for_changes_is_dismissed_even_if_one_fails():
 
     client = httpx.Client(transport=httpx.MockTransport(flaky))
     publish(GitHub("acme/shop", "t", client=client), result(), Config(), trusted_base=True)
-    [_, failed, (method, path, body)] = fake.writes
+    [_, failed, (method, path, body), *_] = fake.writes
     assert failed[1] == "failed"
     assert (method, path) == ("PUT", "pulls/7/reviews/9/dismissals")
     assert body == {
@@ -653,7 +662,8 @@ def test_publishing_again_retries_only_what_that_result_should_lift():
     reviews = published_after(mine("CHANGES_REQUESTED"), later=[newer])
     fake = FakeGitHub(reviews=reviews)
     publish(fake.github, result(), Config(), trusted_base=True)
-    assert [w[1] for w in fake.writes] == ["pulls/7/reviews/5/dismissals"]
+    assert fake.lifted == ["pulls/7/reviews/5/dismissals"]
+    assert fake.writes[-1][1] == "pulls/7/reviews/5"  # and folds it, but not the newer one
 
 
 @pytest.mark.parametrize(("head", "trusted"), [("d" * 40, True), (HEAD, False)])
@@ -661,3 +671,197 @@ def test_publishing_again_lifts_nothing_once_it_no_longer_applies(head, trusted)
     fake = FakeGitHub(reviews=published_after(mine("CHANGES_REQUESTED")), head=head)
     publish(fake.github, result(), Config(), trusted_base=trusted)
     assert fake.writes == []
+
+
+def test_resolve_passes_on_only_our_own_comments():
+    comments = [
+        noted(),
+        noted(id=71, line=None),
+        noted(id=72, user={"login": "mallory"}),
+        noted(id=73, body="Thanks, fixed."),
+    ]
+    trigger = Trigger("workflow_dispatch", "owner")
+    pr, _ = resolve(FakeGitHub(comments=comments).github, 7, trigger)
+    assert pr
+    assert [(e.id, e.line, e.commit) for e in pr.earlier] == [(70, 10, "e" * 40), (71, 0, "e" * 40)]
+    assert "Alpha" not in pr.model_dump_json()
+    free, _ = resolve(FakeGitHub(comments=comments).github, 7, trigger._replace(preflight=True))
+    assert free
+    assert free.earlier == []
+
+
+def test_a_fixed_comment_is_marked_and_raised_anew_if_the_bug_returns():
+    review = rechecked(Status.fixed, comments=[noted()])
+    fake = FakeGitHub(comments=[noted()])
+    publish(fake.github, review, Config(), trusted_base=True)
+    [posted, (method, path, edit)] = fake.writes
+    assert "still open" not in posted[2]["body"]
+    assert (method, path) == ("PATCH", "pulls/comments/70")
+    assert edit["body"].startswith(f"✅ **Fixed in {HEAD[:12]}:** The list is checked first")
+    assert "len(items) is 0" in edit["body"]
+    assert marked_fingerprint(edit["body"]) is None
+
+
+@pytest.mark.parametrize(
+    ("status", "change", "github", "trusted"),
+    [
+        (Status.confirmed, {}, {}, True),
+        (Status.needs_human, {}, {}, True),
+        (Status.rejected, {}, {}, True),
+        (Status.unverified, {}, {}, True),
+        (Status.fixed, {"original_commit_id": HEAD}, {}, True),  # nothing can have changed
+        (Status.fixed, {"user": {"login": "mallory"}}, {}, True),
+        (Status.fixed, {"id": 99}, {}, True),  # not on this pull request
+        (Status.fixed, {}, {"head": "d" * 40}, True),
+        (Status.fixed, {}, {}, False),
+    ],
+)
+def test_other_comments_are_left_alone(status, change, github, trusted):
+    fake = FakeGitHub(comments=[noted(**change)], **github)
+    review = rechecked(status, comments=[noted()])
+    publish(fake.github, review, Config(), trusted_base=trusted)
+    assert [w[0] for w in fake.writes] == ["POST"]
+
+
+@pytest.mark.parametrize(
+    ("status", "severity", "lifted"),
+    [
+        (Status.confirmed, "high", False),
+        (Status.unverified, "high", False),
+        (Status.confirmed, "low", True),
+        (Status.rejected, "high", True),
+        (Status.fixed, "high", True),
+    ],
+)
+def test_a_serious_comment_that_is_still_open_keeps_a_block(status, severity, lifted):
+    comments = [noted(finding(severity=severity))]
+    fake = FakeGitHub(comments=comments, reviews=[mine("CHANGES_REQUESTED")])
+    config = Config(publish=Publish(approve=True))
+    publish(fake.github, rechecked(status, comments=comments), config, trusted_base=True)
+    is_open = status in (Status.confirmed, Status.unverified)
+    assert fake.writes[0][2]["event"] == ("COMMENT" if is_open else "APPROVE")
+    assert ("1 earlier comment(s) still open" in fake.writes[0][2]["body"]) is is_open
+    assert bool(fake.lifted) is lifted
+
+
+def test_a_comment_edited_while_the_review_ran_is_not_marked_as_fixed():
+    edited = noted()
+    edited["body"] = edited["body"].replace("Crashes on an empty list", "Leaks the session token")
+    assert edited != noted()
+    fake = FakeGitHub(comments=[edited], reviews=[mine("CHANGES_REQUESTED")])
+    review = rechecked(Status.fixed, comments=[noted()])
+    publish(fake.github, review, Config(publish=Publish(approve=True)), trusted_base=True)
+    [(method, _, posted)] = fake.writes
+    assert (method, posted["event"]) == ("POST", "COMMENT")
+    assert "1 earlier comment(s) still open" in posted["body"]
+
+
+def test_a_comment_posted_while_the_review_ran_counts_as_open():
+    """A review asked for before an earlier one ended never saw what that one found."""
+    fake = FakeGitHub(comments=[noted()], reviews=[mine("CHANGES_REQUESTED")])
+    publish(fake.github, result(), Config(publish=Publish(approve=True)), trusted_base=True)
+    assert fake.writes[0][2]["event"] == "COMMENT"
+    assert "1 earlier comment(s) still open" in fake.writes[0][2]["body"]
+    assert fake.lifted == []
+
+
+@pytest.mark.parametrize(("status", "inline"), [(Status.rejected, 1), (Status.confirmed, 0)])
+def test_a_rejected_comment_does_not_stand_in_for_a_new_finding(status, inline):
+    fake = FakeGitHub(comments=[noted()])
+    publish(fake.github, rechecked(status, finding(), comments=[noted()]), Config())
+    assert len(fake.writes[0][2]["comments"]) == inline
+
+
+def test_a_lesser_bug_in_the_same_code_does_not_stand_in_for_a_serious_one():
+    comments = [noted()]
+    lesser = finding(severity="low")  # quotes the same code
+    fake = FakeGitHub(comments=comments, reviews=[mine("CHANGES_REQUESTED")])
+    review = rechecked(Status.confirmed, lesser, comments=comments)
+    publish(fake.github, review, Config(), trusted_base=True)
+    assert "1 earlier comment(s) still open" in fake.writes[0][2]["body"]
+    assert fake.lifted == []
+
+
+@pytest.mark.parametrize(("severity", "lifted"), [("low", False), ("high", False), (None, True)])
+def test_a_serious_comment_matched_with_a_lesser_finding_keeps_a_block(severity, lifted):
+    comments = [noted()]
+    same = [finding("C2", severity=severity, status="needs_human")] if severity else []
+    status = Status.duplicate if severity else Status.fixed
+    fake = FakeGitHub(comments=comments, reviews=[mine("CHANGES_REQUESTED")])
+    review = rechecked(status, *same, comments=comments, duplicate_of="C2")
+    publish(fake.github, review, Config(), trusted_base=True)
+    assert ("still open" in fake.writes[0][2]["body"]) is (severity == "low")
+    assert bool(fake.lifted) is lifted
+
+
+def test_a_new_bug_in_the_same_code_is_not_hidden_behind_a_fixed_comment():
+    comments = [noted()]
+    fake = FakeGitHub(comments=comments)
+    publish(
+        fake.github,
+        rechecked(Status.fixed, finding(), comments=comments),
+        Config(),
+        trusted_base=True,
+    )
+    assert len(fake.writes[0][2]["comments"]) == 1
+    assert fake.writes[1][1] == "pulls/comments/70"
+
+
+def test_a_deleted_comment_no_longer_counts():
+    fake = FakeGitHub()
+    review = rechecked(Status.confirmed, comments=[noted()])
+    publish(fake.github, review, Config(publish=Publish(approve=True)), trusted_base=True)
+    assert fake.writes[0][2]["event"] == "APPROVE"
+
+
+@pytest.mark.parametrize(("line", "repeated"), [(10, False), (None, True)])
+def test_the_same_bug_quoted_differently_is_linked_not_repeated(line, repeated):
+    comments = [noted(line=line)]
+    again = finding("C2", fingerprint="f" * 16)
+    fake = FakeGitHub(comments=comments)
+    review = rechecked(Status.duplicate, again, comments=comments, duplicate_of="C2")
+    publish(fake.github, review, Config())
+    assert bool(fake.writes[0][2]["comments"]) is repeated
+    assert ("https://old" in fake.writes[0][2]["body"]) is not repeated
+
+
+def test_older_reviews_are_folded_once_and_still_recognised():
+    old = mine(mark="0123")
+    blocking = mine("CHANGES_REQUESTED", id=6)
+    fake = FakeGitHub(reviews=[old, blocking])
+    publish(fake.github, result(finding()), Config(), trusted_base=True)
+    [_, (method, path, edit)] = fake.writes
+    assert (method, path) == ("PUT", "pulls/7/reviews/5")
+    assert edit["body"].startswith("<details>")
+    assert edit["body"].endswith(f"</details>\n\n{REVIEW_MARK}0123 -->")
+    fake = FakeGitHub(reviews=[old | edit])
+    publish(fake.github, result(finding()), Config(), trusted_base=True)
+    assert len(fake.writes) == 1
+
+
+@pytest.mark.parametrize(("complete", "trusted"), [(False, True), (True, False)])
+def test_older_reviews_stay_unless_a_full_review_replaces_them(complete, trusted):
+    fake = FakeGitHub(reviews=[mine()])
+    publish(fake.github, result(complete=complete), Config(), trusted_base=trusted)
+    assert len(fake.writes) == 1
+
+
+def test_a_review_is_still_posted_when_tidying_up_is_refused():
+    fake = FakeGitHub(comments=[noted()], reviews=[mine()])
+    refused = []
+
+    def handler(request):
+        if request.method in ("PATCH", "PUT"):
+            refused.append(request.url.path)
+            return httpx.Response(403, json={})
+        return fake(request)
+
+    github = GitHub("acme/shop", "t", client=httpx.Client(transport=httpx.MockTransport(handler)))
+    review = rechecked(Status.fixed, comments=[noted()])
+    assert publish(github, review, Config(), trusted_base=True) == "https://github.com/r"
+    assert len(refused) == 2
+
+
+def test_the_check_counts_earlier_comments_that_are_still_open():
+    review = rechecked(Status.confirmed, comments=[noted()])
+    assert outcome(review, Config()) == ("success", "Reviewed: 1 finding")

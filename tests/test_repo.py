@@ -280,6 +280,15 @@ def test_whether_a_finding_points_at_a_real_place(repo, path, line, real):
     assert repo.has(path, line) is real
 
 
+def test_whether_a_file_changed_since_an_earlier_commit(repo):
+    assert repo.changed_since(repo.base, "shop/pricing.py")
+    assert repo.changed_since(repo.base, "docs/old.md")  # deleted
+    assert not repo.changed_since(repo.base, "shop/cart.py")
+    assert not repo.changed_since(repo.head, "shop/pricing.py")
+    assert not repo.changed_since("d" * 40, "shop/pricing.py")  # lost in a force push
+    assert not repo.changed_since("--all", "shop/pricing.py")
+
+
 def test_removed_lines_and_old_names_are_real_places(tmp_path):
     git(tmp_path, "init", "-q")
     text = "".join(f"line number {i}\n" for i in range(20))
