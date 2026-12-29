@@ -72,10 +72,13 @@ jobs:
       head: ${{ steps.resolve.outputs.head }}
       trusted-base: ${{ steps.resolve.outputs.trusted-base }}
     steps:
+      # `&` names a step, and `*` repeats it in the later jobs.
+      #
       # The version of Wisdom the caller pinned, not the caller's own repository. This is
       # `job.workflow_repository` and `job.workflow_sha`. The JSON round trip is there only because
       # actionlint 1.7.12 rejects those documented names; remove it once a later release is in use.
-      - name: Check out Wisdom
+      - &wisdom
+        name: Check out Wisdom
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ fromJSON(toJSON(job)).workflow_repository }}
@@ -83,13 +86,15 @@ jobs:
           path: wisdom
           persist-credentials: false
 
-      - name: Install uv
+      - &uv
+        name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: latest-known
           enable-cache: false
 
-      - name: Install Wisdom
+      - &install
+        name: Install Wisdom
         run: uv sync --frozen --no-dev --project wisdom
 
       - name: Find the commits to review
@@ -244,24 +249,11 @@ jobs:
         || format('wisdom-skipped-{0}', github.run_id) }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
-      - name: Check out Wisdom
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ fromJSON(toJSON(job)).workflow_repository }}
-          ref: ${{ fromJSON(toJSON(job)).workflow_sha }}
-          path: wisdom
-          persist-credentials: false
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: latest-known
-          enable-cache: false
-
-      - name: Install Wisdom and its engine
-        run: |
-          uv sync --frozen --no-dev --project wisdom
-          npm ci --ignore-scripts --no-audit --no-fund --prefix wisdom/engine
+      - *wisdom
+      - *uv
+      - *install
+      - name: Install the engine
+        run: npm ci --ignore-scripts --no-audit --no-fund --prefix wisdom/engine
 
       - name: Check out the base commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -333,22 +325,9 @@ jobs:
       state: ${{ steps.publish.outputs.state }}
       summary: ${{ steps.publish.outputs.summary }}
     steps:
-      - name: Check out Wisdom
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ fromJSON(toJSON(job)).workflow_repository }}
-          ref: ${{ fromJSON(toJSON(job)).workflow_sha }}
-          path: wisdom
-          persist-credentials: false
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: latest-known
-          enable-cache: false
-
-      - name: Install Wisdom
-        run: uv sync --frozen --no-dev --project wisdom
+      - *wisdom
+      - *uv
+      - *install
 
       # In its own directory, so that a tampered artifact cannot replace the code that runs next.
       - name: Load the result
