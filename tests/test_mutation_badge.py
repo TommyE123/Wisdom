@@ -1,14 +1,17 @@
-"""The scripts and workflow that keep the mutation score up to date.
+"""The scripts and workflows that run the mutation tests and keep the score up to date.
 
 If it isn't certain that a pull request only updates the score, every check must run. A damaged score
 file must never pass. The real scripts run here, with only `gh` replaced.
 """
 
+import importlib.util
+import itertools
 import json
 import os
 import re
 import shutil
 import subprocess
+import textwrap
 from pathlib import Path
 
 import pytest
@@ -121,5 +124,181 @@ def test_only_the_steps_that_open_and_merge_the_update_get_the_token():
     assert '--match-head-commit "$SHA"' in holders[1]
 
 
-def test_the_update_does_not_start_itself_again():
-    assert '    paths-ignore:\n      - ".github/badges/mutation.json"\n' in UPDATER
+@pytest.fixture
+def mutation():
+    spec = importlib.util.spec_from_file_location("mutation", ROOT / ".github/scripts/mutation.py")
+    assert spec
+    assert spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+BEFORE = {
+    "src/wisdom/shop.py": """
+        LIMIT = 1
+
+        class Shop:
+            def buy(self):
+                return 1
+
+            def sell(self):
+                a = 1
+                return a
+
+        def total():
+            return 1
+        """,
+    "tests/test_shop.py": """
+        def helper():
+            return 1
+
+        def test_buy():
+            assert 1
+
+        def test_sell():
+            assert 2
+
+        def test_total():
+            assert 3
+        """,
+}
+MAIN = {
+    "tests": {
+        "wisdom.shop.xǁShopǁbuy": ["tests/test_shop.py::test_buy[a]", "tests/test_x.py::test_x"],
+        "wisdom.shop.xǁShopǁsell": ["tests/test_shop.py::test_sell"],
+        "wisdom.shop.x_total": ["tests/test_shop.py::test_total"],
+    },
+    "caught": [
+        "wisdom.shop.xǁShopǁbuy__mutmut_1",
+        "wisdom.shop.xǁShopǁbuy__mutmut_12",
+        "wisdom.shop.xǁShopǁsell__mutmut_1",
+        "wisdom.shop.x_total__mutmut_3",
+    ],
+}
+
+
+@pytest.mark.parametrize(
+    ("edit", "expected"),
+    [
+        (("src/wisdom/shop.py", "LIMIT = 1", "LIMIT = 2"), []),
+        (("src/wisdom/shop.py", "total():\n    return 1", "total():\n    return 2"), ["x_total"]),
+        (("src/wisdom/shop.py", "        a = 1\n", ""), ["xǁShopǁsell"]),
+        (("src/wisdom/shop.py", "    def buy", "    @cache\n    def buy"), ["xǁShopǁbuy"]),
+        (("tests/test_shop.py", "assert 1", "assert True"), ["xǁShopǁbuy 1", "xǁShopǁbuy 12"]),
+        (("tests/test_shop.py", "def test_total():\n    assert 3\n", ""), ["x_total 3"]),
+        (("tests/test_shop.py", "assert 3\n", "assert 3\n\ndef test_new():\n    pass\n"), []),
+        (("tests/test_shop.py", "    return 1", "    return 2"), []),
+        (("tests/test_shop.py", None, None), ["x_total 3", "xǁShopǁbuy 1", "xǁShopǁbuy 12"]),
+    ],
+    ids=[
+        "constant",
+        "function",
+        "removed-line",
+        "decorator",
+        "test-changed",
+        "test-removed",
+        "test-added",
+        "helper",
+        "file-removed",
+    ],
+)
+def test_a_quick_run_tests_what_changed(mutation, tmp_path, monkeypatch, edit, expected):
+    path, old, new = edit
+    monkeypatch.chdir(tmp_path)
+
+    def git(*args):
+        identity = ["-c", "user.name=a", "-c", "user.email=a@example.com"]
+        subprocess.run(["git", *identity, *args], check=True, capture_output=True)  # noqa: S603, S607
+
+    git("init")
+    for name, text in BEFORE.items():
+        (tmp_path / name).parent.mkdir(parents=True)
+        (tmp_path / name).write_text(textwrap.dedent(text))
+    git("add", ".")
+    git("commit", "-m", "before")
+    file = tmp_path / path
+    if old is None:
+        file.unlink()
+        expected = [*expected, "xǁShopǁsell 1"]
+    else:
+        text = file.read_text()
+        assert old in text
+        file.write_text(text.replace(old, new, 1))
+    git("commit", "-am", "after")
+    names = [f"wisdom.shop.{n.replace(' ', '__mutmut_')}" for n in expected]
+    names = [n if "__mutmut_" in n else f"{n}__mutmut_*" for n in names]
+    assert sorted(mutation.changed("HEAD^", MAIN)) == sorted(names)
+
+
+@pytest.mark.parametrize("parts", [1, 3, 5, 10])
+def test_every_mutant_is_in_exactly_one_part(mutation, parts):
+    names = [f"wisdom.x_a__mutmut_{n}" for n in range(1, 40)]
+    split = [mutation.in_part(names, part, parts) for part in range(1, parts + 1)]
+    assert sorted(itertools.chain(*split)) == sorted(names)
+    patterns = [mutation.in_part(["x*"], part, parts) for part in range(1, parts + 1)]
+    assert sorted(itertools.chain(*patterns)) == [f"x*{digit}" for digit in range(10)]
+
+
+def miss(change, line=1):
+    return {"file": "src/wisdom/shop.py", "line": line, "change": change}
+
+
+def test_a_miss_that_main_also_has_is_not_new(mutation):
+    main = {"missed": {"m.x_a__mutmut_1": miss("-a\n+b"), "m.x_b__mutmut_1": miss("-c\n+d")}}
+    missed = {
+        "m.x_a__mutmut_7": miss("-a\n+b", line=9),  # the same mistake with another number
+        "m.x_a__mutmut_8": miss("-a\n+b"),  # main has it only once
+        "m.x_a__mutmut_9": miss("-c\n+d"),  # main has it in another function
+    }
+    assert list(mutation.new_misses(missed, main)) == ["m.x_a__mutmut_8", "m.x_a__mutmut_9"]
+    assert mutation.new_misses(missed, {}) == missed
+
+
+def part(results, missed=(), **more):
+    return {"generated": 3, "tests": {}, "results": results, "missed": dict(missed)} | more
+
+
+def test_the_parts_are_put_together(mutation, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    first = part({"a": "killed", "b": "survived"}, {"b": miss("-a\n+b")})
+    mutation.combine([first, part({"c": "timeout"})])
+    main = json.loads(Path("main.json").read_text())
+    assert (main["caught"], list(main["missed"])) == (["a", "c"], ["b"])
+    stats = json.loads(Path("stats.json").read_text())
+    assert stats == {"total": 3, "skipped": 0, "killed": 1, "timeout": 1}
+
+
+@pytest.mark.parametrize("last", [{}, {"c": "not checked"}], ids=["missing", "unfinished"])
+def test_there_is_no_score_without_every_result(mutation, tmp_path, monkeypatch, last):
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit, match="no score"):
+        mutation.combine([part({"a": "killed", "b": "killed"}), part(last)])
+    assert not Path("stats.json").exists()
+
+
+def test_the_comment_lists_what_is_newly_missed(mutation, capsys):
+    found = {"b": miss("-a\n+b", line=7)}
+    mutation.comment([part({"a": "killed", "b": "survived", "c": "not checked"}, found)])
+    text = capsys.readouterr().out
+    assert "miss 1 mistake" in text
+    assert "`src/wisdom/shop.py:7`\n\n````diff\n-a\n+b\n````" in text
+    assert "after 2 of 3" in text
+
+
+def test_an_unfinished_run_is_not_called_clean(mutation, capsys):
+    mutation.comment([part({"a": "killed", "b": "not checked"})])
+    assert "✅" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("results", "more", "expected"),
+    [
+        ({"a": "killed"}, {}, "✅"),
+        ({}, {}, "Nothing to test"),
+        ({"a": "killed"}, {"compared": False}, "no results from `main`"),
+    ],
+)
+def test_the_comment_says_why_nothing_is_listed(mutation, capsys, results, more, expected):
+    mutation.comment([part(results, **more)])
+    assert expected in capsys.readouterr().out

@@ -153,9 +153,11 @@ pull request content).
   `Unit Tests` workflow, which runs the unit and integration tests and mypy. Fix issues the PR
   introduced. A check that is still pending, or skipped without a verified reason, is not green.
   Don't change workflows or thresholds to get these passing.
-- The mutation score must not drop unless the user agrees, even though its workflow is informational.
-  When **Mutation Testing** runs on a PR, compare its score with `main`'s. If it dropped, strengthen
-  the tests. It runs only for changes to code, tests or its own setup; if it didn't run, say so.
+- The mutation score must not drop unless the user agrees, even though its workflows are
+  informational. When **Mutation Testing** runs on a PR, wait for its comment before calling the PR
+  ready. For each newly missed mistake, strengthen the tests or tell the user why it doesn't matter.
+  If time ran out, say so. It runs only for changes to code, tests or its own setup; if it didn't
+  run, say so. The full score is only measured at night, on `main`.
 - An OCR upgrade is only ready when the integration tests pass against the proposed version. If they
   didn't run, say so.
 - When a CodeRabbit review completes with requested changes, handle every finding, nits in changed
