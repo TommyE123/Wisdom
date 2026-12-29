@@ -21,8 +21,8 @@ uv run --group mutation mutmut show <name>     # what a mutant changed
 changed.
 
 Some mutants loop forever and fill the memory, so `mutation.sh` limits each process to 3 GB. Mutmut
-calls the ones that hit the limit suspicious or a segfault, and they don't count as caught. On
-GitHub, the log shows the memory in use every 30 seconds.
+calls the ones that hit the limit killed, suspicious or a segfault, and only killed counts as caught.
+On GitHub, the log shows the memory in use every 30 seconds.
 
 ## In GitHub
 
