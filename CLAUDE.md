@@ -150,7 +150,7 @@ pull request content).
   run the `coderabbit-review` skill. It is an independent gate, not a step in a sequence with the
   agents.
 - A PR is only ready for the owner when CI is green on the current head, including MegaLinter and the
-  `Tests` workflow, which runs the unit and integration tests and mypy. Fix issues the PR
+  `Unit Tests` workflow, which runs the unit and integration tests and mypy. Fix issues the PR
   introduced. A check that is still pending, or skipped without a verified reason, is not green.
   Don't change workflows or thresholds to get these passing.
 - The mutation score must not drop unless the user agrees, even though its workflow is informational.
