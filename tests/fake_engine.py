@@ -19,6 +19,8 @@ VERSION = "1.2.3"
 SCRIPT = """#!{python} -IS
 import json, os, signal, sys, time
 args = sys.argv[1:]
+with open({environments!r}, "a") as handle:
+    handle.write(json.dumps([args, dict(os.environ)]) + "\\n")
 if args == ["version"]:
     print("opencodereview v{version} (fake)")
     sys.exit()
@@ -67,6 +69,7 @@ class FakeEngine:
         self.head = ""  # for tests to note the commit under review
         self._script = directory / "script.json"
         self._calls = directory / "calls.jsonl"
+        self._environments = directory / "environments.jsonl"
         manifest = {"dependencies": {PACKAGE: VERSION}}
         (directory / "package.json").write_text(json.dumps(manifest))
         arch = {"x86_64": "x64", "aarch64": "arm64"}.get(platform.machine(), platform.machine())
@@ -79,6 +82,7 @@ class FakeEngine:
                 version=VERSION,
                 script=str(self._script),
                 calls=str(self._calls),
+                environments=str(self._environments),
             )
         )
         binary.chmod(0o755)
@@ -99,3 +103,8 @@ class FakeEngine:
     @property
     def calls(self):
         return [json.loads(line) for line in self._calls.read_text().splitlines()]
+
+    @property
+    def environments(self):
+        """The arguments and environment of every run, the version check and preview included."""
+        return [json.loads(line) for line in self._environments.read_text().splitlines()]
