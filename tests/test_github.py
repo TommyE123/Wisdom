@@ -744,6 +744,22 @@ def test_a_serious_comment_that_is_still_open_keeps_a_block(status, severity, li
     assert bool(fake.lifted) is lifted
 
 
+def test_a_comment_posted_while_the_review_ran_counts_as_open():
+    """A review asked for before an earlier one ended never saw what that one found."""
+    fake = FakeGitHub(comments=[noted()], reviews=[mine("CHANGES_REQUESTED")])
+    publish(fake.github, result(), Config(publish=Publish(approve=True)), trusted_base=True)
+    assert fake.writes[0][2]["event"] == "COMMENT"
+    assert "1 earlier comment(s) still open" in fake.writes[0][2]["body"]
+    assert fake.lifted == []
+
+
+@pytest.mark.parametrize(("status", "inline"), [(Status.rejected, 1), (Status.confirmed, 0)])
+def test_a_rejected_comment_does_not_stand_in_for_a_new_finding(status, inline):
+    fake = FakeGitHub(comments=[noted()])
+    publish(fake.github, rechecked(status, finding(), comments=[noted()]), Config())
+    assert len(fake.writes[0][2]["comments"]) == inline
+
+
 def test_a_lesser_bug_in_the_same_code_does_not_stand_in_for_a_serious_one():
     comments = [noted()]
     lesser = finding(severity="low")  # quotes the same code

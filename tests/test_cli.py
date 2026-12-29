@@ -195,6 +195,7 @@ def test_publish_checks_whose_result_it_is(wisdom, monkeypatch, tmp_path, change
 
 def test_publish_reports_when_nothing_was_reviewed(wisdom, monkeypatch, tmp_path):
     fake = FakeGitHub()
+    monkeypatch.setattr(fake.github, "pages", None)  # there is no need to read the comments
     monkeypatch.setattr(cli, "_github", lambda *_: fake.github)
     output, path = tmp_path / "output", tmp_path / "r.json"
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
@@ -232,7 +233,7 @@ def test_publish_reads_the_base_configuration_and_posts_as_the_app(wisdom, monke
 
     def client(_args, token=""):
         read = lambda *where: asked.append((token, *where)) or policy  # noqa: E731
-        return SimpleNamespace(config_at=read, token=token)
+        return SimpleNamespace(config_at=read, token=token, pages=lambda _: [])
 
     monkeypatch.setattr(cli, "_github", client)
     monkeypatch.setattr(

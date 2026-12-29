@@ -527,6 +527,16 @@ def test_an_answer_about_a_comment_that_was_not_asked_about_is_ignored(again, re
     assert [e.status for e in earlier] == [Status.fixed, Status.unverified]
 
 
+def test_one_stuck_recheck_does_not_stop_the_others(again, monkeypatch):
+    monkeypatch.setattr("wisdom.adjudicate.BATCH_SIZE", 1)
+    monkeypatch.setattr("wisdom.adjudicate.MAX_STEPS", 3)
+    silent = [{"role": "assistant", "content": "hm"}]
+    answers = [*[silent] * 6, submit(verdict("rejected", "E2"))]
+    earlier, record, _ = again([comment(), comment(2)], *answers)
+    assert [e.status for e in earlier] == [Status.unverified, Status.rejected]
+    assert record.verified
+
+
 def test_a_new_finding_cannot_be_called_fixed(judge):
     answer = submit(verdict("fixed", "C1"))
     findings, record, _ = judge(ONE, answer, answer, answer)

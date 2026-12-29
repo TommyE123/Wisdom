@@ -202,7 +202,7 @@ def resolve(
             base_sha=base_sha,
             head_sha=data["head"]["sha"],
             on_default_branch=base["ref"] == base["repo"]["default_branch"],
-            earlier=[] if trigger.preflight else _earlier(github, number),
+            earlier=[] if trigger.preflight else _earlier(_own_comments(github, number)),
         ),
         "",
     )
@@ -228,10 +228,10 @@ def _own_comments(github: GitHub, number: int) -> dict[int, dict[str, Any]]:
     }
 
 
-def _earlier(github: GitHub, number: int) -> list[EarlierComment]:
+def _earlier(own: dict[int, dict[str, Any]]) -> list[EarlierComment]:
     """Our comments, for the adjudicator to check again."""
     comments = []
-    for identifier, c in _own_comments(github, number).items():
+    for identifier, c in own.items():
         severity, text = claim(c["body"])
         comments.append(
             EarlierComment(
@@ -249,18 +249,24 @@ def _earlier(github: GitHub, number: int) -> list[EarlierComment]:
 
 
 def _still_there(result: ReviewResult, comments: dict[int, dict[str, Any]]) -> ReviewResult:
-    """Leave out earlier comments that were deleted, or marked as fixed, since the review started."""
+    """Bring the earlier comments up to date with what happened since the review started.
+
+    Those deleted or marked as fixed are left out. Those that another review has posted since are
+    added as unverified, because this one never checked them.
+    """
     earlier = [
         e.model_copy(update={"url": str(comments[e.id]["html_url"])})
         for e in result.pr.earlier
         if e.id in comments
     ]
+    known = {e.id for e in earlier}
+    earlier += _earlier({i: c for i, c in comments.items() if i not in known})
     return result.model_copy(update={"pr": result.pr.model_copy(update={"earlier": earlier})})
 
 
-def without_deleted(github: GitHub, result: ReviewResult) -> ReviewResult:
+def up_to_date(github: GitHub, result: ReviewResult) -> ReviewResult:
     """The result as `publish` sees it, so that the check counts the same comments as the review."""
-    if not result.pr.earlier:
+    if not result.files_reviewed:
         return result
     return _still_there(result, _own_comments(github, result.pr.number))
 
@@ -270,8 +276,8 @@ def _links(result: ReviewResult, comments: dict[int, dict[str, Any]]) -> dict[st
 
     A finding that the adjudicator matched with one of them counts, even if it quotes other lines.
     """
-    fixed = {e.id for e in result.pr.earlier if e.status is Status.fixed}  # about to be marked so
-    current = {i: c for i, c in comments.items() if c.get("line") is not None and i not in fixed}
+    closed = {e.id for e in result.pr.earlier if e.status in (Status.fixed, Status.rejected)}
+    current = {i: c for i, c in comments.items() if c.get("line") is not None and i not in closed}
     links = {str(marked_fingerprint(c["body"])): str(c["html_url"]) for c in current.values()}
     same = {e.duplicate_of: e.url for e in result.pr.earlier if e.id in current}
     matched = {f.fingerprint: same[f.id] for f in result.findings if f.id in same}
