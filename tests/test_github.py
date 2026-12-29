@@ -746,6 +746,20 @@ def test_a_serious_comment_that_is_still_open_keeps_a_block(status, severity, li
     assert bool(fake.lifted) is lifted
 
 
+@pytest.mark.parametrize("raised_before", [False, True])
+@pytest.mark.parametrize(("threshold", "lifted"), [("medium", False), ("high", True)])
+def test_the_configured_severity_decides_whether_a_block_stays(raised_before, threshold, lifted):
+    comments = [noted(finding(severity="medium"))] if raised_before else []
+    fake = FakeGitHub(comments=comments, reviews=[mine("CHANGES_REQUESTED")])
+    if raised_before:
+        review = rechecked(Status.confirmed, comments=comments)
+    else:
+        review = result(finding(status="needs_human", severity="medium"))
+    config = Config(publish=Publish(request_changes_at=threshold))
+    publish(fake.github, review, config, trusted_base=True)
+    assert bool(fake.lifted) is lifted
+
+
 def test_a_comment_edited_while_the_review_ran_is_not_marked_as_fixed():
     edited = noted()
     edited["body"] = edited["body"].replace("Crashes on an empty list", "Leaks the session token")

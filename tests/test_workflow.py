@@ -25,6 +25,35 @@ def test_only_the_review_step_receives_provider_keys():
     assert "github.token" not in holders[0]
 
 
+def test_the_pull_request_is_never_checked_out():
+    refs = re.findall(r"^ +ref: (.+)$", REVIEW, re.MULTILINE)
+    wisdom, base = "fromJSON(toJSON(job)).workflow_sha", "needs.resolve.outputs.base"
+    assert set(refs) == {f"${{{{ {ref} }}}}" for ref in (wisdom, base)}
+    assert REVIEW.count("uses: actions/checkout@") == len(refs)
+    assert REVIEW.count("persist-credentials: false") == len(refs)
+
+
+def test_the_engine_is_installed_without_running_its_scripts():
+    assert re.findall(r"npm \w+(?: \S+)?", REVIEW) == ["npm ci --ignore-scripts"]
+
+
+def test_each_job_can_write_only_what_it_needs():
+    assert "\npermissions: {}\n" in REVIEW
+    assert "write-all" not in REVIEW
+    jobs = re.split(r"\n(?=  \w+:\n)", REVIEW.split("\njobs:")[1])[1:]
+    writes = {
+        job.split(":")[0].strip(): re.findall(r"^      ([\w-]+): write", job, re.MULTILINE)
+        for job in jobs
+    }
+    assert writes == {
+        "resolve": [],
+        "seen": ["pull-requests", "statuses"],
+        "clear": ["pull-requests", "statuses"],
+        "review": [],  # talks to the models
+        "publish": ["pull-requests"],
+    }
+
+
 def test_every_declared_key_reaches_the_review():
     declared = re.findall(r"^      (\w+_API_KEY):$", REVIEW, re.MULTILINE)
     assert declared
