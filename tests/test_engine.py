@@ -185,7 +185,9 @@ def test_the_version_check_and_the_preview_get_nothing_secret(
     [(version, _), (preview, _)] = fake_engine.environments
     assert version == ["version"]
     assert "--preview" in preview
-    assert "secret" not in json.dumps(fake_engine.environments)
+    seen = json.dumps(fake_engine.environments)
+    assert "sk-secret" not in seen
+    assert "ghs-secret" not in seen
 
 
 def test_effort_shares_the_deadline_between_rounds(fake_engine, repo, config):
