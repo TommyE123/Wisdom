@@ -18,6 +18,7 @@ from .report import (
     inline_comment,
     is_inline,
     marked_fingerprint,
+    plain,
     render,
     run_id,
     without_diagrams,
@@ -181,7 +182,7 @@ def publish(azure: Azure, result: ReviewResult, config: Config, pr: PullRequest)
         for number, body in own.items()
         if (mark := marked_fingerprint(body))
     }
-    notes, inline, seen = [], set(), set(already_open)
+    notes, inline, seen = [], {}, set(already_open)
     if pr.head_sha != result.pr.head_sha:
         # The lines may have moved too, so every finding goes in the summary.
         notes = [f"The branch has moved on; this review covers {result.pr.head_sha[:12]}."]
@@ -191,12 +192,12 @@ def publish(azure: Azure, result: ReviewResult, config: Config, pr: PullRequest)
                 continue
             body = inline_comment(finding, policy.show_reviewers)["body"]
             try:
-                azure.comment(body, active=True, anchor=finding.anchor)
+                number = azure.comment(plain(body), active=True, anchor=finding.anchor)
             except AzureError as exc:
                 log.warning("could not comment on the code, so the summary has it: %s", exc)
                 continue
             seen.add(finding.fingerprint)
-            inline.add(finding.id)
+            inline[finding.id] = f"{page}{number}"
 
     summary = render(
         result, show_reviewers=policy.show_reviewers, inline=inline,
@@ -204,4 +205,4 @@ def publish(azure: Azure, result: ReviewResult, config: Config, pr: PullRequest)
     )  # fmt: skip
     # An open thread blocks merging if the branch requires comments to be resolved.
     blocking = policy.request_changes and result.verdict is Verdict.request_changes
-    return f"{page}{azure.comment(summary, active=blocking)}"
+    return f"{page}{azure.comment(plain(summary), active=blocking)}"

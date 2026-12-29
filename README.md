@@ -23,13 +23,13 @@ read several reviews. Wisdom does the reading:
 - **Honest about gaps.** An incomplete review says so and never approves.
 - **A spending cap** on every review, enforced before each model call.
 
-> **Status: early.** Wisdom is tested with the real review engine, simulated models and a simulated
-> GitHub. It has not yet been run with real, paid models, or posted a review on a real pull request
-> ([#6][issue-6]). Expect rough edges, and treat it as an extra reviewer, not a gate.
+> **Status: early.** Wisdom has reviewed real pull requests on GitHub with real, paid models
+> ([#6][issue-6]). The Azure DevOps version has only been tested against a simulated project. Expect
+> rough edges, and treat it as an extra reviewer, not a gate.
 
 ## What you get
 
-![A simulated review: two confirmed bugs, one drawn as a diagram, and a question for a person][sample]
+![A simulated review that lists its findings, and a comment on the code with a diagram][sample]
 
 *A simulated example. Wisdom's own code wrote the layout; the pull request and findings are made up,
 and the line with the cost and time is left out. Findings on changed lines become comments on the

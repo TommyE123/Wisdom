@@ -5,13 +5,13 @@ Its design keeps those three apart.
 
 ## Trust boundaries
 
-| Job       | Reads                               | GitHub token         | Provider keys |
-|-----------|-------------------------------------|----------------------|---------------|
-| `resolve` | The pull request's details          | Read-only            | None          |
-| `review`  | The code, through git at fixed SHAs | Read-only            | One step only |
-| `publish` | The result file and configuration   | Pull requests: write | None          |
-| `seen`    | Nothing from the pull request       | Pull requests: write | None          |
-| `clear`   | Nothing from the pull request       | Pull requests: write | None          |
+| Job       | Reads                               | GitHub token                   | Provider keys |
+|-----------|-------------------------------------|--------------------------------|---------------|
+| `resolve` | The pull request and its comments   | Read-only                      | None          |
+| `review`  | The code, through git at fixed SHAs | Read-only                      | One step only |
+| `publish` | The result file and configuration   | Pull requests: write           | None          |
+| `seen`    | Nothing from the pull request       | Pull requests, statuses: write | None          |
+| `clear`   | Only how the review ended           | Pull requests, statuses: write | None          |
 
 - **Pull request code is never checked out or run.** The base commit is checked out. The pull
   request's commits are only fetched as git objects.
@@ -25,7 +25,12 @@ Its design keeps those three apart.
   that lasts for that job, covers that repository and can only read and write pull requests. The
   `resolve` job's steps learn whether the key is set, not its value.
 - **Wisdom recognises its own earlier reviews by account**, `github-actions` or the app you name.
-  Anyone can copy the hidden marker, so a marker from another account is ignored.
+  Anyone can copy the hidden marker, so a marker from another account is ignored. Only its own comments
+  and reviews are ever edited, but someone with write access can edit them too, so the judge treats
+  their text as untrusted.
+- **Links to Claude hold only Wisdom's own words**, the pull request's number and repository, and a
+  hidden marker. Claude then reads the review itself, whose text came from models, so read what it
+  proposes before you accept it.
 - **Every action is pinned to a full commit SHA.** Wisdom's own code comes from the exact commit you
   pinned.
 

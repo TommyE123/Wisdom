@@ -1,0 +1,49 @@
+name: Dev Container
+
+# Checks that the container builds and its tools start. tests.yml runs the tests.
+on:
+  pull_request:
+    paths:
+      - ".devcontainer/**"
+      - ".github/workflows/devcontainer.yml"
+      - "pyproject.toml"
+      - "uv.lock"
+      - "engine/package.json"
+      - "engine/package-lock.json"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Only the latest push matters.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  devcontainer:
+    name: Build the Dev Container
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Creating the container also runs its setup script.
+      - name: Build the container and start its tools
+        uses: devcontainers/ci@513af61f4de4f75d37e4438f184ba4358f0fc1ca # v0.3.1900000450
+        with:
+          push: never
+          runCmd: |
+            set -ex
+            uv --version
+            node --version
+            gh --version
+            ruff --version
+            mypy --version
+            pyright --version
+            markdownlint-cli2 --version
+            engine/node_modules/@alibaba-group/ocr-linux-*/bin/opencodereview --version

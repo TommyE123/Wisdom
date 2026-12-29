@@ -10,13 +10,17 @@ from urllib.parse import quote
 import httpx
 
 from .config import DEFAULT_PATH, Config, ConfigError, Publish, parse_config
-from .models import PullRequest, ReviewResult, Status, Verdict
-from .pipeline import recheck
+from .models import EarlierComment, PullRequest, ReviewResult, Status, Verdict
+from .pipeline import recheck, still_open
 from .report import (
     REVIEW_MARK,
+    claim,
+    fixed_comment,
+    folded,
     inline_comment,
     is_inline,
     marked_fingerprint,
+    on_the_diff,
     render,
     run_id,
     without_diagrams,
@@ -28,7 +32,7 @@ if TYPE_CHECKING:
 log = logging.getLogger("wisdom")
 PAGE = 100
 BOT = "github-actions[bot]"
-type Attempt = tuple[Verdict, set[str], list[dict[str, Any]]]
+type Attempt = tuple[Verdict, dict[str, str], list[dict[str, Any]]]
 _SLUG = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?")
 _REPO = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$")
 
@@ -199,6 +203,7 @@ def resolve(
             base_sha=base_sha,
             head_sha=data["head"]["sha"],
             on_default_branch=base["ref"] == base["repo"]["default_branch"],
+            earlier=[] if trigger.preflight else _earlier(_own_comments(github, number)),
         ),
         "",
     )
@@ -214,15 +219,70 @@ def _own_reviews(github: GitHub, number: int) -> list[dict[str, Any]]:
     ]
 
 
-def _open_comments(github: GitHub, number: int) -> dict[str, str]:
-    """Fingerprint to URL of our comments that still sit on the current diff."""
+def _own_comments(github: GitHub, number: int) -> dict[int, dict[str, Any]]:
+    """Our comments on the code, by id. One that was marked as fixed no longer has a marker."""
     return {
-        mark: str(c["html_url"])
+        c["id"]: c
         for c in github.pages(f"pulls/{number}/comments")
         if (c.get("user") or {}).get("login") in github.accounts
-        and c.get("line") is not None  # null once GitHub considers the comment outdated
-        and (mark := marked_fingerprint(c.get("body") or ""))
+        and marked_fingerprint(c.get("body") or "")
     }
+
+
+def _earlier(own: dict[int, dict[str, Any]]) -> list[EarlierComment]:
+    """Our comments, for the adjudicator to check again."""
+    comments = []
+    for identifier, c in own.items():
+        severity, text = claim(c["body"])
+        comments.append(
+            EarlierComment(
+                id=identifier,
+                url=c["html_url"],
+                path=c["path"],
+                line=c.get("line") or 0,  # null once GitHub considers the comment outdated
+                commit=c["original_commit_id"],
+                severity=severity,
+                claim=text,
+                fingerprint=marked_fingerprint(c["body"]) or "",
+            )
+        )
+    return comments
+
+
+def _still_there(result: ReviewResult, comments: dict[int, dict[str, Any]]) -> ReviewResult:
+    """Bring the earlier comments up to date with what happened since the review started.
+
+    Those deleted or marked as fixed are left out. Those that were posted or edited since count as
+    unverified, because this review never checked what they say now.
+    """
+    said = {"severity", "claim", "fingerprint"}
+    now = {e.id: e for e in _earlier(comments)}
+    for e in result.pr.earlier:
+        new = now.get(e.id)
+        if new and new.model_dump(include=said) == e.model_dump(include=said):
+            now[e.id] = e.model_copy(update={"url": new.url})
+    pr = result.pr.model_copy(update={"earlier": list(now.values())})
+    return result.model_copy(update={"pr": pr})
+
+
+def up_to_date(github: GitHub, result: ReviewResult) -> ReviewResult:
+    """The result as `publish` sees it, so that the check counts the same comments as the review."""
+    if not result.files_reviewed:
+        return result
+    return _still_there(result, _own_comments(github, result.pr.number))
+
+
+def _links(result: ReviewResult, comments: dict[int, dict[str, Any]]) -> dict[str, str]:
+    """Fingerprint to URL of our comments that still sit on the current diff.
+
+    A finding that the adjudicator matched with one of them counts, even if it quotes other lines.
+    """
+    closed = {e.id for e in result.pr.earlier if e.status in (Status.fixed, Status.rejected)}
+    current = {i: c for i, c in comments.items() if c.get("line") is not None and i not in closed}
+    links = {str(marked_fingerprint(c["body"])): str(c["html_url"]) for c in current.values()}
+    same = {e.duplicate_of: e.url for e in result.pr.earlier if e.id in current}
+    matched = {f.fingerprint: same[f.id] for f in result.findings if f.id in same}
+    return links | {mark: url for mark, url in matched.items() if mark}
 
 
 def _event(
@@ -263,7 +323,8 @@ def publish(
     mine = (i for i, r in enumerate(own) if r["body"].rstrip().endswith(identifier))
     published = next(mine, None)
 
-    result = recheck(result, config)
+    comments_now = _own_comments(github, number)
+    result = recheck(_still_there(result, comments_now), config)
     if not policy.diagrams:
         result = without_diagrams(result)
     event, notes, current = _event(github, result, policy, trusted_base)
@@ -271,6 +332,9 @@ def publish(
     unsettled = any(
         f.status is Status.needs_human and f.severity.rank <= policy.request_changes_at.rank
         for f in result.findings
+    ) or any(
+        e.severity.rank <= policy.request_changes_at.rank
+        for e in still_open(result.pr.earlier, result.findings)
     )
     blocking = unsettled or result.verdict is Verdict.request_changes
     clean = result.complete and current and not blocking
@@ -278,18 +342,22 @@ def publish(
         log.info("this result is already published")
         if clean:  # lifting an earlier request for changes may have failed; a later one stands
             _supersede(github, number, own[:published], result.pr.head_sha)
+        if current:
+            _tidy(github, result, own[:published], comments_now)
         return str(own[published]["html_url"])
 
-    open_comments = _open_comments(github, number)
+    open_comments = _links(result, comments_now)
     seen = set(open_comments)
-    comments, inline = [], set()
+    comments, inline = [], {}
     for finding in result.findings:
-        if is_inline(finding) and finding.fingerprint not in seen:
+        if finding.anchor and is_inline(finding) and finding.fingerprint not in seen:
             seen.add(finding.fingerprint)
-            inline.add(finding.id)
-            comments.append(inline_comment(finding, policy.show_reviewers))
+            inline[finding.id] = on_the_diff(result.pr, finding.anchor)
+            comments.append(inline_comment(finding, policy.show_reviewers, result.pr))
 
-    def post(event: Verdict, inline: set[str], comments: list[dict[str, Any]]) -> dict[str, Any]:
+    def post(
+        event: Verdict, inline: dict[str, str], comments: list[dict[str, Any]]
+    ) -> dict[str, Any]:
         body = render(
             result, show_reviewers=policy.show_reviewers, inline=inline,
             already_open=open_comments, notes=notes,
@@ -309,7 +377,7 @@ def publish(
     # allow. It means nothing was created, so posting again cannot duplicate the review.
     fallback = Verdict.comment if event is Verdict.approve else event
     attempt: Attempt = (event, inline, comments)
-    simpler: list[Attempt] = [(fallback, set(), []), (Verdict.comment, set(), [])]
+    simpler: list[Attempt] = [(fallback, {}, []), (Verdict.comment, {}, [])]
     while True:
         try:
             review = post(*attempt)
@@ -322,7 +390,29 @@ def publish(
 
     if clean:
         _supersede(github, number, own, result.pr.head_sha)
+    if current:
+        _tidy(github, result, own, comments_now)
     return str(review["html_url"])
+
+
+def outcome(result: ReviewResult, config: Config) -> tuple[str, str]:
+    """The commit status for a finished review: its state, and a line of text."""
+    if not result.files_reviewed:
+        # The last reason only says that nothing was reviewed. Any other means code was missed.
+        if result.incomplete_reasons[:-1]:
+            return "error", "Not reviewed: files were too large or unreadable"
+        return "success", "Nothing to review"
+    result = recheck(result, config)
+    open_ones = (Status.confirmed, Status.needs_human, Status.unverified)
+    count = sum(f.status in open_ones for f in result.findings) + len(
+        still_open(result.pr.earlier, result.findings)
+    )
+    found = f"{count or 'no'} finding{'' if count == 1 else 's'}"
+    if result.verdict is Verdict.request_changes and config.publish.request_changes:
+        return "failure", f"Changes requested: {found}"
+    if not result.complete:
+        return "error", f"Incomplete review: {found}"
+    return "success", f"Reviewed: {found}"
 
 
 def _supersede(github: GitHub, number: int, own: list[dict[str, Any]], sha: str) -> None:
@@ -334,5 +424,34 @@ def _supersede(github: GitHub, number: int, own: list[dict[str, Any]], sha: str)
         path = f"pulls/{number}/reviews/{review['id']}/dismissals"
         try:
             github.request("PUT", path, json={"message": message})
+            review["state"] = "DISMISSED"
         except GitHubError as exc:
             log.warning("could not dismiss the earlier request for changes: %s", exc)
+
+
+def _tidy(
+    github: GitHub, result: ReviewResult, older: list[dict[str, Any]], comments: dict[int, Any]
+) -> None:
+    """Mark fixed comments and, after a complete review, fold older ones. The review is out already."""
+    edits = [
+        (
+            "PATCH",
+            f"pulls/comments/{e.id}",
+            fixed_comment(comments[e.id]["body"], result.pr.head_sha, e.reason),
+        )
+        for e in result.pr.earlier
+        # The commit is checked again, because the result could have been edited.
+        if e.status is Status.fixed and comments[e.id]["original_commit_id"] != result.pr.head_sha
+    ]
+    if result.complete:
+        edits += [
+            ("PUT", f"pulls/{result.pr.number}/reviews/{r['id']}", folded(r["body"]))
+            for r in older
+            # One that still blocks merging must stay easy to read.
+            if r.get("state") != "CHANGES_REQUESTED" and folded(r["body"]) != r["body"]
+        ]
+    for method, path, body in edits:
+        try:
+            github.request(method, path, json={"body": body})
+        except GitHubError as exc:
+            log.warning("could not tidy up an earlier comment or review: %s", exc)

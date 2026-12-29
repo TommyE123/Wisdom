@@ -40,6 +40,7 @@ class Status(StrEnum):
     rejected = "rejected"
     duplicate = "duplicate"
     unverified = "unverified"  # adjudication did not reach it
+    fixed = "fixed"  # only for a comment from an earlier review
 
 
 class Verdict(StrEnum):
@@ -173,6 +174,22 @@ class Adjudication(Model):
     usage: Usage = Field(default_factory=Usage)
 
 
+class EarlierComment(Model):
+    """A comment on the code from an earlier review, and what the adjudicator says about it now."""
+
+    id: int
+    url: str
+    path: str
+    line: int = 0  # 0: GitHub considers the comment outdated
+    commit: str  # the commit it was made on
+    severity: Severity
+    claim: str
+    fingerprint: str
+    status: Status = Status.unverified
+    reason: str = ""
+    duplicate_of: str | None = None  # a finding of this review
+
+
 class PullRequest(Model):
     """The pull request and the exact commits under review."""
 
@@ -183,6 +200,7 @@ class PullRequest(Model):
     base_sha: str
     head_sha: str
     on_default_branch: bool = False
+    earlier: list[EarlierComment] = Field(default_factory=list)
 
 
 class ReviewResult(Model):

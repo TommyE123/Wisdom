@@ -11,12 +11,12 @@ import pytest
 from wisdom import cli
 from wisdom.config import DEFAULT_PATH, Config, parse_config
 from wisdom.gateway import Gateway
-from wisdom.models import PullRequest, ReviewResult
+from wisdom.models import PullRequest, ReviewResult, Status
 
 from .conftest import CONFIG, KEY, write
 from .factories import HEAD, finding, result
 from .fake_engine import VERSION, report
-from .test_github import FakeGitHub
+from .test_github import FakeGitHub, noted, rechecked
 from .test_pipeline import BUG, FILES, PATH, judge
 
 
@@ -82,7 +82,7 @@ def test_the_summary_goes_to_the_workflow_page(wisdom, local, tmp_path, monkeypa
     page = tmp_path / "summary.md"
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(page))
     assert wisdom("review", *local, "--out", tmp_path / "r.json") == 0
-    assert "## 🦉 Wisdom: 🛑 Request changes" in page.read_text()
+    assert "## 🦉 Wisdom: fix before merging" in page.read_text()
 
 
 def test_a_key_quoted_by_a_model_is_redacted(wisdom, local, tmp_path, monkeypatch, fake_engine):
@@ -185,14 +185,17 @@ def test_publish_checks_whose_result_it_is(wisdom, monkeypatch, tmp_path, change
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
     assert wisdom(*args) == 0
     assert len(fake.writes) == 1
-    assert output.read_text().startswith("url=")
+    assert output.read_text() == (
+        "url=https://github.com/r\nstate=failure\nsummary=Changes requested: 1 finding\n"
+    )
     monkeypatch.delenv("GITHUB_OUTPUT")  # outside a workflow there is nowhere to write it
     assert wisdom(*args) == 0
     assert output.read_text().count("url=") == 1
 
 
-def test_publish_reports_no_url_when_nothing_was_reviewed(wisdom, monkeypatch, tmp_path):
+def test_publish_reports_when_nothing_was_reviewed(wisdom, monkeypatch, tmp_path):
     fake = FakeGitHub()
+    monkeypatch.setattr(fake.github, "pages", None)  # there is no need to read the comments
     monkeypatch.setattr(cli, "_github", lambda *_: fake.github)
     output, path = tmp_path / "output", tmp_path / "r.json"
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
@@ -201,7 +204,25 @@ def test_publish_reports_no_url_when_nothing_was_reviewed(wisdom, monkeypatch, t
     args = ["publish", "--result", path, "--base", "b" * 40, "--github-repo", "acme/shop"]
     assert wisdom(*args, "--pr", 7, "--head", HEAD) == 0
     assert fake.writes == []
-    assert not output.exists()
+    assert output.read_text() == "url=\nstate=success\nsummary=Nothing to review\n"
+
+
+@pytest.mark.parametrize(("deleted", "count"), [(False, "1 finding"), (True, "no findings")])
+def test_the_check_leaves_out_a_comment_deleted_during_the_review(
+    wisdom, monkeypatch, tmp_path, deleted, count
+):
+    comments = [noted(finding(severity="low"))]
+    review = rechecked(Status.confirmed, comments=comments)
+    fake = FakeGitHub(comments=[] if deleted else comments)
+    monkeypatch.setattr(cli, "_github", lambda *_: fake.github)
+    output, path = tmp_path / "output", tmp_path / "r.json"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    path.write_text(
+        review.model_copy(update={"config_sha256": Config().sha256()}).model_dump_json()
+    )
+    args = ["publish", "--result", path, "--base", "b" * 40, "--github-repo", "acme/shop"]
+    assert wisdom(*args, "--pr", 7, "--head", HEAD) == 0
+    assert output.read_text().endswith(f"summary=Reviewed: {count}\n")
 
 
 def test_publish_reads_the_base_configuration_and_posts_as_the_app(wisdom, monkeypatch, tmp_path):
@@ -212,7 +233,7 @@ def test_publish_reads_the_base_configuration_and_posts_as_the_app(wisdom, monke
 
     def client(_args, token=""):
         read = lambda *where: asked.append((token, *where)) or policy  # noqa: E731
-        return SimpleNamespace(config_at=read, token=token)
+        return SimpleNamespace(config_at=read, token=token, pages=lambda _: [])
 
     monkeypatch.setattr(cli, "_github", client)
     monkeypatch.setattr(

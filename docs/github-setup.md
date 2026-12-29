@@ -40,6 +40,52 @@ the review is posted, or says so if there was nothing to review or the review di
 The run's summary shows the review and what it cost. An incomplete review, for example when a
 provider was down, is still published. It says what is missing and never approves.
 
+### Reviewing the same pull request again
+
+A review opens with what to do, then lists its findings with links to the code, the serious ones
+first. **Fix with Claude** opens [Claude Code](https://claude.ai/code) with the pull request filled
+in. Nothing starts until you send it, and it runs on your own Claude plan. Ignore the link if you
+don't use Claude.
+
+Each new review also checks Wisdom's earlier comments on the code:
+
+- **Fixed:** the comment is edited to say so, with the original folded underneath.
+- **Still there, or unclear:** the review links to it, and Wisdom won't approve. If it is serious, an
+  earlier request for changes stays too. If you don't mean to fix it, delete the comment. A comment
+  counts as unclear if it is posted, or its description of the bug is edited, while the review runs.
+- **Older reviews** are folded once a complete review replaces them, except one that is still
+  requesting changes.
+
+Only comments on the code are checked again. Some findings appear only in the text of a review, for
+example because the code isn't part of the change. If the next review misses one of those, only the
+folded review still shows it.
+
+After a rebase or an amended commit, Wisdom may no longer have the version a comment was about. It
+then can't tell that the file changed, so it leaves the comment open.
+
+Comments are edited and reviews folded only on pull requests into the default branch. Wisdom doesn't
+resolve the threads, because that would need write access to your code. Azure DevOps has none of
+this yet.
+
+### The check on the pull request
+
+While a review runs, the pull request shows a check named `Wisdom`, on the commit being reviewed. It
+ends however the review ends, and links to the review, or to the run if none was posted:
+
+| Check   | Meaning                                                                         |
+|---------|---------------------------------------------------------------------------------|
+| Pending | The review is running, or waiting for an earlier one                            |
+| Success | The review finished, or there was nothing to review. It may still have findings |
+| Failure | Wisdom's verdict is to request changes, even if the review is incomplete        |
+| Error   | The review is incomplete, failed or was cancelled, or a file couldn't be read   |
+
+If GitHub won't let Wisdom request changes, the review is posted as a comment, but the check still
+says Failure. If GitHub refuses the final update, the check stays pending and the run shows a
+warning. Another review of the same commit replaces it.
+
+Don't make it a required check. Reviews are optional, so that would block every pull request you never
+asked Wisdom to review.
+
 ### Who can start a review
 
 Only the repository's owner, because each review spends the owner's money. That covers comments, the
