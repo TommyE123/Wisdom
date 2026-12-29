@@ -223,7 +223,8 @@ def without_diagrams(result: ReviewResult) -> ReviewResult:
 
 
 def _detail(finding: Finding, show_reviewers: bool, *, suggest: bool) -> str:
-    parts = [clean(finding.problem)]
+    # A disputed one can hold several claims, so it needs more room.
+    parts = [clean(finding.problem, 20_000 if finding.disputed else 4000)]
     if finding.impact:
         parts.append(f"**Impact:** {clean(finding.impact)}")
     if finding.status is Status.needs_human:

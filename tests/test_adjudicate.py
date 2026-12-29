@@ -488,14 +488,51 @@ def test_the_most_serious_claim_among_duplicates_counts(judge):
     answer = submit(rejected("C1"), duplicate("C2", "C1"), duplicate("C3", "C1"))
     findings, *_ = judge(raws, answer)
     f = findings["C1"]
-    assert (f.id, f.status, f.severity, f.problem) == (
-        "C1",
-        Status.needs_human,
-        "critical",
-        "worst",
-    )
+    assert (f.id, f.status, f.severity, f.title) == ("C1", Status.needs_human, "critical", "worst")
+    # The adjudicator may have merged different bugs, so nobody's words are lost.
+    also = [f"Also raised in `{PATH}:{n}`: {text}" for n, text in ((10, "serious"), (9, "minor"))]
+    assert f.problem.split("\n\n") == ["worst", *also]
     assert f.reviewers == ["Alpha", "Beta", "Gamma"]
     assert [findings[i].status for i in ("C2", "C3")] == [Status.duplicate] * 2
+
+
+def test_a_claim_can_repeat_one_rejected_in_an_earlier_batch(judge, monkeypatch):
+    monkeypatch.setattr("wisdom.adjudicate.BATCH_SIZE", 1)
+    raws = [
+        raw("Alpha", "First", 9, severity="high"),
+        raw("Beta", "Again", 10, severity="high"),
+        raw("Gamma", "Ghost", 999),
+    ]
+    findings, record, lane = judge(raws, submit(rejected("C1")), submit(duplicate("C2", "C1")))
+    second = lane.payloads[1]["messages"][1]["content"]
+    assert f"C1: {PATH}: First (rejected)" in second
+    assert "Ghost" not in second  # plain code rejected it, so nothing can be the same bug
+    assert (findings["C1"].disputed, findings["C1"].reviewers) == (True, ["Alpha", "Beta"])
+    assert findings["C2"].status is Status.duplicate
+    assert record.verified
+
+
+def test_an_earlier_rejection_cannot_be_changed_by_a_duplicate(judge, monkeypatch):
+    monkeypatch.setattr("wisdom.adjudicate.BATCH_SIZE", 1)
+    raws = [raw("Alpha", "First", 9), raw("Beta", "Again", 10)]
+    changed_mind = submit(confirmed("C1"), duplicate("C2", "C1"))
+    findings, _, lane = judge(raws, submit(rejected("C1")), changed_mind, submit(confirmed("C2")))
+    assert "C2: C1 is already decided" in told(lane, 2)
+    assert [findings[i].status for i in ("C1", "C2")] == [Status.rejected, Status.confirmed]
+
+
+@pytest.mark.parametrize(
+    ("message", "title"),
+    [
+        ("Short\nmore", "Short"),
+        ("x" * 100, "x" * 100),
+        ("word " * 30, "word " * 19 + "word…"),
+        ("y" * 150, "y" * 100 + "…"),
+    ],
+)
+def test_a_long_claim_is_cut_between_words_for_its_title(judge, message, title):
+    findings, *_ = judge([raw("Alpha", message, severity="high")], submit(rejected()))
+    assert findings["C1"].title == title
 
 
 def test_a_serious_claim_about_a_line_that_is_not_there_stays_rejected(judge):

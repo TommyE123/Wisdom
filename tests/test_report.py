@@ -154,6 +154,12 @@ def test_a_serious_rejection_asks_for_a_check():
     assert "To settle" not in body
 
 
+def test_claims_merged_into_a_disputed_finding_are_not_cut():
+    claims = "\n\n".join([*["x" * 1100] * 4, "The last claim"])
+    body = render(result(finding(status="needs_human", disputed=True, problem=claims)))
+    assert "The last claim" in body
+
+
 def test_a_rejected_path_cannot_add_markup():
     f = finding(
         status="rejected", title="Odd ` tick", path="@octocat <img src=x> <!-- x", anchor=None
