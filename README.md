@@ -4,6 +4,7 @@
 
 [![Tests][tests-badge]][tests]
 [![Coverage][coverage-badge]][coverage]
+[![Mutation score][mutation-badge]](docs/mutation-testing.md)
 [![MegaLinter][lint-badge]][lint]
 [![Python version][python-badge]](pyproject.toml)
 [![Licence: MIT][licence-badge]](LICENSE)
@@ -16,7 +17,7 @@ read several reviews. Wisdom does the reading:
 
 - **Independent reviewers.** [Choose your own models][choose], two or more. None sees another's findings.
 - **No voting.** A real bug that only one model noticed is kept. A mistake that every model agrees on
-  is rejected.
+  is rejected. If a model called it critical or high, you are asked to check.
 - **Checked against the source.** To be confirmed, a finding must quote code that exists in the pull
   request's commit and be tied to a line it changed. Plain code checks that, not a model.
 - **Honest about gaps.** An incomplete review says so and never approves.
@@ -118,7 +119,7 @@ You pay the model providers directly. Wisdom adds nothing.
 | [Add it to a repository](docs/github-setup.md) | [Contributing](CONTRIBUTING.md)                      |
 | [Configuration](docs/configuration.md)         | [Architecture](docs/architecture.md)                 |
 | [Security](docs/security.md)                   | [Upgrading OpenCodeReview](docs/upgrading-engine.md) |
-| [Troubleshooting](docs/troubleshooting.md)     |                                                      |
+| [Troubleshooting](docs/troubleshooting.md)     | [Mutation testing](docs/mutation-testing.md)         |
 
 ## Thanks
 
@@ -131,6 +132,7 @@ finds the lines a comment belongs to.
 [tests-badge]: https://github.com/TommyE123/wisdom/actions/workflows/tests.yml/badge.svg?branch=main
 [coverage]: https://codecov.io/gh/TommyE123/wisdom
 [coverage-badge]: https://img.shields.io/codecov/c/github/TommyE123/wisdom?branch=main&label=Coverage
+[mutation-badge]: https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FTommyE123%2Fwisdom%2Fmain%2F.github%2Fbadges%2Fmutation.json
 [lint]: https://github.com/TommyE123/wisdom/actions/workflows/mega-linter.yml
 [lint-badge]: https://github.com/TommyE123/wisdom/actions/workflows/mega-linter.yml/badge.svg
 [python-badge]: https://img.shields.io/python/required-version-toml?tomlFilePath=https%3A%2F%2Fraw.githubusercontent.com%2FTommyE123%2Fwisdom%2Fmain%2Fpyproject.toml&label=Python&color=3776ab&logo=python&logoColor=white

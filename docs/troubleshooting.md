@@ -40,6 +40,8 @@ ticked. Errors appear at the top of the run's summary page.
   only comments when the branch has moved on since the review, or when GitHub refuses its verdict.
 - **Findings are in the summary, not on the lines.** GitHub accepts comments only on lines near a
   change. Everything else goes in the summary.
+- **A finding says "Adjudicator disagrees".** A reviewer called it critical or high, and the
+  adjudicator rejected it. Read both sides and decide. Wisdom doesn't approve in such a review.
 - **A finding is marked "Not checked".** The adjudicator stopped early or gave no usable decision.
   The review says why when it knows. Judge it yourself, or raise the limit if that was the cause.
 - **A reviewer was skipped.** Its provider no longer offers that model. Choose another in the

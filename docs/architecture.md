@@ -74,6 +74,13 @@ also dropped valid findings. The adjudicator settles those, and `confirmed` stil
 quote. Rejected findings are listed near the end of the review, folded, with the reason. They never
 affect the verdict.
 
+**The adjudicator can't drop a serious claim on its own.** It has wrongly rejected a real bug that a
+reviewer called high. So if it rejects a critical or high finding, a person is asked to check: the
+finding becomes `needs_human`, in the reviewer's words and with the adjudicator's reason. It rules out
+approving but never requests changes. The reviewer's severity counts, or the highest one among
+duplicates, because an adjudicator that is wrong about the bug is also wrong about how serious it is.
+This doesn't apply when the file or line doesn't exist, which plain code decides.
+
 **A reviewer that doesn't name its commit is kept, with a note.** OCR reports the commit it reviewed.
 If that is another commit, the reviewer failed. If it is missing, throwing the findings away could
 lose a real bug, so they go through the same checks and the review says that the commit couldn't be
@@ -133,8 +140,10 @@ wrong, or the same as a new finding. `resolve` reads them, and the adjudicator i
 them. They come last, so they never use up money that new findings need, and failing to check them
 doesn't make the review incomplete.
 
-- "Fixed" is a separate answer from "rejected", because the adjudicator sometimes changes its mind about
-  code that hasn't changed. It also needs the comment's file to have changed since.
+- "Fixed" is a separate answer from "rejected", because the adjudicator sometimes changes its mind
+  about code that hasn't changed. It also needs the comment's file to have changed since.
+- A critical or high comment that the adjudicator now calls wrong stays open, for the same reason as
+  a new finding does. Deleting the comment clears it.
 - One that is still open rules out approving. If it is serious, it also keeps an earlier request for
   changes. It never requests changes by itself: a person may have decided against fixing it.
 - `publish` edits only comments that it finds on the pull request under Wisdom's own account.

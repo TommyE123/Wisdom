@@ -11,3 +11,4 @@ megalinter-reports/
 .coverage
 coverage.xml
 junit.xml
+mutants/

@@ -435,6 +435,7 @@ class Adjudicator:
         if any(f.status is Status.unverified for f in self.findings.values()):
             self.record.verified = False
         self._credit_duplicates(candidates)
+        self._question_rejections(candidates)
         self.record.duration_s = round(time.monotonic() - started, 1)
         self.record.usage = self.lane.recorded()
         findings = sorted(self.findings.values(), key=lambda f: (f.severity.rank, f.path, f.id))
@@ -523,10 +524,12 @@ class Adjudicator:
         status = d.status
         if status is Status.fixed and not self.repo.changed_since(comment.commit, comment.path):
             status = Status.needs_human  # a model's word is not enough
+        disputed = status is Status.rejected and comment.severity.serious
+        if disputed:
+            status = Status.needs_human  # it was confirmed before, so a person decides
         target = d.duplicate_of if status is Status.duplicate else None
-        return comment.model_copy(
-            update={"status": status, "reason": d.reason.strip(), "duplicate_of": target}
-        )
+        update = {"status": status, "reason": d.reason.strip(), "duplicate_of": target}
+        return comment.model_copy(update=update | {"disputed": disputed})
 
     def _verify_prompt(self, batch: list[Candidate]) -> str:
         parts = [self._context()]
@@ -646,8 +649,8 @@ class Adjudicator:
             while target and target.status is Status.duplicate and target.id not in seen:
                 seen.add(target.id)
                 target = self.findings.get(target.duplicate_of or "")
-            if target is None or target.status is Status.duplicate:
-                # A dangling or circular reference would silently lose the finding.
+            if target is None or target.status is Status.duplicate or target.reason == NOT_REAL:
+                # A reference that is dangling, circular or to nothing real would lose the finding.
                 lost.add(finding.id)
             else:
                 finding.duplicate_of = target.id
@@ -656,6 +659,21 @@ class Adjudicator:
             if candidate.id in lost:
                 self.findings[candidate.id] = _undecided(candidate)
                 self.record.verified = False
+
+    def _question_rejections(self, candidates: list[Candidate]) -> None:
+        """Leave a serious claim that the adjudicator rejected for a person, in the reviewer's words.
+
+        The reviewer's severity counts, because the adjudicator's may be low for the same wrong reason.
+        """
+        serious = [c for c in candidates if c.severity.serious]
+        for candidate in sorted(serious, key=lambda c: c.severity.rank):
+            own = self.findings[candidate.id]
+            finding = self.findings[own.duplicate_of or own.id]
+            if finding.status is Status.rejected and finding.reason != NOT_REAL:
+                claim = _undecided(candidate, Status.needs_human, finding.reason)
+                self.findings[finding.id] = claim.model_copy(
+                    update={"id": finding.id, "reviewers": finding.reviewers, "disputed": True}
+                )
 
 
 def _describe(candidate: Candidate) -> str:
@@ -681,6 +699,7 @@ def _undecided(
         status=status,
         reviewers=[candidate.reviewer],
         path=candidate.path,
+        line=candidate.start_line,
         severity=candidate.severity,
         category=candidate.category,
         title=candidate.message.split("\n")[0][:100],

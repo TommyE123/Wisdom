@@ -81,10 +81,10 @@ def still_open(earlier: list[EarlierComment], findings: list[Finding]) -> list[E
 
     def raised(c: EarlierComment) -> bool:
         # A lesser finding can't stand in for a serious comment: the same code can hold two bugs, and
-        # the adjudicator can match the wrong ones.
+        # the adjudicator can match the wrong ones. One it called wrong isn't the bug it found there.
         return any(
             f.status in (Status.confirmed, Status.needs_human)
-            and (f.id == c.duplicate_of or f.fingerprint == c.fingerprint)
+            and (f.id == c.duplicate_of or (f.fingerprint == c.fingerprint and not c.disputed))
             and f.severity.rank <= c.severity.rank
             for f in findings
         )

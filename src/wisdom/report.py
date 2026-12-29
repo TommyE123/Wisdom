@@ -62,6 +62,7 @@ UNCONFIRMED = {
     Status.unverified: "❔ Not checked",
     Status.rejected: "🗑️ Rejected",
 }
+DISPUTED = "⚖️ Adjudicator disagrees, please check"
 
 
 def clean(text: str, limit: int = 4000) -> str:
@@ -149,7 +150,7 @@ def run_id(result: ReviewResult) -> str:
 
 def _where(finding: Finding) -> str:
     if not finding.anchor:
-        return code_span(finding.path)
+        return code_span(f"{finding.path}:{finding.line}" if finding.line else finding.path)
     a = finding.anchor
     span = str(a.start_line) if a.start_line == a.end_line else f"{a.start_line}-{a.end_line}"
     return code_span(f"{a.path}:{span}")
@@ -197,7 +198,7 @@ def _label(text: str) -> str:
 
 def _diagram(finding: Finding) -> str:
     """Draw how a serious bug happens. The model only supplies labels; every statement is ours."""
-    serious = _is_serious(finding.severity)
+    serious = finding.severity.serious
     if finding.status is not Status.confirmed or not serious or not finding.steps:
         return ""
     ids: dict[str, str] = {}
@@ -226,7 +227,8 @@ def _detail(finding: Finding, show_reviewers: bool, *, suggest: bool) -> str:
     if finding.impact:
         parts.append(f"**Impact:** {clean(finding.impact)}")
     if finding.status is Status.needs_human:
-        parts.append(f"**To settle:** {clean(finding.reason)}")
+        why = "Why the adjudicator rejected it" if finding.disputed else "To settle"
+        parts.append(f"**{why}:** {clean(finding.reason)}")
     if finding.fix:
         parts.append(f"**Fix:** {clean(finding.fix)}")
     if (
@@ -309,10 +311,6 @@ def _number(count: int, noun: str) -> str:
     return f"{count} {noun}{'' if count == 1 else 's'}"
 
 
-def _is_serious(severity: Severity) -> bool:
-    return severity in (Severity.critical, Severity.high)
-
-
 def _fixed(result: ReviewResult) -> list[EarlierComment]:
     """Earlier comments that this review found fixed, by a commit made after them."""
     return [
@@ -321,7 +319,7 @@ def _fixed(result: ReviewResult) -> list[EarlierComment]:
 
 
 def _counts(result: ReviewResult) -> str:
-    confirmed = [_is_serious(f.severity) for f in result.findings if f.status is Status.confirmed]
+    confirmed = [f.severity.serious for f in result.findings if f.status is Status.confirmed]
     totals = {s: sum(f.status is s for f in result.findings) for s in Status}
     earlier = len(still_open(result.pr.earlier, result.findings))
     counts = {
@@ -352,7 +350,7 @@ def _code(span: str) -> str:
 
 def _heading(finding: Finding) -> str:
     """One line that says what a finding is."""
-    label = UNCONFIRMED.get(finding.status)
+    label = DISPUTED if finding.disputed else UNCONFIRMED.get(finding.status)
     severity = f", {finding.severity.value}" if label else ""
     return (
         f"<b>{label or SEVERITY[finding.severity]}:</b> {_html(finding.title)} "
@@ -404,7 +402,7 @@ def _entries(
     unchecked = [f for f in result.findings if f.status is Status.unverified]
     entries = []
     for f in sorted(confirmed, key=lambda f: f.severity.rank):
-        group = SERIOUS if _is_serious(f.severity) else SMALLER
+        group = SERIOUS if f.severity.serious else SMALLER
         short = _finding_row(f, inline.get(f.id) or already_open.get(f.fingerprint, ""))
         if f.id in inline:
             count = len(f.reviewers)
