@@ -46,7 +46,9 @@ jobs:
       - name: Run mutation testing
         env:
           PART: ${{ matrix.part }}/${{ strategy.job-total }}
-        run: uv run --locked --no-build --no-install-project --group mutation python .github/scripts/mutation.py run --part "$PART"
+        run: |
+          uv sync --locked --no-build --no-install-project --group mutation
+          .venv/bin/python .github/scripts/mutation.py run --part "$PART"
 
       - name: Upload the results
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -83,7 +85,8 @@ jobs:
       - name: Put the results together
         run: |
           python3 .github/scripts/mutation.py combine | tee -a "$GITHUB_STEP_SUMMARY"
-          uv run --locked --no-build --no-install-project --group mutation mutmut badge --label Mutation --input stats.json --output badge.json
+          uv sync --locked --no-build --no-install-project --group mutation
+          .venv/bin/mutmut badge --label Mutation --input stats.json --output badge.json
           mkdir -p "$(dirname "$BADGE_FILE")"
           python3 -m json.tool --indent 2 badge.json "$BADGE_FILE"
         shell: bash # -o pipefail, so that tee doesn't hide a failure
