@@ -755,7 +755,7 @@ def test_a_comment_edited_while_the_review_ran_is_not_marked_as_fixed():
     publish(fake.github, review, Config(publish=Publish(approve=True)), trusted_base=True)
     [(method, _, posted)] = fake.writes
     assert (method, posted["event"]) == ("POST", "COMMENT")
-    assert "1 earlier comment(s) still open" in posted["body"]
+    assert "1 still open from before" in posted["body"]
 
 
 def test_a_comment_posted_while_the_review_ran_counts_as_open():
