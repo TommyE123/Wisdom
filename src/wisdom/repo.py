@@ -277,9 +277,10 @@ class Repo:
         """Whether head has another version of a file. False if `sha` is gone, as after a force push."""
         if not _SHA.match(sha):
             return False
-        old = self._run("rev-parse", "--verify", "--quiet", f"{sha}:{path}", check=False)
-        new = self._run("rev-parse", "--verify", "--quiet", f"{self.head}:{path}", check=False)
-        return old.returncode == 0 and old.stdout != new.stdout
+        # Lists the mode too, because making a script executable can be the whole fix.
+        old = self._run("ls-tree", "--full-tree", sha, "--", path, check=False)
+        new = self._run("ls-tree", "--full-tree", self.head, "--", path)
+        return bool(old.stdout) and old.stdout != new.stdout
 
     def lines(self, path: str, start: int, end: int) -> str:
         content = self.read(path) or ""

@@ -39,8 +39,13 @@ _OLDER = "<details>\n<summary>🦉 Older Wisdom review. Open questions in it wer
 
 # What we add to a comment besides the finding itself. Model text can't hold these: `clean` breaks tags.
 _ADDED = re.compile(r'<details>|<a href="|<sub>Found by |<!-- wisdom:')
-_CLAUDE_LINK = re.compile(r'<a href="https://claude\.ai/[^"]*"><kbd>[^<]*</kbd></a>\s*')
-_BOX = re.compile(r"^> \[!(?:CAUTION|WARNING|NOTE)\]\n", re.MULTILINE)
+# A block of code comes first, and is kept: it can hold the same text as part of a proposed fix.
+_GITHUB_ONLY = re.compile(
+    r"(^(`{3,})[^\n]*\n.*?^\2$)"
+    r'|<a href="https://claude\.ai/[^"]*"><kbd>[^<]*</kbd></a>\s*'
+    r"|^> \[!(?:CAUTION|WARNING|NOTE)\]\n",
+    re.MULTILINE | re.DOTALL,
+)
 
 SEVERITY = {
     Severity.critical: "🔴 Critical",
@@ -105,9 +110,9 @@ def claim(body: str) -> tuple[Severity, str]:
         r"(?ms)^(`{3,})\w*\n.*?^\1$", "", body
     )  # a diagram, or code that would replace it
     text = _ADDED.split(text, maxsplit=1)[0].replace(ZW, "")
-    title = text.partition("\n")[0]
-    # Ours always names one. If someone edited it out, treat the comment as serious.
-    severity = next((s for s, label in SEVERITY.items() if label in title), Severity.high)
+    title = text.removeprefix("**")
+    # Ours always starts with one. If someone edited it out, treat the comment as serious.
+    severity = next((s for s, label in SEVERITY.items() if title.startswith(label)), Severity.high)
     return severity, re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
@@ -116,7 +121,7 @@ def plain(text: str) -> str:
 
     For Azure DevOps, and for what is folded away: GitHub doesn't draw a box inside a fold.
     """
-    return _BOX.sub("", _CLAUDE_LINK.sub("", text)).strip()
+    return _GITHUB_ONLY.sub(lambda m: m[1] or "", text).strip()
 
 
 def fixed_comment(body: str, sha: str, reason: str) -> str:
@@ -522,8 +527,9 @@ def _opening(result: ReviewResult) -> list[str]:
         Verdict.comment: "worth a look",
         Verdict.request_changes: "fix before merging",
     }[result.verdict]
-    if not result.complete and result.verdict is not Verdict.request_changes:
-        headline = "incomplete review"
+    if not result.complete:
+        fix = result.verdict is Verdict.request_changes
+        headline = f"incomplete review{', fix before merging' if fix else ''}"
     parts = [f"## 🦉 Wisdom: {headline}"]
     if result.complete and result.verdict is Verdict.approve:
         read = sum(r.state is ReviewerState.complete for r in result.reviewers)

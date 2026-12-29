@@ -145,6 +145,26 @@ DONE = _status("success", "another-review")
 def test_a_review_ends_the_check_unless_a_newer_one_has_it(
     tmp_path: Path, statuses: list[dict[str, str]], unreadable: str, written: bool
 ):
+    after = _end_the_check(tmp_path, statuses, UNREADABLE=unreadable)
+    if not written:
+        assert after == statuses
+        return
+    assert after[1:] == statuses
+    assert (after[0]["state"], after[0]["target_url"]) == ("failure", "older-review")
+
+
+@pytest.mark.parametrize("ended", ["failure", "cancelled", "skipped"])
+def test_a_review_that_did_not_finish_shows_an_error(tmp_path: Path, ended: str):
+    nothing = {"STATE": "", "SUMMARY": "", "REVIEW_URL": ""}
+    after = _end_the_check(tmp_path, [OLDER], RESULT=ended, **nothing)
+    error = {**_status("error", f"{RUNS}/1"), "description": "The review didn't finish"}
+    assert after == [error, OLDER]
+
+
+def _end_the_check(
+    tmp_path: Path, statuses: list[dict[str, str]], **changes: str
+) -> list[dict[str, str]]:
+    """Run the workflow's own script against a fake `gh`, and return the statuses it leaves."""
     end = REVIEW.split("- name: End the check")[1].split("\n      - name:")[0]
     gh = tmp_path / "gh"
     gh.write_text(f"#!{sys.executable}\n{FAKE_GH}", encoding="utf-8")
@@ -154,7 +174,6 @@ def test_a_review_ends_the_check_unless_a_newer_one_has_it(
     env = {
         "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
         "STATUSES": str(log),
-        "UNREADABLE": unreadable,
         "GITHUB_SERVER_URL": "https://github.com",
         "GITHUB_REPOSITORY": "o/r",
         "GITHUB_RUN_ID": "1",
@@ -163,16 +182,12 @@ def test_a_review_ends_the_check_unless_a_newer_one_has_it(
         "STATE": "failure",
         "SUMMARY": "Changes requested: 1 finding",
         "REVIEW_URL": "older-review",
+        **changes,
     }
     script = textwrap.dedent(end.split("run: |\n")[1])
     subprocess.run(["bash", "-e", "-c", script], env=env, check=True)  # noqa: S603, S607
-
-    after = json.loads(log.read_text(encoding="utf-8"))
-    if not written:
-        assert after == statuses
-        return
-    assert after[1:] == statuses
-    assert (after[0]["state"], after[0]["target_url"]) == ("failure", "older-review")
+    left: list[dict[str, str]] = json.loads(log.read_text(encoding="utf-8"))
+    return left
 
 
 def test_only_the_jobs_without_code_or_keys_can_set_the_check():

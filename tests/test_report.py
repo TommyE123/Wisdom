@@ -64,6 +64,8 @@ def test_a_comment_is_checked_again_without_who_found_it_or_what_to_replace():
     assert "len(items) is 0" in text
     assert text.endswith("**Fix:** Return 0 for @nobody")
     assert claim("edited by hand")[0] is Severity.high
+    low = finding(severity="low", title="Shows 🟠 High for every bug")
+    assert claim(inline_comment(low, show_reviewers=True)["body"])[0] is Severity.low
 
 
 def test_quoted_markers_are_not_ours():
@@ -414,7 +416,7 @@ def test_a_long_review_drops_diagrams_before_words():
         ),
         (
             {"complete": False, "verdict": "REQUEST_CHANGES"},
-            "fix before merging\n\n> [!WARNING]\n> **This review is incomplete:**",
+            "incomplete review, fix before merging\n\n> [!WARNING]\n> **This review is incomplete:**",
         ),
     ],
 )
@@ -505,6 +507,15 @@ def test_what_is_folded_away_has_no_box_or_claude_link():
         assert "claude.ai" not in text
         assert "Crashes on an empty list" in text
     assert folded(old).endswith("-->")
+
+
+def test_a_proposed_fix_keeps_text_that_looks_like_ours():
+    fix = '> [!WARNING]\n> Keep.\n```\n<a href="https://claude.ai/x"><kbd>Go</kbd></a>\n```'
+    comment = inline_comment(finding(replacement=fix), show_reviewers=True, pr=result().pr)["body"]
+    assert comment.count("claude.ai") == 2
+    for text in (plain(comment), fixed_comment(comment, "a" * 40, "Guarded")):
+        assert fix in text
+        assert text.count("claude.ai") == 1
 
 
 def earlier(status, **kw):
