@@ -524,12 +524,12 @@ class Adjudicator:
         status = d.status
         if status is Status.fixed and not self.repo.changed_since(comment.commit, comment.path):
             status = Status.needs_human  # a model's word is not enough
-        if status is Status.rejected and comment.severity.serious:
+        disputed = status is Status.rejected and comment.severity.serious
+        if disputed:
             status = Status.needs_human  # it was confirmed before, so a person decides
         target = d.duplicate_of if status is Status.duplicate else None
-        return comment.model_copy(
-            update={"status": status, "reason": d.reason.strip(), "duplicate_of": target}
-        )
+        update = {"status": status, "reason": d.reason.strip(), "duplicate_of": target}
+        return comment.model_copy(update=update | {"disputed": disputed})
 
     def _verify_prompt(self, batch: list[Candidate]) -> str:
         parts = [self._context()]
@@ -649,8 +649,8 @@ class Adjudicator:
             while target and target.status is Status.duplicate and target.id not in seen:
                 seen.add(target.id)
                 target = self.findings.get(target.duplicate_of or "")
-            if target is None or target.status is Status.duplicate:
-                # A dangling or circular reference would silently lose the finding.
+            if target is None or target.status is Status.duplicate or target.reason == NOT_REAL:
+                # A reference that is dangling, circular or to nothing real would lose the finding.
                 lost.add(finding.id)
             else:
                 finding.duplicate_of = target.id

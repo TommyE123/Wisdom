@@ -502,6 +502,14 @@ def test_a_serious_claim_about_a_line_that_is_not_there_stays_rejected(judge):
     assert (findings["C1"].status, findings["C1"].disputed) == (Status.rejected, False)
 
 
+def test_a_duplicate_of_a_line_that_is_not_there_is_not_lost(judge):
+    raws = [raw("Alpha", "Real", severity="high"), raw("Beta", "Ghost", 999)]
+    findings, record, _ = judge(raws, submit(duplicate("C1", "C2")))
+    assert [findings[i].status for i in ("C1", "C2")] == [Status.unverified, Status.rejected]
+    assert findings["C1"].duplicate_of is None
+    assert not record.verified
+
+
 def test_a_serious_claim_that_was_confirmed_keeps_the_adjudicators_severity(judge):
     findings, *_ = judge(
         [raw("Alpha", "x", severity="critical")], submit(confirmed(severity="low"))
@@ -559,6 +567,7 @@ def test_fixed_needs_the_file_to_have_changed(again, repo, path, status):
 def test_a_serious_earlier_comment_is_not_closed_as_wrong(again, severity, status):
     [earlier], *_ = again([comment(severity=severity)], submit(verdict("rejected")))
     assert (earlier.status, earlier.reason) == (status, "read it")
+    assert earlier.disputed is (status is Status.needs_human)
 
 
 def test_an_earlier_comment_can_match_a_new_finding(again):

@@ -774,6 +774,16 @@ def test_a_rejected_comment_does_not_stand_in_for_a_new_finding(status, inline):
     assert len(fake.writes[0][2]["comments"]) == inline
 
 
+def test_a_disputed_comment_and_a_new_bug_in_the_same_code_are_both_shown():
+    comments = [noted()]
+    review = rechecked(Status.needs_human, finding(), comments=comments, disputed=True)
+    fake = FakeGitHub(comments=comments)
+    publish(fake.github, review, Config())
+    posted = fake.writes[0][2]
+    assert len(posted["comments"]) == 1
+    assert "1 still open from before" in posted["body"]
+
+
 def test_a_lesser_bug_in_the_same_code_does_not_stand_in_for_a_serious_one():
     comments = [noted()]
     lesser = finding(severity="low")  # quotes the same code

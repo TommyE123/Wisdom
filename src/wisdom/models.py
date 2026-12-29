@@ -193,6 +193,7 @@ class EarlierComment(Model):
     fingerprint: str
     status: Status = Status.unverified
     reason: str = ""
+    disputed: bool = False  # the adjudicator called it wrong, but it is serious
     duplicate_of: str | None = None  # a finding of this review
 
 
