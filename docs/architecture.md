@@ -79,6 +79,8 @@ reviewer called high. So if it rejects a critical or high finding, a person is a
 finding becomes `needs_human`, in the reviewer's words and with the adjudicator's reason. It rules out
 approving but never requests changes. The reviewer's severity counts, or the highest one among
 duplicates, because an adjudicator that is wrong about the bug is also wrong about how serious it is.
+Claims it merged as duplicates share one entry that keeps each reviewer's words, in case they were
+different bugs after all.
 This doesn't apply when the file or line doesn't exist, which plain code decides.
 
 **A reviewer that doesn't name its commit is kept, with a note.** OCR reports the commit it reviewed.
@@ -131,7 +133,8 @@ PR changed. Anything failing that is downgraded to `needs_human`.
 **Only the adjudicator merges duplicates.** Merging by similar wording in plain code lost a finding
 when two sentences differed by one name, and merging only identical wording matched nothing in real
 reviews. The adjudicator credits every reviewer. Findings reach it in file and line order, so likely
-duplicates are judged together.
+duplicates are judged together. It is also shown what it decided in earlier batches, rejections
+included, so that a repeat can join the original.
 
 **Earlier comments are checked again, because silence proves nothing.** Models vary: two reviews of
 the same commit by different models matched only 11 of 23 comments. So after the new findings, the
