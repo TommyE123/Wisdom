@@ -78,7 +78,8 @@ class FakeWiki:
                 self.send_response(status)
                 self.send_header("Content-Type", kind)
                 self.send_header("Content-Length", str(len(payload)))
-                self.send_header("Mcp-Session-Id", "s1")
+                if fake.events:  # sessions are optional too
+                    self.send_header("Mcp-Session-Id", "s1")
                 self.end_headers()
                 self.wfile.write(payload)
 

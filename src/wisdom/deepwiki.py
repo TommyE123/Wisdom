@@ -26,7 +26,7 @@ TIMEOUT_S = 60
 CONNECT_S = 20  # to learn whether it can be used; OpenCodeReview allows 30 seconds for that
 MAX_LOOKUPS = 10  # for each model, in one review
 MAX_FAILURES = 3  # in a row, before the rest of the review does without it
-MAX_QUESTION = 1000  # characters, so that no file fits in one
+MAX_QUESTION = 1000  # bytes, so that no file fits in one
 MAX_ANSWER = 24_000  # characters
 MAX_REPLY = 1024 * 1024
 MAX_SCHEMA = 4000
@@ -85,7 +85,11 @@ class DeepWiki:
 
     def ask(self, arguments: dict[str, Any], deadline: float) -> str:
         """Answer one question by `deadline`, in `time.monotonic()`. The error's text is for the model."""
-        if len(json.dumps(arguments)) > MAX_QUESTION:
+        try:
+            size = len(json.dumps(arguments, ensure_ascii=False).encode())
+        except UnicodeEncodeError as exc:
+            raise DeepWikiError("the question holds characters that can't be sent") from exc
+        if size > MAX_QUESTION:
             raise DeepWikiError("the question is too long; ask a short one, without code")
         if self.failures >= MAX_FAILURES:
             raise DeepWikiError("DeepWiki isn't answering; decide with what you know")

@@ -42,7 +42,7 @@ def test_a_question_is_answered(wiki, events):
     assert client.ask(QUESTION, soon()) == ANSWER
     assert server.questions == [QUESTION]
     headers, _ = server.requests[-1]
-    assert headers["Mcp-Session-Id"] == "s1"
+    assert headers.get("Mcp-Session-Id") == ("s1" if events else None)
     assert headers["MCP-Protocol-Version"] == "2025-06-18"
     assert not any("authorization" in h.lower() for h in headers)
 
@@ -115,8 +115,9 @@ def test_questions_are_short_and_never_logged(wiki, caplog):
     caplog.set_level(logging.DEBUG, "wisdom")
     server = wiki()
     client = DeepWiki()
-    with pytest.raises(DeepWikiError, match="too long"):
-        client.ask(QUESTION | {"question": "x" * 1000}, soon())
+    for question, message in (("x" * 1000, "too long"), ("\ud800", "can't be sent")):
+        with pytest.raises(DeepWikiError, match=message):
+            client.ask(QUESTION | {"question": question}, soon())
     client.ask(QUESTION, soon())
     assert len(server.questions) == 1
     assert "exit status" not in caplog.text
