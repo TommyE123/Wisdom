@@ -587,6 +587,7 @@ def test_answered_comments_are_folded_with_what_was_found_again():
     assert f"{where}:3</code> · The owner wants &#124; this</sub> |" in fold
     assert f"{where}</code> · Now &lt; 5</sub> |" in fold
     assert "Off by one again" in fold
+    assert "read it" in fold
     assert "len(items) is 0" in fold  # nothing about the new finding is lost
 
 

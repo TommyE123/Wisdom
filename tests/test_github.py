@@ -737,6 +737,25 @@ def test_an_answered_finding_is_folded_and_never_approved():
     assert outcome(review, config) == ("success", "Reviewed: no findings")
 
 
+@pytest.mark.parametrize(
+    ("status", "text", "event"),
+    [
+        (Status.answered, "On purpose", "COMMENT"),
+        (Status.rejected, "You're wrong", "COMMENT"),
+        (Status.rejected, "", "APPROVE"),
+        (Status.fixed, "Fixed", "APPROVE"),
+    ],
+)
+def test_a_reply_never_leads_to_an_approval(status, text, event):
+    old = [noted(finding(severity="low"))]
+    fake = FakeGitHub(comments=old)
+    review = rechecked(status, comments=old, reply=text)
+    publish(fake.github, review, Config(publish=Publish(approve=True)), trusted_base=True)
+    posted = fake.writes[0][2]
+    assert posted["event"] == event
+    assert "nothing" in posted["body"].splitlines()[0]
+
+
 def test_another_bug_in_the_code_of_an_answered_comment_gets_its_own_comment():
     old = [noted()]
     fake = FakeGitHub(comments=old)

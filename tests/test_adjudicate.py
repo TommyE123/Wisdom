@@ -707,6 +707,15 @@ def test_a_reply_cannot_settle_anything_serious(answer_to, old, new, threshold, 
 
 
 @pytest.mark.parametrize(
+    ("reply", "status"), [("You're wrong", Status.needs_human), ("", Status.rejected)]
+)
+def test_a_reply_cannot_talk_the_adjudicator_out_of_a_block(answer_to, reply, status):
+    old = comment(severity="medium", reply=reply)
+    _, earlier, _ = answer_to(old, submit(verdict("rejected")), threshold="medium")
+    assert (earlier.status, earlier.disputed) == (status, bool(reply))
+
+
+@pytest.mark.parametrize(
     ("reply", "same"), [("", None), ("", "C1"), ("On purpose", "E2"), ("On purpose", "C9")]
 )
 def test_answered_needs_a_reply_and_a_known_finding(answer_to, reply, same):

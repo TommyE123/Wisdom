@@ -230,6 +230,8 @@ def _detail(finding: Finding, show_reviewers: bool, *, suggest: bool) -> str:
     if finding.status is Status.needs_human:
         why = "Why the adjudicator rejected it" if finding.disputed else "To settle"
         parts.append(f"**{why}:** {clean(finding.reason)}")
+    if finding.status is Status.answered:  # it may have been a question, not a confirmed bug
+        parts.append(f"**What the adjudicator found:** {clean(finding.reason)}")
     if finding.fix:
         parts.append(f"**Fix:** {clean(finding.fix)}")
     if (
@@ -569,7 +571,7 @@ def _opening(result: ReviewResult) -> list[str]:
         Verdict.comment: "worth a look",
         Verdict.request_changes: "fix before merging",
     }[result.verdict]
-    if result.verdict is Verdict.comment and _answered_count(result) and not open_count(result):
+    if result.verdict is Verdict.comment and not open_count(result):
         headline = "nothing new to fix"
     if not result.complete:
         fix = result.verdict is Verdict.request_changes

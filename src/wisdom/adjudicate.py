@@ -541,7 +541,9 @@ class Adjudicator:
                 status = Status.duplicate if target else Status.needs_human
             elif target:
                 target.status = Status.answered
-        disputed = status is Status.rejected and comment.severity.serious
+        # A reply may have persuaded the model, and must not lift a request for changes that way.
+        serious = self._too_serious(comment) if comment.reply else comment.severity.serious
+        disputed = status is Status.rejected and serious
         if disputed:
             status = Status.needs_human  # it was confirmed before, so a person decides
         same = d.duplicate_of if status in (Status.duplicate, Status.answered) else None

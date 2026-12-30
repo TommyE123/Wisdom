@@ -153,8 +153,9 @@ need, and failing to check them doesn't make the review incomplete.
 - "Answered" needs a reply from someone with admin access that says why the code stays as it is. The
   adjudicator judges only whether the reply says that and still applies, not whether it agrees. A new
   finding that it matches with the comment is folded away with it, in full. A reply can't settle
-  anything critical, high or at `request_changes_at`, and rules out approving, because tools such as
-  Claude reply under the owner's name.
+  anything critical, high or at `request_changes_at`, because tools such as Claude reply under the
+  owner's name. For the same reason, Wisdom doesn't approve if a comment with a reply was answered or
+  rejected.
 - `publish` edits only comments that it finds on the pull request under Wisdom's own account.
 - Threads aren't resolved. GitHub reportedly requires write access to the code for that.
 

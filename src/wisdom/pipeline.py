@@ -59,8 +59,9 @@ def still_open(earlier: list[EarlierComment], findings: list[Finding]) -> list[E
 
 
 def _rules_out_approving(earlier: list[EarlierComment], findings: list[Finding]) -> bool:
-    """An answer settles a comment, but approving takes more than a reply."""
-    answered = any(c.status is Status.answered for c in earlier)
+    """A reply can settle a comment, or persuade the adjudicator to, but approving takes more."""
+    persuaded = (Status.answered, Status.rejected)
+    answered = any(c.reply and c.status in persuaded for c in earlier)
     return answered or bool(still_open(earlier, findings))
 
 
