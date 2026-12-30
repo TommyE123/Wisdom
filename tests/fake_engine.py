@@ -44,6 +44,7 @@ if "text" in script:
 if "hang" in script:
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     time.sleep(script["hang"])
+sys.stdout.write(script.get("stdout", ""))
 sys.stderr.write(script.get("stderr", ""))
 sys.exit(script.get("exit", 0))
 """

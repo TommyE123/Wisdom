@@ -25,6 +25,46 @@ def test_only_the_review_step_receives_provider_keys():
     assert "github.token" not in holders[0]
 
 
+def test_the_pull_request_is_never_checked_out():
+    refs = re.findall(r"^ +ref: (.+)$", REVIEW, re.MULTILINE)
+    wisdom, base = "fromJSON(toJSON(job)).workflow_sha", "needs.resolve.outputs.base"
+    assert set(refs) == {f"${{{{ {ref} }}}}" for ref in (wisdom, base)}
+    checkouts = [s for s in re.split(r"\n +- ", REVIEW) if "uses: actions/checkout@" in s]
+    assert len(checkouts) == len(refs)
+    for step in checkouts:
+        assert re.search(r"^ +persist-credentials: false$", step, re.MULTILINE)
+    # The only shell command that gets code, compared whole so that adding a checkout fails.
+    script = re.sub(r"\\\n +", "", re.sub(r"^ *#.*\n", "", REVIEW, flags=re.MULTILINE))
+    assert re.findall(r"\b(?:git|gh pr|gh repo) .+", script) == [
+        'git -C target -c credential.helper= -c credential.helper="$helper" '
+        'fetch --no-tags --no-recurse-submodules origin "$HEAD_SHA"'
+    ]
+
+
+def test_the_engine_is_installed_without_running_its_scripts():
+    # The whole command, because a later flag could turn the scripts back on.
+    install = "npm ci --ignore-scripts --no-audit --no-fund --prefix wisdom/engine"
+    assert re.findall(r"npm .+", REVIEW) == [install]
+
+
+def test_each_job_can_write_only_what_it_needs():
+    # Every job lists its permissions one per line, so none is missed below.
+    headers = re.findall(r"^ *permissions:.*$", REVIEW, re.MULTILINE)
+    assert headers == ["permissions: {}"] + ["    permissions:"] * 5
+    jobs = re.split(r"\n(?=  \w+:\n)", REVIEW.split("\njobs:")[1])[1:]
+    writes = {
+        job.split(":")[0].strip(): re.findall(r"^      ([\w-]+): write", job, re.MULTILINE)
+        for job in jobs
+    }
+    assert writes == {
+        "resolve": [],
+        "seen": ["pull-requests", "statuses"],
+        "clear": ["pull-requests", "statuses"],
+        "review": [],  # talks to the models
+        "publish": ["pull-requests"],
+    }
+
+
 def test_every_declared_key_reaches_the_review():
     declared = re.findall(r"^      (\w+_API_KEY):$", REVIEW, re.MULTILINE)
     assert declared
