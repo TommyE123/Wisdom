@@ -36,10 +36,13 @@ diff, with a suggested fix that you can apply when there is one. Serious bugs ge
 sequence of steps explains them best.*
 
 **Some files aren't reviewed.** OpenCodeReview, the engine Wisdom runs, leaves out most test files,
-Markdown and file types it doesn't know. Each review lists the changed files it skipped.
+Markdown and file types it doesn't know. Each review counts the changed files it skipped, and lists
+the first 100.
 
-**Ask again after a fix.** On GitHub, the next review marks the comments you have fixed and folds
-away older reviews. [How that works](docs/github-setup.md#reviewing-the-same-pull-request-again).
+**Ask again after a fix.** On GitHub, for a pull request into the default branch, the next review
+marks the comments you have fixed. If it is complete, it also folds away older reviews, except one
+that still requests changes.
+[How that works](docs/github-setup.md#reviewing-the-same-pull-request-again).
 
 ## Quick start
 
@@ -57,9 +60,9 @@ credit. One OpenRouter key covers every default model.
 4. **Check it for free.** Open **Actions > Wisdom > Run workflow**, enter a pull request number and
    tick **Only check the setup**. No model is called.
 
-To start a review, comment `/wisdom review` on a pull request. Only the repository's owner can, or an
-admin if it belongs to an organisation, because each review spends the owner's money. Nothing starts
-by itself.
+To start a review, comment `/wisdom review` on a pull request. Only the repository's owner can, or in
+an organisation anyone with admin access to the repository, because each review spends the owner's
+money. Nothing starts by itself.
 
 - **Want automatic reviews?** Turn them on for
   [your own pushes and pull requests](docs/github-setup.md#choosing-how-often-it-runs).
@@ -115,8 +118,9 @@ You pay the model providers directly. Wisdom adds nothing.
   [so reach your secrets](docs/security.md#what-remains-risky).
 - The step that talks to models can't write to GitHub. The job that publishes has no provider key.
 - The review engine never sees your key. It gets a throwaway token for a local gateway.
-- On GitHub, only the repository's owner, or an organisation's admins, can start a review. In Azure
-  DevOps others can queue one, but it waits for your approval. Forks are never reviewed automatically.
+- On GitHub, only the repository's owner can start a review, or in an organisation anyone with admin
+  access to the repository. In Azure DevOps others can queue one, but it waits for your approval.
+  Forks are never reviewed automatically.
 - **Your code is sent to the model providers.** If it must not leave your organisation, don't use
   Wisdom on it.
 
