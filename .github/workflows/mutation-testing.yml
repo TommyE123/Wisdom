@@ -32,6 +32,7 @@ jobs:
       contents: read
       actions: read # download the results of main
     strategy:
+      fail-fast: false # so that "Re-run failed jobs" repeats only the part that failed
       matrix:
         part: [1, 2, 3, 4, 5] # one machine each
 
