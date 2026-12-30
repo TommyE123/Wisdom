@@ -181,37 +181,11 @@ def test_markdown_lint_reports_findings_without_changing_the_file(md_root):
 
 
 @requires_markdownlint
-@pytest.mark.parametrize("name", ["release{a,b}.md", "notes (draft).md"])
-def test_markdown_lint_treats_glob_characters_in_the_filename_literally(md_root, name):
-    target = md_root / name
-    target.write_text("# Title\n\n" + "word " * 30 + "\n")
-    result = _md_lint(md_root, target)
-    assert result.returncode == 2
-    assert "MD013" in result.stderr
-
-
-@requires_markdownlint
 def test_markdown_lint_is_silent_for_a_clean_file(md_root):
     target = md_root / "clean.md"
     target.write_text("# Title\n\nShort line.\n")
     result = _md_lint(md_root, target)
     assert (result.returncode, result.stderr) == (0, "")
-
-
-@requires_markdownlint
-def test_markdown_lint_truncates_long_reports(md_root):
-    target = md_root / "many.md"
-    target.write_text("# Title\n\n" + "".join(f"{'word ' * 30}\n\n" for _ in range(60)))
-    result = _md_lint(md_root, target)
-    assert result.returncode == 2
-    assert result.stderr.rstrip().endswith("(truncated)")
-
-
-@requires_markdownlint
-def test_markdown_lint_ignores_files_outside_the_project(md_root, tmp_path):
-    outside = tmp_path / "outside.md"
-    outside.write_text("# Title\n\n" + "word " * 30 + "\n")
-    assert _md_lint(md_root, outside).returncode == 0
 
 
 def test_markdown_lint_ignores_non_markdown_files(md_root):

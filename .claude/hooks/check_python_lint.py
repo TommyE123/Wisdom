@@ -12,6 +12,7 @@ import os
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable  # noqa: TC003 - the hook also runs on Python 3.13, which needs it at runtime
 from pathlib import Path
 
 MAX_OUTPUT = 4000
@@ -41,10 +42,7 @@ def lint(file_path: Path, root: Path) -> str | None:
             reports.append(f"$ ruff {' '.join(args)}\n{(result.stdout + result.stderr).strip()}")
     if not reports:
         return None
-    report = "\n\n".join(reports)
-    if len(report) > MAX_OUTPUT:
-        report = report[:MAX_OUTPUT] + "\n... (truncated)"
-    return report
+    return "\n\n".join(reports)
 
 
 def checkout_root(file_path: Path, fallback: Path) -> Path:
@@ -69,8 +67,8 @@ def checkout_root(file_path: Path, fallback: Path) -> Path:
     return Path(toplevel) if result.returncode == 0 and toplevel else fallback
 
 
-def main() -> int:
-    """Run the hook: read the tool payload from stdin and return the exit code."""
+def run(lint: Callable[[Path, Path], str | None], source: str) -> int:
+    """Run a lint hook: read the tool payload from stdin and return the exit code."""
     try:
         payload = json.load(sys.stdin)
         file_path = payload.get("tool_input", {}).get("file_path")
@@ -81,15 +79,13 @@ def main() -> int:
     except Exception:
         # A broken lint hook must never get in the way of editing.
         return 0
-    if report is None:
+    if not report:
         return 0
-    print(
-        "check_python_lint hook (ruff, --config .linter-rules/.ruff.toml) found issues in"
-        f" {file_path}:\n{report}",
-        file=sys.stderr,
-    )
+    if len(report) > MAX_OUTPUT:
+        report = report[:MAX_OUTPUT] + "\n... (truncated)"
+    print(f"{source} found issues in {file_path}:\n{report}", file=sys.stderr)
     return 2
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(run(lint, "check_python_lint hook (ruff, --config .linter-rules/.ruff.toml)"))

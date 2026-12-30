@@ -8,14 +8,13 @@ Claude; the edit itself has already happened. Does nothing when the linter can't
 outside the repository. It does not run markdown-table-formatter, which only MegaLinter checks.
 """
 
-import json
 import os
 import shutil
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path  # noqa: TC003 - the hook also runs on Python 3.13, which needs it at runtime
 
-from check_python_lint import MAX_OUTPUT, checkout_root
+from check_python_lint import run
 
 # Used only when markdownlint-cli2 isn't installed. Unpinned, so npx runs the latest release.
 NPX_PACKAGE = "markdownlint-cli2"
@@ -51,33 +50,9 @@ def lint(file_path: Path, root: Path) -> str | None:
     # couldn't run: npx also exits 1 when it can't fetch the package.
     if result.returncode != 1 or "markdownlint-cli2 v" not in result.stdout:
         return None
-    report = result.stderr.strip() or result.stdout.strip()
-    if len(report) > MAX_OUTPUT:
-        report = report[:MAX_OUTPUT] + "\n... (truncated)"
-    return report
-
-
-def main() -> int:
-    """Run the hook: read the tool payload from stdin and return the exit code."""
-    try:
-        payload = json.load(sys.stdin)
-        file_path = payload.get("tool_input", {}).get("file_path")
-        if not file_path:
-            return 0
-        fallback = Path(os.environ.get("CLAUDE_PROJECT_DIR") or payload.get("cwd") or ".")
-        report = lint(Path(file_path), checkout_root(Path(file_path), fallback))
-    except Exception:
-        # A broken lint hook must never get in the way of editing.
-        return 0
-    if not report:
-        return 0
-    print(
-        "check_markdown_lint hook (markdownlint-cli2, --config .linter-rules/.markdownlint.jsonc)"
-        f" found issues in {file_path}:\n{report}",
-        file=sys.stderr,
-    )
-    return 2
+    return result.stderr.strip() or result.stdout.strip()
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    linter = "markdownlint-cli2, --config .linter-rules/.markdownlint.jsonc"
+    sys.exit(run(lint, f"check_markdown_lint hook ({linter})"))
