@@ -33,7 +33,7 @@ jobs:
       actions: read # download the results of main
     strategy:
       matrix:
-        part: [1, 2, 3] # one machine each
+        part: [1, 2, 3, 4, 5] # one machine each
 
     steps:
       - name: Check out the code

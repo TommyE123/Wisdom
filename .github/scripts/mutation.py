@@ -64,7 +64,7 @@ def touched(path: str) -> set[str]:
 def changed(main: dict[str, Any]) -> list[str]:
     """What a quick run tests, as Mutmut names and patterns.
 
-    Everything in a changed function, and what main catches with a test that was changed or removed.
+    The functions that changed, and those that main tests with a test that was changed or removed.
     """
     paths = git("diff", "--no-renames", "--name-only", BASE, "HEAD").splitlines()
     tests = {
@@ -78,10 +78,6 @@ def changed(main: dict[str, Any]) -> list[str]:
         for function, ids in main.get("tests", {}).items()
         if any((i.split("::")[0], i.split("::")[-1].split("[")[0]) in tests for i in ids)
     }
-    caught: dict[str, list[int]] = collections.defaultdict(list)
-    for name in main.get("caught", []):
-        function, _, number = name.rpartition("__mutmut_")
-        caught[function].append(int(number))
     picked = []
     # Only names made from this source reach the command line, never text from main.json.
     for path in git("ls-files", "src/*.py").splitlines():
@@ -89,18 +85,14 @@ def changed(main: dict[str, Any]) -> list[str]:
         code = touched(path) if path in paths else set()
         for name in sorted({name for name, _, _ in functions(git("show", f"HEAD:{path}"))}):
             function = f"{module.replace('/', '.')}.{name}"
-            if name in code:
+            if name in code or function in weaker:
                 picked.append(f"{function}__mutmut_*")
-            elif function in weaker:
-                picked += [f"{function}__mutmut_{number}" for number in caught[function]]
     return picked
 
 
 def in_part(names: list[str], part: int, parts: int) -> list[str]:
     """This part's share. A mutant belongs to a part by the last digit of its number."""
-    digits = [d for d in range(10) if d % parts == part % parts]
-    patterns = [name + str(d) for name in names if name.endswith("*") for d in digits]
-    return patterns + [n for n in names if not n.endswith("*") and int(n[-1]) in digits]
+    return [f"{name}{digit}" for name in names for digit in range(part % parts, 10, parts)]
 
 
 def read_results(picked: list[str]) -> dict[str, Any]:
@@ -127,7 +119,7 @@ def read_results(picked: list[str]) -> dict[str, Any]:
             if not patterns.match(name):
                 continue
             results[name] = status_by_exit_code[code]
-            if results[name] in {"survived", "no tests"}:
+            if results[name] not in {*CAUGHT, "skipped", "not checked"}:
                 diff = get_diff_for_mutant(name, path=path).splitlines()
                 span = data.source_span_by_key.get(name)
                 missed[name] = {
@@ -194,7 +186,6 @@ def combine(parts: list[dict[str, Any]]) -> None:
     count = collections.Counter(results.values())
     main = {
         "tests": parts[0]["tests"],
-        "caught": [name for name, status in results.items() if status in CAUGHT],
         "missed": {name: miss for part in parts for name, miss in part["missed"].items()},
     }
     Path("main.json").write_text(json.dumps(main), encoding="utf-8")
@@ -214,7 +205,9 @@ def comment(parts: list[dict[str, Any]]) -> None:
     missed.sort(key=lambda miss: (miss["file"], miss["line"] or 0))
     print("### 🧬 Mutation check\n")
     if not statuses:
-        print("Nothing to test: no function changed, and no test that `main` relies on.")
+        print("Nothing to test: no change to a function Mutmut can test, or to a test that `main` relies on.")
+        if parts[0]["main"] is None:
+            print("Changed tests weren't checked, because there are no results from `main` yet.")
     elif not missed:
         print("✅ Nothing newly missed." if tried == len(statuses) else "Nothing new so far.")
     else:
@@ -232,7 +225,7 @@ def comment(parts: list[dict[str, Any]]) -> None:
         print(f"\nAnd {len(missed) - MAX_LISTED} more, in the run's files.")
     if tried < len(statuses):
         print(f"\n⏱️ Time ran out after {tried}. The nightly run tests the rest.")
-    print(f"\n<sub>Tried {tried} mistakes in the changed code. Never blocks a merge.</sub>")
+    print(f"\n<sub>Tried {tried} mistakes. Never blocks a merge.</sub>")
 
 
 def main() -> None:

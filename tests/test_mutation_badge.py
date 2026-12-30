@@ -170,12 +170,6 @@ MAIN = {
         "wisdom.shop.xǁShopǁsell": ["tests/test_shop.py::test_sell"],
         "wisdom.shop.x_total": ["tests/test_shop.py::test_total"],
     },
-    "caught": [
-        "wisdom.shop.xǁShopǁbuy__mutmut_1",
-        "wisdom.shop.xǁShopǁbuy__mutmut_12",
-        "wisdom.shop.xǁShopǁsell__mutmut_1",
-        "wisdom.shop.x_total__mutmut_3",
-    ],
 }
 
 
@@ -187,12 +181,12 @@ MAIN = {
         (("src/wisdom/shop.py", "        a = 1\n", ""), ["xǁShopǁsell"]),
         (("src/wisdom/shop.py", "    @old\n", ""), ["xǁShopǁbuy"]),
         (("src/wisdom/shop.py", "    @old\n", "    @old\n    @cache\n"), ["xǁShopǁbuy"]),
-        (("tests/test_shop.py", "assert 1", "assert True"), ["xǁShopǁbuy 1", "xǁShopǁbuy 12"]),
-        (("tests/test_shop.py", "    assert 3", "    return\n    assert 3"), ["x_total 3"]),
-        (("tests/test_shop.py", "def test_total():\n    assert 3\n", ""), ["x_total 3"]),
+        (("tests/test_shop.py", "assert 1", "assert True"), ["xǁShopǁbuy"]),
+        (("tests/test_shop.py", "    assert 3", "    return\n    assert 3"), ["x_total"]),
+        (("tests/test_shop.py", "def test_total():\n    assert 3\n", ""), ["x_total"]),
         (("tests/test_shop.py", "assert 3\n", "assert 3\n\ndef test_new():\n    pass\n"), []),
         (("tests/test_shop.py", "    return 1", "    return 2"), []),
-        (("tests/test_shop.py", None, None), ["x_total 3", "xǁShopǁbuy 1", "xǁShopǁbuy 12"]),
+        (("tests/test_shop.py", None, None), ["x_total", "xǁShopǁbuy"]),
     ],
     ids=[
         "constant",
@@ -225,22 +219,18 @@ def test_a_quick_run_tests_what_changed(mutation, tmp_path, monkeypatch, edit, e
     file = tmp_path / path
     if old is None:
         file.unlink()
-        expected = [*expected, "xǁShopǁsell 1"]
+        expected = [*expected, "xǁShopǁsell"]
     else:
         text = file.read_text()
         assert old in text
         file.write_text(text.replace(old, new, 1))
     git("commit", "-am", "after")
-    names = [f"wisdom.shop.{n.replace(' ', '__mutmut_')}" for n in expected]
-    names = [n if "__mutmut_" in n else f"{n}__mutmut_*" for n in names]
+    names = [f"wisdom.shop.{name}__mutmut_*" for name in expected]
     assert sorted(mutation.changed(MAIN)) == sorted(names)
 
 
 @pytest.mark.parametrize("parts", [1, 3, 5, 10])
 def test_every_mutant_is_in_exactly_one_part(mutation, parts):
-    names = [f"wisdom.x_a__mutmut_{n}" for n in range(1, 40)]
-    split = [mutation.in_part(names, part, parts) for part in range(1, parts + 1)]
-    assert sorted(itertools.chain(*split)) == sorted(names)
     patterns = [mutation.in_part(["x*"], part, parts) for part in range(1, parts + 1)]
     assert sorted(itertools.chain(*patterns)) == [f"x*{digit}" for digit in range(10)]
 
@@ -270,7 +260,7 @@ def test_the_parts_are_put_together(mutation, tmp_path, monkeypatch):
     first = part({"a": "killed", "b": "survived"}, {"b": miss("-a\n+b")})
     mutation.combine([first, part({"c": "timeout"})])
     main = json.loads(Path("main.json").read_text())
-    assert (main["caught"], list(main["missed"])) == (["a", "c"], ["b"])
+    assert list(main["missed"]) == ["b"]
     stats = json.loads(Path("stats.json").read_text())
     assert stats == {"total": 3, "skipped": 0, "killed": 1, "timeout": 1}
 
@@ -311,6 +301,7 @@ def test_an_unfinished_run_is_not_called_clean(mutation, capsys):
     [
         ({"a": "killed"}, {}, "✅"),
         ({}, {}, "Nothing to test"),
+        ({}, {"main": None}, "Changed tests weren't checked"),
         ({"a": "survived"}, {"missed": {"a": miss("-a")}, "main": None}, "no results from `main`"),
     ],
 )

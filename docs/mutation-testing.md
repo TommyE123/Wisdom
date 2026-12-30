@@ -29,11 +29,11 @@ On GitHub, the log shows the memory in use every 30 seconds.
 **Mutation Testing** is a quick check on pull requests that change the code, the tests or the mutation
 testing setup:
 
-- It tests every function that changed, and what `main` catches using a test that was changed or
-  removed.
+- It tests every function that changed, and every function that `main` tests using a test that was
+  changed or removed.
 - It compares with the last nightly run, and comments with the mistakes that are newly missed: the
   file, the line and what was changed. Pull requests from forks show this only on the run's page.
-- It uses three machines and stops after about 3 minutes. If a big change isn't finished, the comment
+- It uses five machines and stops after about 3 minutes. If a big change isn't finished, the comment
   says so.
 - Changes to shared test helpers, and to code outside functions, are only tested at night.
 
