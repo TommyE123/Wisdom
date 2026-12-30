@@ -22,9 +22,9 @@ read several reviews. Wisdom does the reading:
 - **Honest about gaps.** An incomplete review says so and never approves.
 - **A spending cap** on every review, enforced before each model call.
 
-> **Status: early.** Wisdom has reviewed real pull requests on GitHub with real, paid models
-> ([#6][issue-6]). The Azure DevOps version has only been tested against a simulated project. Expect
-> rough edges, and treat it as an extra reviewer, not a gate.
+> **Status: early.** Wisdom reviews its own pull requests on GitHub with real, paid models
+> ([see one][real-review]). The Azure DevOps version has only been tested against a simulated
+> project. Expect rough edges, and treat it as an extra reviewer, not a gate.
 
 ## What you get
 
@@ -34,6 +34,12 @@ read several reviews. Wisdom does the reading:
 and the line with the cost and time is left out. Findings on changed lines become comments on the
 diff, with a suggested fix that you can apply when there is one. Serious bugs get a diagram when a
 sequence of steps explains them best.*
+
+**Some files aren't reviewed.** OpenCodeReview, the engine Wisdom runs, leaves out most test files,
+Markdown and file types it doesn't know. Each review lists the changed files it skipped.
+
+**Ask again after a fix.** On GitHub, the next review marks the comments you have fixed and folds
+away older reviews. [How that works](docs/github-setup.md#reviewing-the-same-pull-request-again).
 
 ## Quick start
 
@@ -51,8 +57,9 @@ credit. One OpenRouter key covers every default model.
 4. **Check it for free.** Open **Actions > Wisdom > Run workflow**, enter a pull request number and
    tick **Only check the setup**. No model is called.
 
-To start a review, comment `/wisdom review` on a pull request. Only the repository's owner can, because
-each review spends the owner's money. Nothing starts by itself.
+To start a review, comment `/wisdom review` on a pull request. Only the repository's owner can, or an
+admin if it belongs to an organisation, because each review spends the owner's money. Nothing starts
+by itself.
 
 - **Want automatic reviews?** Turn them on for
   [your own pushes and pull requests](docs/github-setup.md#choosing-how-often-it-runs).
@@ -94,7 +101,9 @@ You pay the model providers directly. Wisdom adds nothing.
   cost of a call before making it, and refuses a call that could cross the cap. This relies on the
   prices being right.
 - 40% is kept back for checking findings, so the reviewers can't use it all.
-- The published review shows what each model cost.
+- The published review shows what each model cost. As a guide, one review by the default models and
+  three extra ones cost $1.15. Wisdom's own pull requests use cheaper models, and recent reviews cost
+  between $0.02 and $0.26.
 - The cap is for each review, not each month. Set a credit limit on the key as well.
 
 [Configuration](docs/configuration.md#controlling-cost) covers ways to spend less.
@@ -102,10 +111,12 @@ You pay the model providers directly. Wisdom adds nothing.
 ## Security in short
 
 - Pull request code is never checked out or run, and Wisdom's configuration never comes from the pull
-  request, so it can't change how it is reviewed.
+  request. But anyone who can push a branch to your repository can change the workflow file on it, and
+  [so reach your secrets](docs/security.md#what-remains-risky).
 - The step that talks to models can't write to GitHub. The job that publishes has no provider key.
 - The review engine never sees your key. It gets a throwaway token for a local gateway.
-- Only the repository's owner can start a review. Forks are never reviewed automatically.
+- On GitHub, only the repository's owner, or an organisation's admins, can start a review. In Azure
+  DevOps others can queue one, but it waits for your approval. Forks are never reviewed automatically.
 - **Your code is sent to the model providers.** If it must not leave your organisation, don't use
   Wisdom on it.
 
@@ -114,13 +125,13 @@ You pay the model providers directly. Wisdom adds nothing.
 
 ## Documentation
 
-| Using Wisdom                                   | Working on Wisdom                                    |
-|------------------------------------------------|------------------------------------------------------|
-| [Add it to a repository](docs/github-setup.md) | [Contributing](CONTRIBUTING.md)                      |
-| [Configuration](docs/configuration.md)         | [Architecture](docs/architecture.md)                 |
-| [Security](docs/security.md)                   | [Upgrading OpenCodeReview](docs/upgrading-engine.md) |
-| [Troubleshooting](docs/troubleshooting.md)     | [Mutation testing](docs/mutation-testing.md)         |
-|                                                | [Releasing](docs/releasing.md)                       |
+| Using Wisdom                                         | Working on Wisdom                                    |
+|------------------------------------------------------|------------------------------------------------------|
+| [Add it to GitHub](docs/github-setup.md)             | [Contributing](CONTRIBUTING.md)                      |
+| [Add it to Azure DevOps](docs/azure-devops-setup.md) | [Architecture](docs/architecture.md)                 |
+| [Configuration](docs/configuration.md)               | [Upgrading OpenCodeReview](docs/upgrading-engine.md) |
+| [Security](docs/security.md)                         | [Mutation testing](docs/mutation-testing.md)         |
+| [Troubleshooting](docs/troubleshooting.md)           | [Releasing](docs/releasing.md)                       |
 
 ## Thanks
 
@@ -137,7 +148,7 @@ finds the lines a comment belongs to.
 [quality-badge]: https://sonarcloud.io/api/project_badges/measure?project=TommyE123_Wisdom&metric=alert_status
 [mutation-badge]: https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FTommyE123%2Fwisdom%2Fmain%2F.github%2Fbadges%2Fmutation.json
 [license-badge]: https://img.shields.io/badge/License-MIT-yellow.svg
-[issue-6]: https://github.com/TommyE123/wisdom/issues/6
+[real-review]: https://github.com/TommyE123/wisdom/pull/137#pullrequestreview-6564951756
 [choose]: docs/configuration.md#choosing-models
 [ocr]: https://github.com/alibaba/open-code-review
 [sample]: docs/images/sample-review.png
