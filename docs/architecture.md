@@ -139,10 +139,10 @@ included, so that a repeat can join the original.
 
 **Earlier comments are checked again, because silence proves nothing.** Models vary: two reviews of
 the same commit by different models matched only 11 of 23 comments. So after the new findings, the
-adjudicator also decides about Wisdom's own earlier comments on the code: fixed, still there, unsure,
-wrong, or the same as a new finding. `resolve` reads them, and the adjudicator isn't told who raised
-them. They come last, so they never use up money that new findings need, and failing to check them
-doesn't make the review incomplete.
+adjudicator also decides about Wisdom's own earlier comments on the code: fixed, still there,
+unsure, wrong, answered by the owner, or the same as a new finding. `resolve` reads them, and the
+adjudicator isn't told who raised them. They come last, so they never use up money that new findings
+need, and failing to check them doesn't make the review incomplete.
 
 - "Fixed" is a separate answer from "rejected", because the adjudicator sometimes changes its mind
   about code that hasn't changed. It also needs the comment's file to have changed since.
@@ -150,6 +150,11 @@ doesn't make the review incomplete.
   a new finding does. Deleting the comment clears it.
 - One that is still open rules out approving. If it is serious, it also keeps an earlier request for
   changes. It never requests changes by itself: a person may have decided against fixing it.
+- "Answered" needs a reply from someone with admin access that says why the code stays as it is. The
+  adjudicator judges only whether the reply says that and still applies, not whether it agrees. A new
+  finding that it matches with the comment is folded away with it, in full. A reply can't settle
+  anything critical, high or at `request_changes_at`, and rules out approving, because tools such as
+  Claude reply under the owner's name.
 - `publish` edits only comments that it finds on the pull request under Wisdom's own account.
 - Threads aren't resolved. GitHub reportedly requires write access to the code for that.
 

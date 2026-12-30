@@ -15,6 +15,7 @@ from .factories import finding
         ([finding(status="rejected")], True, Verdict.approve),
         ([finding(status="needs_human")], True, Verdict.comment),
         ([finding(status="unverified")], True, Verdict.comment),
+        ([finding(severity="low", status="answered")], True, Verdict.comment),
         ([finding(severity="medium")], True, Verdict.comment),
         ([finding(severity="high")], True, Verdict.request_changes),
         ([finding(severity="critical")], False, Verdict.request_changes),

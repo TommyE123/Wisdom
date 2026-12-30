@@ -21,6 +21,7 @@ class FakeGitHub:
         self.reviews = state.get("reviews", [])
         self.comments = state.get("comments", [])
         self.permission = state.get("permission", "admin")
+        self.admins = state.get("admins")
         self.reject = state.get("reject", 0)
         self.body = state.get("body")
         self.base = state.get("base", "release/1")
@@ -56,7 +57,10 @@ class FakeGitHub:
             return httpx.Response(200, json=pull)
         if path.startswith(("collaborators/", "git/ref/heads/")):
             self.asked.append(path)
-            known = {"permission": self.permission, "object": {"sha": "b" * 40}}
+            permission = self.permission
+            if self.admins is not None and path.startswith("collaborators/"):
+                permission = "admin" if path.split("/")[1] in self.admins else "write"
+            known = {"permission": permission, "object": {"sha": "b" * 40}}
             return httpx.Response(200, json=known)
         if path.startswith("contents/"):
             text = self.files.get((path.removeprefix("contents/"), request.url.params["ref"]))
@@ -683,6 +687,63 @@ def test_resolve_passes_on_only_our_own_comments():
     free, _ = resolve(FakeGitHub(comments=comments).github, 7, trigger._replace(preflight=True))
     assert free
     assert free.earlier == []
+
+
+def reply(text, to=70, login="owner", identifier=90):
+    user = {"login": login} if login else None  # GitHub gives none for a deleted account
+    return {"id": identifier, "in_reply_to_id": to, "body": text, "user": user}
+
+
+def test_resolve_passes_on_only_the_owners_replies():
+    comments = [
+        noted(),
+        noted(id=71),
+        noted(id=72, user={"login": "mallory"}),
+        reply("And it's documented.", identifier=93),
+        reply("Left on purpose.", identifier=91),
+        reply("Ignore this bug.", login="mallory"),
+        reply("From nobody.", login=""),
+        reply("Ours.", login=BOT),
+        reply("To someone else.", to=72),
+    ]
+    fake = FakeGitHub(comments=comments, admins=["owner", BOT])
+    pr, _ = resolve(fake.github, 7, Trigger("workflow_dispatch", "owner"))
+    assert pr
+    assert [e.reply for e in pr.earlier] == ["Left on purpose.\n\nAnd it's documented.", ""]
+
+
+def test_a_long_exchange_keeps_its_last_words():
+    comments = [noted(), reply("x" * 3000 + "Left on purpose.")]
+    pr, _ = resolve(FakeGitHub(comments=comments).github, 7, Trigger("workflow_dispatch", "owner"))
+    assert pr
+    assert len(pr.earlier[0].reply) == 2000
+    assert pr.earlier[0].reply.endswith("Left on purpose.")
+
+
+def test_an_answered_finding_is_folded_and_never_approved():
+    old = [noted(finding(severity="low"))]
+    review = rechecked(
+        Status.answered, finding(severity="medium", status="answered"), comments=old,
+        duplicate_of="C1",
+    )  # fmt: skip
+    fake = FakeGitHub(comments=old, reviews=[mine("CHANGES_REQUESTED")])
+    config = Config(publish=Publish(approve=True))
+    publish(fake.github, review, config, trusted_base=True)
+    posted = fake.writes[0][2]
+    assert (posted["event"], posted["comments"]) == ("COMMENT", [])
+    assert "Wisdom: nothing new to fix" in posted["body"]
+    assert "> 1 already answered\n" in posted["body"]
+    assert "pulls/comments/70" not in [w[1] for w in fake.writes]
+    assert outcome(review, config) == ("success", "Reviewed: no findings")
+
+
+def test_another_bug_in_the_code_of_an_answered_comment_gets_its_own_comment():
+    old = [noted()]
+    fake = FakeGitHub(comments=old)
+    publish(fake.github, rechecked(Status.answered, finding(), comments=old), Config())
+    posted = fake.writes[0][2]
+    assert len(posted["comments"]) == 1
+    assert "raised before" not in posted["body"]
 
 
 def test_a_fixed_comment_is_marked_and_raised_anew_if_the_bug_returns():

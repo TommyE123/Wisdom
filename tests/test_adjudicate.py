@@ -653,8 +653,71 @@ def test_one_stuck_recheck_does_not_stop_the_others(again, monkeypatch):
     assert record.verified
 
 
-def test_a_new_finding_cannot_be_called_fixed(judge):
-    answer = submit(verdict("fixed", "C1"))
+@pytest.fixture
+def answer_to(repo, config, pr):
+    """Judge one new finding of this severity, then an earlier comment that the owner replied to."""
+
+    def run(earlier, *script, severity="medium", threshold="high"):
+        policy = config.publish.model_copy(update={"request_changes_at": Severity(threshold)})
+        lane = FakeLane(submit(confirmed(severity=severity)), *script)
+        adjudicator = Adjudicator(
+            repo, config.model_copy(update={"publish": policy}), lane,
+            pr.model_copy(update={"earlier": [earlier]}),
+        )  # fmt: skip
+        [found], _ = adjudicator.run(to_candidates(ONE, repo))
+        return found, adjudicator.earlier[0], lane
+
+    return run
+
+
+def test_an_answered_comment_takes_the_same_new_finding_with_it(answer_to):
+    old = comment(severity="low", reply="Left as it is, the list is never empty")
+    found, earlier, lane = answer_to(old, submit(verdict("answered", duplicate_of="C1")))
+    assert (found.status, earlier.status) == (Status.answered, Status.answered)
+    asked = lane.payloads[1]["messages"][1]["content"]
+    assert "the owner's reply:\nLeft as it is, the list is never empty" in asked
+
+
+def test_an_answered_comment_leaves_other_findings_alone(answer_to):
+    old = comment(severity="low", reply="On purpose")
+    found, earlier, _ = answer_to(old, submit(verdict("answered")))
+    assert (found.status, earlier.status) == (Status.confirmed, Status.answered)
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "threshold"),
+    [
+        ("high", "medium", "high"),
+        ("low", "high", "high"),
+        ("low", "medium", "medium"),
+        ("high", "low", "critical"),
+    ],
+)
+@pytest.mark.parametrize("same", ["C1", None])
+def test_a_reply_cannot_settle_anything_serious(answer_to, old, new, threshold, same):
+    found, earlier, _ = answer_to(
+        comment(severity=old, reply="On purpose"),
+        submit(verdict("answered", duplicate_of=same)), severity=new, threshold=threshold,
+    )  # fmt: skip
+    assert found.status is Status.confirmed
+    if same:
+        assert (earlier.status, earlier.duplicate_of) == (Status.duplicate, "C1")
+    else:
+        assert earlier.status is (Status.needs_human if old == "high" else Status.answered)
+
+
+@pytest.mark.parametrize(
+    ("reply", "same"), [("", None), ("", "C1"), ("On purpose", "E2"), ("On purpose", "C9")]
+)
+def test_answered_needs_a_reply_and_a_known_finding(answer_to, reply, same):
+    bad = submit(verdict("answered", duplicate_of=same))
+    found, earlier, _ = answer_to(comment(severity="low", reply=reply), bad, bad, bad)
+    assert (found.status, earlier.status) == (Status.confirmed, Status.unverified)
+
+
+@pytest.mark.parametrize("status", ["fixed", "answered"])
+def test_only_an_earlier_comment_can_be_fixed_or_answered(judge, status):
+    answer = submit(verdict(status, "C1"))
     findings, record, _ = judge(ONE, answer, answer, answer)
     assert findings["C1"].status is Status.unverified
     assert not record.verified

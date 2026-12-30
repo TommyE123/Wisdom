@@ -43,7 +43,7 @@ ASSETS = frozenset({
 
 def still_open(earlier: list[EarlierComment], findings: list[Finding]) -> list[EarlierComment]:
     """Earlier comments that may still be right, and that no finding of this review stands for."""
-    settled = (Status.fixed, Status.rejected)
+    settled = (Status.fixed, Status.rejected, Status.answered)
 
     def raised(c: EarlierComment) -> bool:
         # A lesser finding can't stand in for a serious comment: the same code can hold two bugs, and
@@ -58,18 +58,25 @@ def still_open(earlier: list[EarlierComment], findings: list[Finding]) -> list[E
     return [c for c in earlier if c.status not in settled and not raised(c)]
 
 
+def _rules_out_approving(earlier: list[EarlierComment], findings: list[Finding]) -> bool:
+    """An answer settles a comment, but approving takes more than a reply."""
+    answered = any(c.status is Status.answered for c in earlier)
+    return answered or bool(still_open(earlier, findings))
+
+
 def decide(
     findings: Iterable[Finding], complete: bool, policy: Publish, *, earlier_open: bool = False
 ) -> Verdict:
     """The verdict, from verified findings alone. No model takes part.
 
-    An earlier comment that is still open only rules out approving.
+    An earlier comment that is still open, or that the owner answered, only rules out approving.
     """
     findings = list(findings)
     confirmed = [f for f in findings if f.status is Status.confirmed]
     if any(f.severity.rank <= policy.request_changes_at.rank for f in confirmed):
         return Verdict.request_changes
-    open_questions = [f for f in findings if f.status in (Status.needs_human, Status.unverified)]
+    unsettled = (Status.needs_human, Status.unverified, Status.answered)
+    open_questions = [f for f in findings if f.status in unsettled]
     if confirmed or open_questions or earlier_open or not complete:
         return Verdict.comment
     return Verdict.approve
@@ -105,7 +112,7 @@ def recheck(result: ReviewResult, config: Config) -> ReviewResult:
                 result.findings,
                 complete,
                 config.publish,
-                earlier_open=bool(still_open(result.pr.earlier, result.findings)),
+                earlier_open=_rules_out_approving(result.pr.earlier, result.findings),
             ),
             "complete": complete,
             "incomplete_reasons": result.incomplete_reasons or missing,
@@ -194,7 +201,10 @@ def review(
         files_reviewed=reviewed,
         files_excluded=excluded,
         verdict=decide(
-            findings, complete, config.publish, earlier_open=bool(still_open(pr.earlier, findings))
+            findings,
+            complete,
+            config.publish,
+            earlier_open=_rules_out_approving(pr.earlier, findings),
         ),
         complete=complete,
         incomplete_reasons=reasons,

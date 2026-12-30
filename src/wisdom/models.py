@@ -46,6 +46,7 @@ class Status(StrEnum):
     duplicate = "duplicate"
     unverified = "unverified"  # adjudication did not reach it
     fixed = "fixed"  # only for a comment from an earlier review
+    answered = "answered"  # the owner's reply to such a comment says why the code stays as it is
 
 
 class Verdict(StrEnum):
@@ -87,6 +88,7 @@ class Candidate(RawFinding):
     """A raw finding, numbered for the adjudicator."""
 
     id: str
+    reply: str = ""  # the owner's, to a comment from an earlier review
 
 
 class Anchor(Model):
@@ -192,6 +194,7 @@ class EarlierComment(Model):
     severity: Severity
     claim: str
     fingerprint: str
+    reply: str = ""  # what the owner replied, if anything
     status: Status = Status.unverified
     reason: str = ""
     disputed: bool = False  # the adjudicator called it wrong, but it is serious

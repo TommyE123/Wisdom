@@ -569,3 +569,35 @@ def test_a_later_review_lists_what_is_open_and_what_was_fixed():
     assert f"{where}:9</code> · still there</sub> |" in still
     assert f"{where}</code> · may still be there</sub> |" in still
     assert f"| ✅ | {link}<s>Off by &#124; one</s></b></a><br><sub>Now &lt; 5</sub> |" in fixed
+
+
+def test_answered_comments_are_folded_with_what_was_found_again():
+    again = finding("C1", status="answered", severity="low", title="Off by one again")
+    review = result(again, finding("C2", status="rejected"))
+    review.pr.earlier = [
+        earlier("answered", duplicate_of="C1", reason="The owner wants | this"),
+        earlier("answered", line=0),
+    ]
+    body = render(review)
+    assert "Wisdom: nothing new to fix" in body
+    assert "> 2 already answered\n" in body
+    assert "Still open" not in body
+    fold = body[body.index("<summary>💬 2 already answered by the owner") :].split("1 rejected")[0]
+    where = "Low · <code>shop/a.py"
+    assert f"{where}:3</code> · The owner wants &#124; this</sub> |" in fold
+    assert f"{where}</code> · Now &lt; 5</sub> |" in fold
+    assert "Off by one again" in fold
+    assert "len(items) is 0" in fold  # nothing about the new finding is lost
+
+
+def test_an_answered_finding_is_shown_even_if_the_comment_was_deleted():
+    body = render(result(finding(status="answered", severity="low")))
+    assert "> 1 already answered\n" in body
+    assert "Crashes on an empty list" in body
+    assert "| | Answered |" not in body
+
+
+def test_an_open_finding_beside_an_answered_one_is_worth_a_look():
+    review = result(finding(status="needs_human"))
+    review.pr.earlier = [earlier("answered")]
+    assert "Wisdom: worth a look" in render(review)

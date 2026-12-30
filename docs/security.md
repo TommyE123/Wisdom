@@ -28,6 +28,8 @@ Its design keeps those three apart.
   Anyone can copy the hidden marker, so a marker from another account is ignored. Only its own comments
   and reviews are ever edited, but someone with write access can edit them too, so the judge treats
   their text as untrusted.
+- **Only replies from people with admin access reach the judge**, which treats them as untrusted text.
+  A reply can fold away a smaller finding, but never a serious one, and never leads to an approval.
 - **Links to Claude hold only Wisdom's own words**, the pull request's number and repository, and a
   hidden marker. Claude then reads the review itself, whose text came from models, so read what it
   proposes before you accept it.
