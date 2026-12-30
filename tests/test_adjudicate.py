@@ -682,6 +682,12 @@ def test_an_answered_comment_leaves_other_findings_alone(answer_to):
     old = comment(severity="low", reply="On purpose")
     found, earlier, _ = answer_to(old, submit(verdict("answered")))
     assert (found.status, earlier.status) == (Status.confirmed, Status.answered)
+    assert earlier.duplicate_of is None
+
+
+def test_a_comment_that_is_still_there_stands_for_no_finding(answer_to):
+    _, earlier, _ = answer_to(comment(), submit(verdict("confirmed", duplicate_of="C1")))
+    assert (earlier.status, earlier.duplicate_of) == (Status.confirmed, None)
 
 
 @pytest.mark.parametrize(
@@ -715,12 +721,23 @@ def test_a_reply_cannot_talk_the_adjudicator_out_of_a_block(answer_to, reply, st
     assert (earlier.status, earlier.disputed) == (status, bool(reply))
 
 
+NO_REPLY = "only a comment shown with the owner's reply can be answered"
+NOT_LISTED = "duplicate_of must name an id listed as already decided"
+
+
 @pytest.mark.parametrize(
-    ("reply", "same"), [("", None), ("", "C1"), ("On purpose", "E2"), ("On purpose", "C9")]
+    ("reply", "same", "why"),
+    [
+        ("", None, NO_REPLY),
+        ("", "C1", NO_REPLY),
+        ("On purpose", "E2", NOT_LISTED),
+        ("On purpose", "C9", NOT_LISTED),
+    ],
 )
-def test_answered_needs_a_reply_and_a_known_finding(answer_to, reply, same):
+def test_answered_needs_a_reply_and_a_known_finding(answer_to, reply, same, why):
     bad = submit(verdict("answered", duplicate_of=same))
-    found, earlier, _ = answer_to(comment(severity="low", reply=reply), bad, bad, bad)
+    found, earlier, lane = answer_to(comment(severity="low", reply=reply), bad, bad, bad)
+    assert f"E1: {why}\n" in lane.payloads[2]["messages"][-1]["content"]
     assert (found.status, earlier.status) == (Status.confirmed, Status.unverified)
 
 

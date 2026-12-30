@@ -263,7 +263,8 @@ def _earlier_with_replies(github: GitHub, number: int) -> list[EarlierComment]:
     ours = {e.id for e in earlier}
     replies = [c for c in comments if c.get("in_reply_to_id") in ours]
     people = {(c.get("user") or {}).get("login") or "" for c in replies}
-    owners = {p for p in people - github.accounts if github.is_admin(p)}
+    # An app isn't a person, and looking up its access could fail the whole run.
+    owners = {p for p in people if not p.endswith("[bot]") and github.is_admin(p)}
     said: dict[int, list[str]] = {}
     for c in sorted(replies, key=lambda c: int(c["id"])):
         if (c.get("user") or {}).get("login") in owners:

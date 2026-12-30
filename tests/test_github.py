@@ -710,6 +710,7 @@ def test_resolve_passes_on_only_the_owners_replies():
     pr, _ = resolve(fake.github, 7, Trigger("workflow_dispatch", "owner"))
     assert pr
     assert [e.reply for e in pr.earlier] == ["Left on purpose.\n\nAnd it's documented.", ""]
+    assert not any("[bot]" in path for path in fake.asked)
 
 
 def test_a_long_exchange_keeps_its_last_words():
