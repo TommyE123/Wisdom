@@ -26,16 +26,28 @@ On GitHub, the log shows the memory in use every 30 seconds.
 
 ## In GitHub
 
-- **Mutation Testing** does a full run on pull requests that change the code, the tests or the
-  mutation testing setup, and whenever you start it from the Actions tab. It comments with the score
-  next to the one on `main`. Runs you start yourself, and pull requests from forks, show the score
-  only on the run's page. The run's artifact lists the survivors.
-- **Update Mutation Results** does a full run after each merge to `main`. If the score changed, it
-  opens a pull request that updates `.github/badges/mutation.json` and merges itself once the
-  required checks pass. The README badge and the comments read that file. On such a pull request, the
-  tests and MegaLinter are skipped, and **Unit Tests** only validates that file.
+**Mutation Testing** is a quick check on pull requests that change the code, the tests or the mutation
+testing setup:
 
-If `main` moves during an update, nothing is saved, and the run for the newer commit takes over.
+- It tests every function that changed, and every function that `main` tests using a test that was
+  changed or removed.
+- It compares with the last nightly run, and comments with the mistakes that are newly missed: the
+  file, the line and what was changed. Pull requests from forks show this only on the run's page.
+- It uses five machines and stops after about 3 minutes. If a big change isn't finished, the comment
+  says so.
+- Changes to shared test helpers, and to code outside functions, are only tested at night.
+
+**Update Mutation Results** tests everything on `main` every night, and whenever you start it from the
+Actions tab:
+
+- It splits the work over five machines. To use more or fewer, change the `part` list in the
+  workflow, up to 10.
+- If the score changed, it opens a pull request that updates `.github/badges/mutation.json` and
+  merges itself once the required checks pass. The README badge reads that file. On such a pull
+  request, the tests and MegaLinter are skipped, and **Unit Tests** only validates that file.
+- If the score dropped, it is still saved, and then the run fails so that you notice.
+- If a machine dies, **Re-run failed jobs** repeats only its part.
+- If `main` moves during a run, the score isn't saved until the next night.
 
 ### The token it needs
 
