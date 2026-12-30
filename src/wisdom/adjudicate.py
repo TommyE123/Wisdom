@@ -157,12 +157,13 @@ RECHECK = f"""{INTRO}
 
 You receive comments from an earlier review of this pull request, as candidate findings. Commits may have \
 been added since, so line numbers may be out of date. For each one, read the code at head as it is now. Do \
-not look for other defects. Then choose:
+not look for other defects. You also see what changed in the file after each comment was made. A defect that \
+was added and then fixed within this pull request shows only there, never at base or head. Then choose:
 - fixed: the defect was real, and the code at head no longer has it. In `reason`, say in one sentence what \
 changed. Code that only moved or was reworded is not fixed.
 - confirmed: the defect is still there.
 - needs_human: you could not tell.
-- rejected: the claim was never right.
+- rejected: the claim was never right, not even about the code as it was then.
 - duplicate: the defect is still there, and is the same one as an id listed as already decided. Set \
 duplicate_of to that id, never to another comment.
 Only `id`, `status`, `reason` and `duplicate_of` are used. Decide every id, then call submit."""
@@ -494,9 +495,12 @@ class Adjudicator:
             for i in range(0, len(candidates), BATCH_SIZE):
                 batch = candidates[i : i + BATCH_SIZE]
                 log.info("rechecking %s", ", ".join(c.id for c in batch))
+                since = self._since({c.id: numbered[c.id] for c in batch})
                 try:
                     answer = self.session.run(
-                        RECHECK, self._verify_prompt(batch), partial(self._problems, batch)
+                        RECHECK,
+                        f"{self._verify_prompt(batch)}\n\n{since}",
+                        partial(self._problems, batch),
                     )
                 except NoAnswerError as exc:  # as in _verify_batches
                     log.warning("could not recheck every earlier comment: %s", exc)
@@ -570,6 +574,22 @@ class Adjudicator:
             used += len(text)
             chunks.append(text)
         return "\n\n".join(chunks) or "(none; the candidates concern unchanged files)"
+
+    def _since(self, comments: dict[str, EarlierComment]) -> str:
+        """What changed after each comment. Without it, a fixed bug looks like one that never was."""
+        groups: dict[tuple[str, str], list[str]] = {}
+        for key, c in comments.items():
+            groups.setdefault((c.path, c.commit), []).append(key)
+        parts, left = [], DIFF_CHARS
+        for (path, commit), keys in groups.items():
+            text = self.repo.changes_since(commit, path)
+            if text is None:
+                text = "(unknown: the version it was about is gone)"
+            elif len(text) > left:
+                text = text[:left] + "\n[truncated]"
+            left = max(0, left - len(text))
+            parts.append(f"Changes to {path} since {', '.join(keys)}:\n{text or '(none)'}")
+        return "\n\n".join(parts)
 
     def _problems(self, batch: list[Candidate], answer: Decisions) -> list[str]:
         by_id = {d.id: d for d in answer.decisions}

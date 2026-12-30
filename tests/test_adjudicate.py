@@ -629,6 +629,34 @@ def test_an_unusable_answer_leaves_an_earlier_comment_open(again, repo, bad):
     assert record.verified
 
 
+def test_the_judge_sees_what_was_fixed_since_a_comment(tmp_path, config, pr, monkeypatch):
+    git(tmp_path, "init", "-q")
+    base = commit(tmp_path, {"a.py": "x = 1\n"})
+    buggy = commit(tmp_path, {"run.py": "process.wait(timeout=30)\n", "b.py": "y = 1\n"})
+    head = commit(tmp_path, {"run.py": "process.kill()\n"})
+    comments = [
+        comment(1, commit=buggy, path="run.py"),
+        comment(2, commit=buggy, path="run.py"),
+        comment(3, commit=buggy, path="b.py"),
+        comment(4, commit="d" * 40, path="b.py"),  # lost in a force push
+    ]
+    pull = pr.model_copy(update={"earlier": comments})
+
+    def asked():
+        lane = FakeLane(submit(*[verdict("needs_human", f"E{i}") for i in range(1, 5)]))
+        Adjudicator(Repo(tmp_path, base, head), config, lane, pull).run([])
+        return lane.payloads[0]["messages"][1]["content"]
+
+    prompt = asked()
+    # The bug is neither at base nor at head, so nothing else can show it to the judge.
+    assert prompt.count("-process.wait(timeout=30)") == 1
+    assert "Changes to run.py since E1, E2:\ndiff --git" in prompt
+    assert "Changes to b.py since E3:\n(none)" in prompt
+    assert "Changes to b.py since E4:\n(unknown" in prompt
+    monkeypatch.setattr("wisdom.adjudicate.DIFF_CHARS", 20)
+    assert "Changes to run.py since E1, E2:\ndiff --git a/run.py \n[truncated]" in asked()
+
+
 def test_failing_to_recheck_does_not_spoil_the_review(again):
     earlier, record, _ = again([comment(), comment(2)], Response(402, b"{}"))
     assert [e.status for e in earlier] == [Status.unverified] * 2

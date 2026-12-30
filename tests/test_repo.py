@@ -289,6 +289,15 @@ def test_whether_a_file_changed_since_an_earlier_commit(repo):
     assert not repo.changed_since("--all", "shop/pricing.py")
 
 
+def test_what_changed_since_an_earlier_commit(repo):
+    changes = repo.changes_since(repo.base, "shop/pricing.py")
+    assert "+def average(items):" in changes.splitlines()
+    assert "shop/cart.py" not in changes
+    assert repo.changes_since(repo.head, "shop/pricing.py") == ""
+    assert repo.changes_since("d" * 40, "shop/pricing.py") is None  # lost in a force push
+    assert repo.changes_since("--all", "shop/pricing.py") is None
+
+
 def test_making_a_script_executable_counts_as_a_change(tmp_path):
     git(tmp_path, "init", "-q")
     base = commit(tmp_path, {"run.sh": "true\n", "other.sh": "true\n"})
