@@ -273,6 +273,32 @@ def test_the_results_are_read_from_mutmut_files(mutation, tmp_path, monkeypatch)
     }
 
 
+@pytest.mark.parametrize(
+    ("mutmut", "fails"),
+    [
+        (("touch mutants/mutmut-stats.json", {}), False),
+        (("", {}), True),
+        (("touch mutants/mutmut-stats.json", {"a": "not checked"}), True),
+    ],
+    ids=["nothing matched", "failed before looking", "failed while testing"],
+)
+def test_only_finding_no_match_is_not_a_failure(mutation, tmp_path, monkeypatch, mutmut, fails):
+    monkeypatch.chdir(tmp_path)
+    save, results = mutmut
+    script = Path("mutation.sh")
+    script.write_text(f"#!/bin/sh\nmkdir mutants\n{save}\nexit 1\n")
+    script.chmod(0o755)
+    monkeypatch.setattr(mutation, "changed", lambda _main: ["m.x_a__mutmut_*"])
+    found = {"generated": 3, "results": results, "missed": {}}
+    monkeypatch.setattr(mutation, "read_results", lambda _picked: found)
+    if fails:
+        with pytest.raises(SystemExit):
+            mutation.run(1, 5, quick=True)
+    else:
+        mutation.run(1, 5, quick=True)
+    assert Path("part.json").exists() is not fails
+
+
 def miss(change, line=1):
     return {"file": "src/wisdom/shop.py", "line": line, "change": change}
 

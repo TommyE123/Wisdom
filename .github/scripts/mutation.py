@@ -28,6 +28,7 @@ CAUGHT = ("killed", "timeout")
 MAX_LISTED = 40
 BASE = "HEAD^1"
 QUICK_LIMIT = 170  # seconds
+STATS = "mutants/mutmut-stats.json"
 
 
 def git(*args: str) -> str:
@@ -166,13 +167,15 @@ def run(part: int, parts: int, *, quick: bool) -> None:
         output = read_results(picked)
         if stopped and not output["results"]:
             output["results"] = {"all": "not checked"}  # before Mutmut had listed any
-        # Mutmut also fails if nothing matches, such as when only a decorated function changed.
-        if process.returncode and not stopped and (output["results"] or not output["generated"]):
+        # Mutmut also fails if nothing matches, such as when only a decorated function changed. It
+        # looks for matches only after it has saved the test statistics, so an earlier failure counts.
+        nothing_matched = Path(STATS).exists() and not output["results"]
+        if process.returncode and not stopped and not nothing_matched:
             sys.exit(process.returncode)
     if quick:
         output["main"] = main.get("missed")
     else:
-        stats = json.loads(Path("mutants/mutmut-stats.json").read_text(encoding="utf-8"))
+        stats = json.loads(Path(STATS).read_text(encoding="utf-8"))
         output["tests"] = stats["tests_by_mangled_function_name"]
     Path("part.json").write_text(json.dumps(output), encoding="utf-8")
 
