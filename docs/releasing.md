@@ -26,15 +26,19 @@ creates it without the limit to `main`.
 3. **Schedule the weekly run.** Create a second fine-grained token for this repository only, with just
    **Actions** set to **Read and write**. In [cron-job.org](https://cron-job.org), create a weekly job:
 
-   - **URL:** `https://api.github.com/repos/TommyE123/Wisdom/actions/workflows/`, followed by
-     `release-please-auto-merge.yml/dispatches`
+   - **URL:**
+
+     ```text
+     https://api.github.com/repos/TommyE123/Wisdom/actions/workflows/release-please-auto-merge.yml/dispatches
+     ```
+
    - **Method:** `POST`
    - **Headers:** `Authorization` is `Bearer`, a space and the second token. `Accept` is
      `application/vnd.github+json`.
    - **Body:** `{"ref":"main"}`
 
-4. **Use pull request titles.** Under **Settings > General > Pull Requests**, set the default message for
-   squash merging to the pull request title. Otherwise a pull request with one commit uses that
+4. **Use pull request titles.** Under **Settings > General > Pull Requests**, set the default message
+   for squash merging to the pull request title. Otherwise a pull request with one commit uses that
    commit's title, which nothing checks, and the change can be missing from the release.
 
 Never give cron-job.org the first token, which can change the code. The second can still start any
