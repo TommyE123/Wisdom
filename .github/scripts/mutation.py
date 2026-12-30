@@ -226,7 +226,8 @@ def comment(parts: list[dict[str, Any]]) -> None:
         print(f"\n⏱️ Time ran out after {tried}. The nightly run tests the rest.")
     if parts[0]["main"] is None:
         print("\n⚠️ There are no results from `main` yet, so changed tests weren't checked.")
-        print("Any older misses are listed too.")
+        if missed:
+            print("Any older misses are listed too.")
     print(f"\n<sub>Tried {tried} mistakes. Never blocks a merge.</sub>")
 
 
