@@ -33,6 +33,12 @@ def test_the_pull_request_is_never_checked_out():
     assert len(checkouts) == len(refs)
     for step in checkouts:
         assert re.search(r"^ +persist-credentials: false$", step, re.MULTILINE)
+    # The only shell command that gets code, compared whole so that adding a checkout fails.
+    script = re.sub(r"\\\n +", "", re.sub(r"^ *#.*\n", "", REVIEW, flags=re.MULTILINE))
+    assert re.findall(r"\b(?:git|gh pr|gh repo) .+", script) == [
+        'git -C target -c credential.helper= -c credential.helper="$helper" '
+        'fetch --no-tags --no-recurse-submodules origin "$HEAD_SHA"'
+    ]
 
 
 def test_the_engine_is_installed_without_running_its_scripts():

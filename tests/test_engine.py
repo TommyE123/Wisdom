@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 import signal
 import subprocess
@@ -228,11 +229,16 @@ def test_an_engine_that_ignores_the_interrupt_is_killed(monkeypatch, fake_engine
     assert len(outcome.findings) == 1
 
 
-def test_what_the_engine_prints_during_a_review_is_never_shown(capfd, fake_engine, repo, config):
+def test_what_the_engine_prints_during_a_review_is_never_shown(
+    capfd, caplog, fake_engine, repo, config
+):
     # It can quote source code.
-    fake_engine.play(alpha=report(head=repo.head) | {"stdout": "code", "stderr": "code"})
+    caplog.set_level(logging.DEBUG, logger="wisdom")
+    printed = {"stdout": "quoted code", "stderr": "quoted code"}
+    fake_engine.play(alpha=report(head=repo.head) | printed)
     fake_engine.load().review(repo, config, config.panel[0], LANE, "")
     assert capfd.readouterr() == ("", "")
+    assert "quoted code" not in caplog.text
 
 
 def test_a_crash_without_output_is_a_retryable_failure(fake_engine, repo, config):

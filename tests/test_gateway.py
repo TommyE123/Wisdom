@@ -1,4 +1,5 @@
 import json
+import logging
 import threading
 import time
 
@@ -136,10 +137,12 @@ def test_what_the_panel_spends_leaves_less_for_the_judge():
         assert g.adjudicator.call(PROMPT).status == 402
 
 
-def test_the_local_server_logs_nothing(capfd):
+def test_the_local_server_logs_nothing(capfd, caplog):
+    caplog.set_level(logging.DEBUG, logger="wisdom")
     with gateway(lambda _: reply(cost=0.0)) as g:
         httpx.post(f"{g.url}/chat/completions", json=PROMPT, trust_env=False)
     assert capfd.readouterr() == ("", "")
+    assert caplog.messages == []
 
 
 def test_call_limit_and_closed_lane():
