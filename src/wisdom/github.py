@@ -353,31 +353,29 @@ def publish(
             comments.append(inline_comment(finding, policy.show_reviewers, result.pr))
 
     def post(
-        event: Verdict, inline: dict[str, str], comments: list[dict[str, Any]]
+        event: Verdict, inline: dict[str, str], comments: list[dict[str, Any]], *, pinned: bool
     ) -> dict[str, Any]:
         body = render(
             result, show_reviewers=policy.show_reviewers, inline=inline,
             already_open=open_comments, notes=notes,
         )  # fmt: skip
-        payload = {
-            "commit_id": result.pr.head_sha,
-            "event": event.value,
-            "body": body,
-            "comments": comments,
-        }
+        commit = {"commit_id": result.pr.head_sha} if pinned else {}
+        payload = commit | {"event": event.value, "body": body, "comments": comments}
         data: dict[str, Any] = github.request(
             "POST", f"pulls/{number}/reviews", json=payload
         ).json()
         return data
 
-    # 422 is a rejected line position, or an event the repository or the author's account does not
-    # allow. It means nothing was created, so posting again cannot duplicate the review.
+    # 422 is a rejected line position, an event the repository or the author's account does not allow,
+    # or a commit that a force push removed from the pull request. It means nothing was created, so
+    # posting again cannot duplicate the review. The last attempt names no commit, so GitHub uses the
+    # newest one: it is only a comment, and its text says which commit it covers.
     fallback = Verdict.comment if event is Verdict.approve else event
     attempt: Attempt = (event, inline, comments)
     simpler: list[Attempt] = [(fallback, {}, []), (Verdict.comment, {}, [])]
     while True:
         try:
-            review = post(*attempt)
+            review = post(*attempt, pinned=bool(simpler))
             break
         except GitHubError as exc:
             if exc.status != HTTPStatus.UNPROCESSABLE_ENTITY or not simpler:
