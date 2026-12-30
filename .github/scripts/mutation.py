@@ -1,0 +1,254 @@
+"""Runs mutation testing in parts, on several machines at once, and puts the results together.
+
+mutation.py run --part 2/5                      one part of a full run, for the nightly score
+mutation.py run --part 2/3 --changed            one part of a quick run: only what a pull request
+                                                changed, on its merge commit
+mutation.py combine                             the nightly results: main.json and stats.json
+mutation.py comment                             the pull request comment, on standard output
+
+`run` writes part.json. With --changed, it reads main.json if there is one.
+The other two read parts/*/part.json. See docs/mutation-testing.md.
+"""  # noqa: INP001 - run directly, not a package
+
+import argparse
+import ast
+import collections
+import fnmatch
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", re.MULTILINE)
+CAUGHT = ("killed", "timeout")
+MAX_LISTED = 40
+BASE = "HEAD^1"
+QUICK_LIMIT = 170  # seconds
+STATS = "mutants/mutmut-stats.json"
+
+
+def git(*args: str) -> str:
+    """The output of a git command."""
+    return subprocess.run(["git", *args], capture_output=True, text=True, check=True).stdout  # noqa: S603, S607
+
+
+def functions(source: str) -> list[tuple[str, int, int]]:
+    """The name Mutmut gives each function and method, with its first and last line."""
+    found = []
+    tree = ast.parse(source)
+    for owner in [tree, *(node for node in tree.body if isinstance(node, ast.ClassDef))]:
+        prefix = f"xǁ{owner.name}ǁ" if isinstance(owner, ast.ClassDef) else "x_"
+        for node in owner.body:
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+                first = min([node.lineno, *(d.lineno for d in node.decorator_list)])
+                found.append((prefix + node.name, first, node.end_lineno or node.lineno))
+    return found
+
+
+def touched(path: str) -> set[str]:
+    """The functions with a line that was added, changed or removed."""
+    hunks = HUNK.findall(git("diff", "--no-renames", "-U0", BASE, "HEAD", "--", path))
+    found = set()
+    for commit, side in ((BASE, 0), ("HEAD", 2)):
+        lines = {int(h[side]) + n for h in hunks for n in range(int(h[side + 1] or 1))}
+        source = git("show", f"{commit}:{path}") if lines else ""
+        found |= {
+            name for name, first, last in functions(source) if lines & {*range(first, last + 1)}
+        }
+    return found
+
+
+def changed(main: dict[str, Any]) -> list[str]:
+    """What a quick run tests, as Mutmut names and patterns.
+
+    The functions that changed, and those that main tests with a test that was changed or removed.
+    """
+    paths = git("diff", "--no-renames", "--name-only", BASE, "HEAD").splitlines()
+    tests = {
+        (path, re.sub(r"^x(_|ǁ.*ǁ)", "", name))
+        for path in paths
+        if fnmatch.fnmatch(path, "tests/*test_*.py")
+        for name in touched(path)
+    }
+    weaker = {
+        function
+        for function, ids in main.get("tests", {}).items()
+        if any((i.split("::")[0], i.split("[")[0].split("::")[-1]) in tests for i in ids)
+    }
+    picked = []
+    # Only names made from this source reach the command line, never text from main.json.
+    for path in git("ls-files", "src/*.py").splitlines():
+        module = path.removeprefix("src/").removesuffix(".py").removesuffix("/__init__")
+        code = touched(path) if path in paths else set()
+        for name in sorted({name for name, _, _ in functions(git("show", f"HEAD:{path}"))}):
+            function = f"{module.replace('/', '.')}.{name}"
+            if name in code or function in weaker:
+                picked.append(f"{function}__mutmut_*")
+    return picked
+
+
+def in_part(names: list[str], part: int, parts: int) -> list[str]:
+    """This part's share. A mutant belongs to a part by the last digit of its number."""
+    return [f"{name}{digit}" for name in names for digit in range(part % parts, 10, parts)]
+
+
+def read_results(picked: list[str]) -> dict[str, Any]:
+    """What Mutmut found, from the files that it leaves in mutants/."""
+    from mutmut.mutation.data import SourceFileMutationData  # noqa: PLC0415
+    from mutmut.mutation.diff_apply import get_diff_for_mutant  # noqa: PLC0415
+    from mutmut.stats import status_by_exit_code  # noqa: PLC0415
+
+    patterns = re.compile("|".join(map(fnmatch.translate, picked)))
+    results: dict[str, str] = {}
+    missed: dict[str, dict[str, Any]] = {}
+    generated = 0
+    for meta in sorted(Path("mutants/src").rglob("*.meta")):
+        path = meta.relative_to("mutants").with_suffix("")
+        try:
+            json.loads(meta.read_text(encoding="utf-8"))
+        except ValueError:  # stopped while Mutmut was writing it; counts as one unfinished result
+            results[str(path)] = "not checked"
+            continue
+        data = SourceFileMutationData(path=path)
+        data.load()
+        generated += len(data.exit_code_by_key)
+        for name, code in data.exit_code_by_key.items():
+            if not patterns.match(name):
+                continue
+            results[name] = status_by_exit_code[code]
+            if results[name] not in {*CAUGHT, "skipped", "not checked"}:
+                diff = get_diff_for_mutant(name, path=path).splitlines()
+                span = data.source_span_by_key.get(name)
+                missed[name] = {
+                    "file": str(path),
+                    "line": span.start_line if span else None,
+                    "change": "\n".join(
+                        line for line in diff if re.match(r"[-+](?!--|\+\+)", line)
+                    ),
+                }
+    return {"generated": generated, "results": results, "missed": missed}
+
+
+def new_misses(missed: dict[str, Any], main_missed: dict[str, Any]) -> dict[str, Any]:
+    """The misses that main doesn't have, whatever number Mutmut gives them."""
+
+    def key(item: tuple[str, dict[str, Any]]) -> tuple[str, str]:
+        return item[0].rpartition("__mutmut_")[0], item[1]["change"]
+
+    known = collections.Counter(map(key, main_missed.items()))
+    new = {}
+    for item in missed.items():
+        if known[key(item)]:
+            known[key(item)] -= 1
+        else:
+            new[item[0]] = item[1]
+    return new
+
+
+def run(part: int, parts: int, *, quick: bool) -> None:
+    """Test one part, and write part.json."""
+    main_file = Path("main.json")
+    main = json.loads(main_file.read_text(encoding="utf-8")) if main_file.exists() else {}
+    picked = in_part(changed(main) if quick else ["*__mutmut_*"], part, parts)
+    output: dict[str, Any] = {"generated": 0, "results": {}, "missed": {}}
+    if picked:
+        process = subprocess.Popen(["./mutation.sh", *picked], start_new_session=True)  # noqa: S603
+        stopped = False
+        try:
+            process.wait(timeout=QUICK_LIMIT if quick else None)
+        except subprocess.TimeoutExpired:
+            stopped = True
+            os.killpg(process.pid, signal.SIGKILL)  # Mutmut saves each result as it goes
+            process.wait()
+        output = read_results(picked)
+        if stopped and not output["results"]:
+            output["results"] = {"all": "not checked"}  # before Mutmut had listed any
+        # Mutmut also fails if nothing matches, such as when only a decorated function changed. It
+        # looks for matches only after it has saved the test statistics, so an earlier failure counts.
+        nothing_matched = Path(STATS).exists() and not output["results"]
+        if process.returncode and not stopped and not nothing_matched:
+            sys.exit(process.returncode)
+    if quick:
+        output["main"] = main.get("missed")
+    else:
+        stats = json.loads(Path(STATS).read_text(encoding="utf-8"))
+        output["tests"] = stats["tests_by_mangled_function_name"]
+    Path("part.json").write_text(json.dumps(output), encoding="utf-8")
+
+
+def combine(parts: list[dict[str, Any]]) -> None:
+    """Write main.json, for the quick runs, and stats.json, for `mutmut badge`."""
+    results = {name: status for part in parts for name, status in part["results"].items()}
+    total = parts[0]["generated"]
+    if not total or len(results) != total or "not checked" in results.values():
+        sys.exit(f"::error::Only part of the {total} results are there, so there is no score.")
+    count = collections.Counter(results.values())
+    main = {
+        "tests": parts[0]["tests"],
+        "missed": {name: miss for part in parts for name, miss in part["missed"].items()},
+    }
+    Path("main.json").write_text(json.dumps(main), encoding="utf-8")
+    stats = {"total": total, "skipped": count["skipped"]} | {s: count[s] for s in CAUGHT}
+    Path("stats.json").write_text(json.dumps(stats), encoding="utf-8")
+    print("## Mutation testing\n")
+    print(", ".join(f"{number} {status}" for status, number in count.most_common()))
+
+
+def comment(parts: list[dict[str, Any]]) -> None:
+    """Print what a quick run found."""
+    statuses = [status for part in parts for status in part["results"].values()]
+    tried = len(statuses) - statuses.count("not checked")
+    # All the parts together, because copies of one mistake can be in different parts.
+    found = {name: miss for part in parts for name, miss in part["missed"].items()}
+    missed = list(new_misses(found, parts[0]["main"] or {}).values())
+    missed.sort(key=lambda miss: (miss["file"], miss["line"] or 0))
+    print("### 🧬 Mutation check\n")
+    if not statuses and parts[0]["main"] is None:
+        print("Nothing was tested.")
+    elif not statuses:
+        print("Nothing to test: no change to a function Mutmut can test, or to a test `main` uses.")
+    elif not missed:
+        print("✅ Nothing newly missed." if tried == len(statuses) else "Nothing new so far.")
+    else:
+        new = "" if parts[0]["main"] is None else " that `main` doesn't have"
+        print(f"⚠️ **The tests miss {len(missed)} mistake(s){new}.**")
+        print("Improve the tests, or say why a mistake doesn't matter.")
+    for miss in missed[:MAX_LISTED]:
+        place = f"{miss['file']}:{miss['line']}" if miss["line"] else miss["file"]
+        print(f"\n`{place}`\n\n````diff\n{miss['change']}\n````")
+    if len(missed) > MAX_LISTED:
+        print(f"\nAnd {len(missed) - MAX_LISTED} more, in the run's files.")
+    if tried < len(statuses):
+        print(f"\n⏱️ Time ran out after {tried}. The nightly run tests the rest.")
+    if parts[0]["main"] is None:
+        print("\n⚠️ There are no results from `main` yet, so changed tests weren't checked.")
+        if missed:
+            print("Any older misses are listed too.")
+    print(f"\n<sub>Tried {tried} mistakes. Never blocks a merge.</sub>")
+
+
+def main() -> None:
+    """Read the command line."""
+    parser = argparse.ArgumentParser()
+    commands = parser.add_subparsers(dest="command", required=True)
+    runner = commands.add_parser("run")
+    runner.add_argument("--part", required=True, help="such as 2/5, with at most 10 parts")
+    runner.add_argument("--changed", action="store_true")
+    commands.add_parser("combine")
+    commands.add_parser("comment")
+    args = parser.parse_args()
+    if args.command == "run":
+        part, parts = map(int, args.part.split("/"))
+        run(part, parts, quick=args.changed)
+    else:
+        files = sorted(Path("parts").glob("*/part.json"))
+        loaded = [json.loads(file.read_text(encoding="utf-8")) for file in files]
+        (combine if args.command == "combine" else comment)(loaded)
+
+
+if __name__ == "__main__":
+    main()
