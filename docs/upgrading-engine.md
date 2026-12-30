@@ -12,7 +12,7 @@ merged automatically.
 
 1. Read the [release notes](https://github.com/alibaba/open-code-review/releases). Look for changes
    to the `review` command, the JSON output, file selection, rule files and self-updating.
-2. Check that the **Tests** workflow is green. Its integration tests run the new binary against
+2. Check that the **Unit Tests** workflow is green. Its integration tests run the new binary against
    simulated models, and break if the flags, the output or the tool names changed.
 3. Consider one real review with a small spending cap. The tests can't tell whether new prompts find
    more bugs or fewer, or cost more.
