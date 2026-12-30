@@ -45,6 +45,7 @@ branch = true
 
 [tool.mutmut]
 source_paths = ["src/wisdom"]
+timeout_multiplier = 5 # a mutant that hangs is stopped after 5 times the normal test time
 also_copy = ["examples"] # tests/test_azure.py reads the example pipeline
 # These read files that don't exist inside mutants/ (.claude/, .devcontainer/, .github/, docs/, linter
 # configs, the installed engine), and the integration tests take seconds each.
