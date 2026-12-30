@@ -305,7 +305,9 @@ def test_changes_that_are_not_utf_8_can_still_be_shown(tmp_path):
     (tmp_path / "a.py").write_bytes(b"x = '\xe9'\n")
     git(tmp_path, "commit", "-qam", "latin-1")
     repo = Repo(tmp_path, base, git(tmp_path, "rev-parse", "HEAD").strip())
-    assert "+x = '\ufffd'" in repo.changes_since(base, "a.py")
+    changes = repo.changes_since(base, "a.py")
+    assert changes
+    assert "+x = '\ufffd'" in changes
 
 
 def test_making_a_script_executable_counts_as_a_change(tmp_path):
