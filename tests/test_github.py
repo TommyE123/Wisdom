@@ -119,16 +119,6 @@ def test_one_review_with_inline_comments():
     assert "Elsewhere" in body["body"]
 
 
-def test_approval_is_off_by_default():
-    fake = FakeGitHub()
-    publish(fake.github, result(), Config())
-    assert fake.writes[0][2]["event"] == "COMMENT"
-    assert "Wisdom: nothing to fix" in fake.writes[0][2]["body"]
-    fake = FakeGitHub()
-    publish(fake.github, result(), Config(publish=Publish(approve=True)), trusted_base=True)
-    assert fake.writes[0][2]["event"] == "APPROVE"
-
-
 def test_forged_verdict_in_the_artifact_is_ignored():
     fake = FakeGitHub()
     publish(
@@ -177,6 +167,7 @@ def test_a_clean_result_is_a_comment_unless_approving_is_turned_on():
         policy = Config(publish=Publish(approve=approve))
         publish(fake.github, result(), policy, trusted_base=True)
         events.append(fake.writes[0][2]["event"])
+        assert "Wisdom: nothing to fix" in fake.writes[0][2]["body"]
     assert events == ["COMMENT", "APPROVE"]
 
 
@@ -215,7 +206,7 @@ def test_publishing_twice_posts_once():
     publish(fake.github, result(finding()), Config())
     posted = {"id": 1, "body": fake.writes[0][2]["body"], "html_url": "u", "user": {"login": BOT}}
     again = FakeGitHub(reviews=[posted])
-    assert publish(again.github, result(finding()), Config()) == "u"
+    assert publish(again.github, result(finding()), Config())[0] == "u"
     assert again.writes == []
 
 
@@ -346,7 +337,7 @@ def test_the_check_shows_how_the_review_ended(reviewed, policy, expected):
 
 def test_nothing_reviewed_publishes_nothing():
     fake = FakeGitHub()
-    assert publish(fake.github, result(files_reviewed=[]), Config()) == ""
+    assert publish(fake.github, result(files_reviewed=[]), Config())[0] == ""
     assert fake.writes == []
 
 
@@ -528,7 +519,9 @@ def test_two_findings_on_the_same_code_become_one_comment():
 def test_reviewers_stay_hidden_when_asked():
     fake = FakeGitHub()
     policy = Publish(show_reviewers=False)
-    assert publish(fake.github, result(finding()), Config(publish=policy)) == "https://github.com/r"
+    assert (
+        publish(fake.github, result(finding()), Config(publish=policy))[0] == "https://github.com/r"
+    )
     assert "Alpha" not in json.dumps(fake.writes)
 
 
@@ -746,6 +739,20 @@ def test_a_serious_comment_that_is_still_open_keeps_a_block(status, severity, li
     assert bool(fake.lifted) is lifted
 
 
+@pytest.mark.parametrize("raised_before", [False, True])
+@pytest.mark.parametrize(("threshold", "lifted"), [("medium", False), ("high", True)])
+def test_the_configured_severity_decides_whether_a_block_stays(raised_before, threshold, lifted):
+    comments = [noted(finding(severity="medium"))] if raised_before else []
+    fake = FakeGitHub(comments=comments, reviews=[mine("CHANGES_REQUESTED")])
+    if raised_before:
+        review = rechecked(Status.confirmed, comments=comments)
+    else:
+        review = result(finding(status="needs_human", severity="medium"))
+    config = Config(publish=Publish(request_changes_at=threshold))
+    publish(fake.github, review, config, trusted_base=True)
+    assert bool(fake.lifted) is lifted
+
+
 def test_a_comment_edited_while_the_review_ran_is_not_marked_as_fixed():
     edited = noted()
     edited["body"] = edited["body"].replace("Crashes on an empty list", "Leaks the session token")
@@ -858,6 +865,14 @@ def test_older_reviews_stay_unless_a_full_review_replaces_them(complete, trusted
     assert len(fake.writes) == 1
 
 
+def test_publishing_again_leaves_out_a_comment_deleted_since():
+    review = rechecked(Status.confirmed, comments=[noted()])
+    fake = FakeGitHub(reviews=[mine(mark=run_id(review))])
+    _, shown = publish(fake.github, review, Config())
+    assert fake.writes == []
+    assert outcome(shown, Config()) == ("success", "Reviewed: no findings")
+
+
 def test_a_review_is_still_posted_when_tidying_up_is_refused():
     fake = FakeGitHub(comments=[noted()], reviews=[mine()])
     refused = []
@@ -870,7 +885,7 @@ def test_a_review_is_still_posted_when_tidying_up_is_refused():
 
     github = GitHub("acme/shop", "t", client=httpx.Client(transport=httpx.MockTransport(handler)))
     review = rechecked(Status.fixed, comments=[noted()])
-    assert publish(github, review, Config(), trusted_base=True) == "https://github.com/r"
+    assert publish(github, review, Config(), trusted_base=True)[0] == "https://github.com/r"
     assert len(refused) == 2
 
 

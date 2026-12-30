@@ -265,13 +265,6 @@ def _still_there(result: ReviewResult, comments: dict[int, dict[str, Any]]) -> R
     return result.model_copy(update={"pr": pr})
 
 
-def up_to_date(github: GitHub, result: ReviewResult) -> ReviewResult:
-    """The result as `publish` sees it, so that the check counts the same comments as the review."""
-    if not result.files_reviewed:
-        return result
-    return _still_there(result, _own_comments(github, result.pr.number))
-
-
 def _links(result: ReviewResult, comments: dict[int, dict[str, Any]]) -> dict[str, str]:
     """Fingerprint to URL of our comments that still sit on the current diff.
 
@@ -308,8 +301,10 @@ def _event(
 
 def publish(
     github: GitHub, result: ReviewResult, config: Config, *, trusted_base: bool = False
-) -> str:
-    """Publish one review and return its URL. Safe to run again for the same result.
+) -> tuple[str, ReviewResult]:
+    """Publish one review. Safe to run again for the same result.
+
+    Returns its URL and the result it shows, so that the check counts the same comments.
 
     `trusted_base` says whether it was reviewed against the default branch. If not, the review never
     approves, and never lifts an earlier request for changes: whoever opens a pull request picks its
@@ -318,7 +313,7 @@ def publish(
     number, policy = result.pr.number, config.publish
     if not result.files_reviewed:
         log.info("nothing was reviewed; not publishing")
-        return ""
+        return "", result
     identifier = f"{REVIEW_MARK}{run_id(result)} -->"
     own = _own_reviews(github, number)
     # Ours comes last; anything earlier is text we quoted, such as a file name.
@@ -346,7 +341,7 @@ def publish(
             _supersede(github, number, own[:published], result.pr.head_sha)
         if current:
             _tidy(github, result, own[:published], comments_now)
-        return str(own[published]["html_url"])
+        return str(own[published]["html_url"]), result
 
     open_comments = _links(result, comments_now)
     seen = set(open_comments)
@@ -394,7 +389,7 @@ def publish(
         _supersede(github, number, own, result.pr.head_sha)
     if current:
         _tidy(github, result, own, comments_now)
-    return str(review["html_url"])
+    return str(review["html_url"]), result
 
 
 def outcome(result: ReviewResult, config: Config) -> tuple[str, str]:
