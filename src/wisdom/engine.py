@@ -18,7 +18,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .gateway import REQUEST_TIMEOUT_S
 from .models import RawFinding, ReviewerState, Severity
 
 if TYPE_CHECKING:
@@ -137,7 +136,9 @@ class Engine:
                         "protocol": "openai",
                         "api_key": lane.token,
                         "model": reviewer.model,
-                        "timeout_sec": REQUEST_TIMEOUT_S + 10,
+                        # The gateway times each call. If OCR gave up while one waited for the budget,
+                        # Wisdom would still make it, and pay for an answer that nobody reads.
+                        "timeout_sec": math.ceil(deadline) + 10,
                     }
                 },
             }

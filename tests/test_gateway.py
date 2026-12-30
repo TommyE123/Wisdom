@@ -650,6 +650,28 @@ def test_only_one_output_limit_is_sent():
     assert "max_tokens" not in sent[0]
 
 
+def test_a_models_extra_fields_are_added_to_its_providers():
+    sent = []
+
+    def handler(request):
+        sent.append(json.loads(request.content))
+        return reply(cost=0.0)
+
+    key = 'api_key_env = "FAKE_API_KEY"'
+    config = (
+        CONFIG.format(port=1)
+        .replace(key, key + "\nextra_body = { provider = { zdr = true } }")
+        .replace(
+            'model = "lab/judge"',
+            'model = "lab/judge"\nextra_body = { provider = { sort = "price" } }',
+        )
+    )
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    with Gateway(parse_config(config), ENV, client) as g:
+        g.adjudicator.call(PROMPT)
+    assert sent[0]["provider"] == {"zdr": True, "sort": "price"}
+
+
 def test_dropped_reasoning_is_put_back_where_it_belongs():
     def turn(name, **extra):
         function = {"name": name, "arguments": "{}"}

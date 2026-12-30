@@ -8,7 +8,6 @@ from types import SimpleNamespace
 import pytest
 
 from wisdom.engine import Engine, EngineError, parse_output
-from wisdom.gateway import REQUEST_TIMEOUT_S
 from wisdom.models import ReviewerState, Severity
 
 from .fake_engine import VERSION, report
@@ -165,8 +164,8 @@ def test_engine_gets_a_throwaway_token_and_nothing_secret(monkeypatch, fake_engi
     provider = call["config"]["custom_providers"]["wisdom"]
     assert (provider["url"], provider["api_key"]) == (LANE.url, LANE.token)
     assert provider["model"] == "lab/alpha"
-    # The gateway must give up first, or it would charge for a call the engine has abandoned.
-    assert provider["timeout_sec"] > REQUEST_TIMEOUT_S
+    # The engine must never abandon a call that waits for the budget: it would still be paid for.
+    assert provider["timeout_sec"] > config.limits.reviewer_timeout_minutes * 60
     options = dict(zip(call["args"], call["args"][1:], strict=False))
     assert (options["--from"], options["--to"]) == (repo.base, repo.head)
     assert options["--repo"] == str(repo.path)
