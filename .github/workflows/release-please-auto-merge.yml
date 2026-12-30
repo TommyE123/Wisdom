@@ -1,0 +1,37 @@
+name: Weekly Release
+
+# Turns on auto-merge for the open release pull request. GitHub merges it once the required checks
+# pass, and release-please.yml then makes the release. cron-job.org starts this every week, as in
+# docker-autoheal, where GitHub's own schedule didn't run. See docs/releasing.md.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: release-please-auto-merge
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  auto-merge:
+    name: Merge the release pull request
+    runs-on: ubuntu-latest
+    environment: release # Holds RELEASE_PLEASE_TOKEN; limited to the main branch.
+    timeout-minutes: 5
+
+    steps:
+      # A merge made with the default token wouldn't start release-please.yml, so no release would follow.
+      - name: Turn on auto-merge
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # A fork can use the same branch name, so its pull requests are left out.
+          pr=$(gh pr list --base main --head release-please--branches--main \
+            --json number,isCrossRepository,autoMergeRequest \
+            --jq '.[] | select((.isCrossRepository | not) and .autoMergeRequest == null) | .number')
+          if [ -z "$pr" ]; then
+            echo "No release pull request is waiting, or auto-merge is already on."
+            exit 0
+          fi
+          gh pr merge "$pr" --auto --squash

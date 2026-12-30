@@ -148,8 +148,8 @@ jobs:
           branch: chore/update-mutation-results
           delete-branch: true
           add-paths: .github/badges/mutation.json
-          commit-message: "chore: update the mutation score"
-          title: "chore: update the mutation score"
+          commit-message: "mutation: update the mutation score"
+          title: "mutation: update the mutation score"
           body: |
             ${{ steps.score.outputs.warning }}
 

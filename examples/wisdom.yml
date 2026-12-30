@@ -23,7 +23,8 @@ permissions: {}
 
 jobs:
   wisdom:
-    # This workflow is given your provider key, so replace `main` with a full commit SHA.
+    # This workflow is given your provider key, so replace `main` with the full commit SHA of the latest
+    # release. Put its version after that, such as `# v1.0.0`, so that Renovate can update it.
     uses: TommyE123/wisdom/.github/workflows/review.yml@main
     permissions:
       contents: read

@@ -21,8 +21,9 @@ Wisdom, with a credit limit on it.
    group, turn off inheritance and remove everyone else. A project administrator may still be able
    to undo this.
 4. **Add the pipeline.** Copy [`examples/azure-pipelines.yml`](../examples/azure-pipelines.yml) to
-   your default branch as `wisdom.yml`. Put your project and repository in `name`, and a full commit
-   SHA from this repository in `WISDOM_COMMIT`. If your default branch isn't `main`, change `ref`.
+   your default branch as `wisdom.yml`. Put your project and repository in `name`, and the full
+   commit SHA of the [latest release](https://github.com/TommyE123/wisdom/releases/latest) in
+   `WISDOM_COMMIT`. If your default branch isn't `main`, change `ref`.
    Under **Pipelines**, create a pipeline from that file. Then, in the variable group's **Pipeline
    permissions**, add this pipeline. Don't choose **Open access**.
 5. **Lock the pipeline's settings.** In the pipeline, open **Manage security**, turn off inheritance

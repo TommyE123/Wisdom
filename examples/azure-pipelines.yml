@@ -11,7 +11,8 @@ resources:
       ref: refs/heads/main
 
 variables:
-  # This pipeline is given your provider key, so replace `main` with a full commit SHA.
+  # This pipeline is given your provider key, so replace `main` with the latest release's full
+  # commit SHA.
   WISDOM_COMMIT: main
 
 pool:
