@@ -119,16 +119,6 @@ def test_one_review_with_inline_comments():
     assert "Elsewhere" in body["body"]
 
 
-def test_approval_is_off_by_default():
-    fake = FakeGitHub()
-    publish(fake.github, result(), Config())
-    assert fake.writes[0][2]["event"] == "COMMENT"
-    assert "Wisdom: nothing to fix" in fake.writes[0][2]["body"]
-    fake = FakeGitHub()
-    publish(fake.github, result(), Config(publish=Publish(approve=True)), trusted_base=True)
-    assert fake.writes[0][2]["event"] == "APPROVE"
-
-
 def test_forged_verdict_in_the_artifact_is_ignored():
     fake = FakeGitHub()
     publish(
@@ -177,6 +167,7 @@ def test_a_clean_result_is_a_comment_unless_approving_is_turned_on():
         policy = Config(publish=Publish(approve=approve))
         publish(fake.github, result(), policy, trusted_base=True)
         events.append(fake.writes[0][2]["event"])
+        assert "Wisdom: nothing to fix" in fake.writes[0][2]["body"]
     assert events == ["COMMENT", "APPROVE"]
 
 
