@@ -296,6 +296,16 @@ def test_what_changed_since_an_earlier_commit(repo):
     assert repo.changes_since(repo.head, "shop/pricing.py") == ""
     assert repo.changes_since("d" * 40, "shop/pricing.py") is None  # lost in a force push
     assert repo.changes_since("--all", "shop/pricing.py") is None
+    assert "deleted file" in repo.changes_since(repo.base, "docs/old.md")
+
+
+def test_changes_that_are_not_utf_8_can_still_be_shown(tmp_path):
+    git(tmp_path, "init", "-q")
+    base = commit(tmp_path, {"a.py": "x = 1\n"})
+    (tmp_path / "a.py").write_bytes(b"x = '\xe9'\n")
+    git(tmp_path, "commit", "-qam", "latin-1")
+    repo = Repo(tmp_path, base, git(tmp_path, "rev-parse", "HEAD").strip())
+    assert "+x = '\ufffd'" in repo.changes_since(base, "a.py")
 
 
 def test_making_a_script_executable_counts_as_a_change(tmp_path):

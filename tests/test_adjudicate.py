@@ -3,7 +3,7 @@ import time
 
 import pytest
 
-from wisdom.adjudicate import Adjudicator, Decision, _near, verify_quote
+from wisdom.adjudicate import RECHECK, Adjudicator, Decision, _near, verify_quote
 from wisdom.config import Publish
 from wisdom.findings import fingerprint, to_candidates
 from wisdom.gateway import Response
@@ -633,19 +633,22 @@ def test_the_judge_sees_what_was_fixed_since_a_comment(tmp_path, config, pr, mon
     git(tmp_path, "init", "-q")
     base = commit(tmp_path, {"a.py": "x = 1\n"})
     buggy = commit(tmp_path, {"run.py": "process.wait(timeout=30)\n", "b.py": "y = 1\n"})
-    head = commit(tmp_path, {"run.py": "process.kill()\n"})
+    head = commit(tmp_path, {"run.py": "process.kill()\n", "a.py": "x = 2\n"})
     comments = [
         comment(1, commit=buggy, path="run.py"),
         comment(2, commit=buggy, path="run.py"),
         comment(3, commit=buggy, path="b.py"),
         comment(4, commit="d" * 40, path="b.py"),  # lost in a force push
+        comment(5, commit=buggy, path="a.py"),
     ]
     pull = pr.model_copy(update={"earlier": comments})
 
     def asked():
-        lane = FakeLane(submit(*[verdict("needs_human", f"E{i}") for i in range(1, 5)]))
+        lane = FakeLane(submit(*[verdict("needs_human", f"E{i}") for i in range(1, 6)]))
         Adjudicator(Repo(tmp_path, base, head), config, lane, pull).run([])
-        return lane.payloads[0]["messages"][1]["content"]
+        system, user = lane.payloads[0]["messages"]
+        assert system["content"] == RECHECK
+        return user["content"]
 
     prompt = asked()
     # The bug is neither at base nor at head, so nothing else can show it to the judge.
@@ -654,7 +657,9 @@ def test_the_judge_sees_what_was_fixed_since_a_comment(tmp_path, config, pr, mon
     assert "Changes to b.py since E3:\n(none)" in prompt
     assert "Changes to b.py since E4:\n(unknown" in prompt
     monkeypatch.setattr("wisdom.adjudicate.DIFF_CHARS", 20)
-    assert "Changes to run.py since E1, E2:\ndiff --git a/run.py \n[truncated]" in asked()
+    prompt = asked()  # the comments share the limit
+    assert "Changes to run.py since E1, E2:\ndiff --git a/run.py \n[truncated]" in prompt
+    assert "Changes to a.py since E5:\n\n[truncated]" in prompt
 
 
 def test_failing_to_recheck_does_not_spoil_the_review(again):
@@ -665,10 +670,10 @@ def test_failing_to_recheck_does_not_spoil_the_review(again):
 
 def test_an_answer_about_a_comment_that_was_not_asked_about_is_ignored(again, repo, monkeypatch):
     monkeypatch.setattr("wisdom.adjudicate.BATCH_SIZE", 1)
-    comments = [comment(commit=repo.base), comment(2, commit=repo.base)]
-    early = submit(verdict("fixed"), verdict("fixed", "E2"))
-    earlier, *_ = again(comments, early, Response(402, b"{}"))
-    assert [e.status for e in earlier] == [Status.fixed, Status.unverified]
+    comments = [comment(i, commit=repo.base) for i in (1, 2, 3)]
+    early = submit(verdict("fixed"), verdict("fixed", "E3"))
+    earlier, *_ = again(comments, early, submit(verdict("fixed", "E2")), Response(402, b"{}"))
+    assert [e.status for e in earlier] == [Status.fixed, Status.fixed, Status.unverified]
 
 
 def test_one_stuck_recheck_does_not_stop_the_others(again, monkeypatch):
