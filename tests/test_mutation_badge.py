@@ -269,7 +269,7 @@ def test_the_results_are_read_from_mutmut_files(mutation, tmp_path, monkeypatch)
         "src/cut.py": "not checked"
     }
     assert {name: miss["change"] for name, miss in output["missed"].items()} == {
-        name: f"-a\n+{name}" for name in ("a2", "a3", "a4")
+        "a2": "-a\n+a2"  # not a3 and a4, which crashed
     }
 
 
@@ -351,6 +351,13 @@ def test_copies_of_a_mistake_in_different_parts_are_counted_together(mutation, c
     names = ["m.x_a__mutmut_1", "m.x_a__mutmut_2"]
     mutation.comment([part({n: "survived"}, {n: miss("-a\n+b")}, main=main) for n in names])
     assert "miss 1 mistake" in capsys.readouterr().out
+
+
+def test_crashes_are_counted_but_not_called_missed(mutation, capsys):
+    mutation.comment([part({"a": "killed", "b": "suspicious"}), part({"c": "segfault"})])
+    text = capsys.readouterr().out
+    assert "Nothing newly missed" in text
+    assert "2 crashed" in text
 
 
 def test_an_unfinished_run_is_not_called_clean(mutation, capsys):
