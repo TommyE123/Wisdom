@@ -1,16 +1,13 @@
 name: Update Mutation Results
 
-# Runs the mutation tests on main after each merge, and saves the score in .github/badges/mutation.json
-# through a pull request that merges itself. The README badge and the comment on pull requests read that
-# file. A lower score is pointed out, but never fails this workflow.
-# paths-ignore stops the merge of its own pull request from starting it again.
+# Runs all the mutation tests on main every night, split over several machines, and saves the score in
+# .github/badges/mutation.json through a pull request that merges itself. The README badge reads that
+# file. The mutation-main artifact is what mutation-testing.yml compares pull requests with.
+# If the score dropped, it is still saved, and then this run fails so that somebody notices.
 # See docs/mutation-testing.md for the token it needs.
 on:
-  push:
-    branches:
-      - main
-    paths-ignore:
-      - ".github/badges/mutation.json"
+  schedule:
+    - cron: "17 2 * * *"
   workflow_dispatch:
 
 permissions:
@@ -19,30 +16,29 @@ permissions:
 env:
   BADGE_FILE: .github/badges/mutation.json
 
+# A run whose machine died can look as if it's still going, so a new run replaces it.
+concurrency:
+  group: update-mutation-results
+  cancel-in-progress: true
+
 jobs:
-  update:
-    name: Update mutation results
+  mutants:
+    name: Part ${{ matrix.part }}
     runs-on: ubuntu-latest
-    environment: badge-push # Holds BADGE_PUSH_TOKEN; limited to the main branch.
-    timeout-minutes: 90
-    concurrency:
-      group: update-mutation-results
-      cancel-in-progress: false
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false # so that "Re-run failed jobs" repeats only the part that failed
+      matrix:
+        part: [1, 2, 3, 4, 5] # one machine each; add or remove numbers, up to 10
 
     steps:
-      # Only valid when dispatched on main: any other ref fails loudly, so a
-      # misdirected run is never mistaken for a successful one.
       - name: Require main
-        run: |
-          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
-            echo "::error::Dispatch this workflow on main (it was dispatched on $GITHUB_REF); nothing was run." >&2
-            exit 1
-          fi
+        if: github.ref != 'refs/heads/main'
+        run: exit 1
 
       - name: Check out main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
           persist-credentials: false
 
       - name: Set up uv
@@ -50,11 +46,61 @@ jobs:
         with:
           version: "0.14.0"
 
-      # The same full run as pull requests, plus rewriting the tracked file.
       - name: Run mutation testing
         env:
-          UPDATE_MUTATION_BADGE: "1"
-        run: ./mutation.sh
+          UV_NO_SYNC: "1" # mutation.sh would otherwise build and install the project
+          PART: ${{ matrix.part }}/${{ strategy.job-total }}
+        run: |
+          uv sync --locked --no-build --no-install-project --group mutation
+          .venv/bin/python .github/scripts/mutation.py run --part "$PART"
+
+      - name: Upload the results
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: part-${{ matrix.part }}
+          path: part.json
+          overwrite: true
+
+  update:
+    name: Update mutation results
+    needs: mutants
+    runs-on: ubuntu-latest
+    environment: badge-push # Holds BADGE_PUSH_TOKEN; limited to the main branch.
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+
+      - name: Download the results
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: part-*
+          path: parts
+
+      # A missing part fails here, so a score never comes from half a run.
+      - name: Put the results together
+        run: |
+          python3 .github/scripts/mutation.py combine | tee -a "$GITHUB_STEP_SUMMARY"
+          uv sync --locked --no-build --no-install-project --group mutation
+          .venv/bin/mutmut badge --label Mutation --input stats.json --output badge.json
+          mkdir -p "$(dirname "$BADGE_FILE")"
+          python3 -m json.tool --indent 2 badge.json "$BADGE_FILE"
+        shell: bash # -o pipefail, so that tee doesn't hide a failure
+
+      - name: Upload the results of main
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-main
+          path: main.json
+          overwrite: true
 
       # Old score from the tracked file, new from the file just generated; only the
       # warning is computed here.
@@ -73,8 +119,7 @@ jobs:
 
       # The run takes a while: if main moved on, the result is stale, so publish and
       # close nothing and leave it to the next run. Main moving only by badge-only
-      # commits (this workflow's own merged PR, which paths-ignore keeps from starting
-      # a new run) does not make the result stale.
+      # commits (this workflow's own merged PR) does not make the result stale.
       - name: Verify main has not moved
         id: fresh
         run: |
@@ -122,3 +167,11 @@ jobs:
           files=$(gh pr view "$PR" --json files --jq '[.files[].path] | join(",")')
           [ "$files" = "$BADGE_FILE" ] || { echo "::error::PR #$PR changes more than $BADGE_FILE ($files); not enabling auto-merge." >&2; exit 1; }
           gh pr merge "$PR" --auto --squash --match-head-commit "$SHA"
+
+      - name: Point out a lower score
+        if: ${{ steps.score.outputs.warning != '' }}
+        env:
+          WARNING: ${{ steps.score.outputs.warning }}
+        run: |
+          echo "::error title=Mutation score dropped::$WARNING"
+          exit 1
