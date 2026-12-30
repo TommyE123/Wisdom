@@ -249,6 +249,7 @@ def test_the_results_are_read_from_mutmut_files(mutation, tmp_path, monkeypatch)
             self.exit_code_by_key = json.loads(meta)["exit_code_by_key"]
 
     codes = {1: "killed", 0: "survived", 35: "suspicious", -11: "segfault", None: "not checked"}
+    codes[33] = "no tests"
     for name, content in {
         "mutmut.mutation.data": {"SourceFileMutationData": Data},
         "mutmut.mutation.diff_apply": {
@@ -260,16 +261,16 @@ def test_the_results_are_read_from_mutmut_files(mutation, tmp_path, monkeypatch)
     monkeypatch.chdir(tmp_path)
     folder = Path("mutants/src")
     folder.mkdir(parents=True)
-    found = {"a1": 1, "a2": 0, "a3": 35, "a4": -11, "a5": None, "b1": 0}
+    found = {"a1": 1, "a2": 0, "a3": 35, "a4": -11, "a5": None, "a6": 33, "b1": 0}
     (folder / "shop.py.meta").write_text(json.dumps({"exit_code_by_key": found}))
     (folder / "cut.py.meta").write_text('{"exit_code_by_key": {"a')
     output = mutation.read_results(["a*"])
-    assert output["generated"] == 6
+    assert output["generated"] == 7
     assert output["results"] == {f"a{n + 1}": s for n, s in enumerate(codes.values())} | {
         "src/cut.py": "not checked"
     }
     assert {name: miss["change"] for name, miss in output["missed"].items()} == {
-        "a2": "-a\n+a2"  # not a3 and a4, which crashed
+        name: f"-a\n+{name}" for name in ("a2", "a6")  # not a3 and a4, which crashed
     }
 
 
