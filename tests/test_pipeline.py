@@ -165,8 +165,10 @@ def test_a_reviewer_that_crashes_or_runs_out_of_money_says_so(monkeypatch, go, r
     monkeypatch.setattr(Engine, "review", play)
     alpha, beta, gamma = go(beta={"exit": 1}, gamma=report(head=repo.head)).reviewers
     assert (alpha.state, alpha.error) == (ReviewerState.failed, "internal error: KeyError")
-    assert "Alpha crashed: KeyError" in caplog.text
-    assert "in play" in caplog.text  # where it happened
+    crash = next(r.getMessage() for r in caplog.records if "crashed" in r.getMessage())
+    assert crash.startswith('Alpha crashed: KeyError\n  File "')
+    assert crash.count('\n  File "') == 2  # the call in `run`, then where it happened
+    assert "in play" in crash
     assert "secret detail" not in caplog.text
     assert beta.error.startswith("reached its spending or call limit; ")
     assert beta.usage.refused_calls == 1
