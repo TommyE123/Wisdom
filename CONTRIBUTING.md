@@ -34,8 +34,8 @@ uv run pytest
 uv run mypy
 uvx ruff check --config .linter-rules/.ruff.toml .
 uvx ruff format --config .linter-rules/.ruff.toml .
-npx markdownlint-cli2 --config .linter-rules/.markdownlint.jsonc $(git ls-files "*.md")
-npx markdown-table-formatter --check $(git ls-files "*.md")
+npx markdownlint-cli2 --config .linter-rules/.markdownlint.jsonc $(git ls-files -co --exclude-standard "*.md")
+npx markdown-table-formatter --check $(git ls-files -co --exclude-standard "*.md")
 ```
 
 CI runs the tests, and [MegaLinter](https://megalinter.io) on everything.
