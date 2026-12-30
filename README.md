@@ -2,12 +2,11 @@
 
 ![Wisdom: many minds, one considered verdict](docs/images/logo.svg)
 
-[![Tests][tests-badge]][tests]
-[![Coverage][coverage-badge]][coverage]
+[![Unit Tests][tests-badge]][tests]
+[![Test Coverage][coverage-badge]][coverage]
+[![Quality Gate Status][quality-badge]][quality]
 [![Mutation score][mutation-badge]](docs/mutation-testing.md)
-[![MegaLinter][lint-badge]][lint]
-[![Python version][python-badge]](pyproject.toml)
-[![Licence: MIT][licence-badge]](LICENSE)
+[![License: MIT][license-badge]](LICENSE)
 
 Wisdom asks two or more AI models to review the same pull request, checks what they say against your
 code, and posts one review. It works in GitHub and Azure DevOps.
@@ -131,12 +130,11 @@ finds the lines a comment belongs to.
 [tests]: https://github.com/TommyE123/wisdom/actions/workflows/tests.yml
 [tests-badge]: https://github.com/TommyE123/wisdom/actions/workflows/tests.yml/badge.svg?branch=main
 [coverage]: https://codecov.io/gh/TommyE123/wisdom
-[coverage-badge]: https://img.shields.io/codecov/c/github/TommyE123/wisdom?branch=main&label=Coverage
+[coverage-badge]: https://img.shields.io/codecov/c/github/TommyE123/wisdom?branch=main&label=Test%20Coverage
+[quality]: https://sonarcloud.io/summary/new_code?id=TommyE123_Wisdom
+[quality-badge]: https://sonarcloud.io/api/project_badges/measure?project=TommyE123_Wisdom&metric=alert_status
 [mutation-badge]: https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FTommyE123%2Fwisdom%2Fmain%2F.github%2Fbadges%2Fmutation.json
-[lint]: https://github.com/TommyE123/wisdom/actions/workflows/mega-linter.yml
-[lint-badge]: https://github.com/TommyE123/wisdom/actions/workflows/mega-linter.yml/badge.svg
-[python-badge]: https://img.shields.io/python/required-version-toml?tomlFilePath=https%3A%2F%2Fraw.githubusercontent.com%2FTommyE123%2Fwisdom%2Fmain%2Fpyproject.toml&label=Python&color=3776ab&logo=python&logoColor=white
-[licence-badge]: https://img.shields.io/badge/Licence-MIT-yellow.svg
+[license-badge]: https://img.shields.io/badge/License-MIT-yellow.svg
 [issue-6]: https://github.com/TommyE123/wisdom/issues/6
 [choose]: docs/configuration.md#choosing-models
 [ocr]: https://github.com/alibaba/open-code-review
