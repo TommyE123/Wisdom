@@ -205,7 +205,7 @@ def comment(parts: list[dict[str, Any]]) -> None:
     missed.sort(key=lambda miss: (miss["file"], miss["line"] or 0))
     print("### 🧬 Mutation check\n")
     if not statuses:
-        print("Nothing to test: no change to a function Mutmut can test, or to a test that `main` relies on.")
+        print("Nothing to test: no change to a function Mutmut can test, or to a test `main` uses.")
         if parts[0]["main"] is None:
             print("Changed tests weren't checked, because there are no results from `main` yet.")
     elif not missed:
