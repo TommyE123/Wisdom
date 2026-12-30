@@ -204,20 +204,16 @@ def comment(parts: list[dict[str, Any]]) -> None:
     missed = list(new_misses(found, parts[0]["main"] or {}).values())
     missed.sort(key=lambda miss: (miss["file"], miss["line"] or 0))
     print("### 🧬 Mutation check\n")
-    if not statuses:
+    if not statuses and parts[0]["main"] is None:
+        print("Nothing was tested.")
+    elif not statuses:
         print("Nothing to test: no change to a function Mutmut can test, or to a test `main` uses.")
-        if parts[0]["main"] is None:
-            print("Changed tests weren't checked, because there are no results from `main` yet.")
     elif not missed:
         print("✅ Nothing newly missed." if tried == len(statuses) else "Nothing new so far.")
     else:
         new = "" if parts[0]["main"] is None else " that `main` doesn't have"
         print(f"⚠️ **The tests miss {len(missed)} mistake(s){new}.**")
         print("Improve the tests, or say why a mistake doesn't matter.")
-        if parts[0]["main"] is None:
-            print(
-                "There are no results from `main` to compare with, so older misses are listed too."
-            )
     for miss in missed[:MAX_LISTED]:
         place = f"{miss['file']}:{miss['line']}" if miss["line"] else miss["file"]
         print(f"\n`{place}`\n\n````diff\n{miss['change']}\n````")
@@ -225,6 +221,9 @@ def comment(parts: list[dict[str, Any]]) -> None:
         print(f"\nAnd {len(missed) - MAX_LISTED} more, in the run's files.")
     if tried < len(statuses):
         print(f"\n⏱️ Time ran out after {tried}. The nightly run tests the rest.")
+    if parts[0]["main"] is None:
+        print("\n⚠️ There are no results from `main` yet, so changed tests weren't checked.")
+        print("Any older misses are listed too.")
     print(f"\n<sub>Tried {tried} mistakes. Never blocks a merge.</sub>")
 
 

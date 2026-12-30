@@ -301,8 +301,9 @@ def test_an_unfinished_run_is_not_called_clean(mutation, capsys):
     [
         ({"a": "killed"}, {}, "✅"),
         ({}, {}, "Nothing to test"),
-        ({}, {"main": None}, "Changed tests weren't checked"),
-        ({"a": "survived"}, {"missed": {"a": miss("-a")}, "main": None}, "no results from `main`"),
+        ({}, {"main": None}, "Nothing was tested"),
+        ({"a": "killed"}, {"main": None}, "changed tests weren't checked"),
+        ({"a": "survived"}, {"missed": {"a": miss("-a")}, "main": None}, "Any older misses"),
     ],
 )
 def test_the_comment_says_why_nothing_is_listed(mutation, capsys, results, more, expected):
