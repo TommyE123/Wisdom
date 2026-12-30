@@ -11,8 +11,10 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import textwrap
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -166,7 +168,7 @@ BEFORE = {
 }
 MAIN = {
     "tests": {
-        "wisdom.shop.xǁShopǁbuy": ["tests/test_shop.py::test_buy[a]", "tests/test_x.py::test_x"],
+        "wisdom.shop.xǁShopǁbuy": ["tests/test_shop.py::test_buy[a::b]", "tests/test_x.py::test_x"],
         "wisdom.shop.xǁShopǁsell": ["tests/test_shop.py::test_sell"],
         "wisdom.shop.x_total": ["tests/test_shop.py::test_total"],
     },
@@ -233,6 +235,42 @@ def test_a_quick_run_tests_what_changed(mutation, tmp_path, monkeypatch, edit, e
 def test_every_mutant_is_in_exactly_one_part(mutation, parts):
     patterns = [mutation.in_part(["x*"], part, parts) for part in range(1, parts + 1)]
     assert sorted(itertools.chain(*patterns)) == [f"x*{digit}" for digit in range(10)]
+
+
+def test_the_results_are_read_from_mutmut_files(mutation, tmp_path, monkeypatch):
+    # Mutmut isn't installed for these tests, so this stands in for the parts that are used.
+    class Data:
+        def __init__(self, path):
+            self.path = path
+            self.source_span_by_key = {}
+
+        def load(self):
+            meta = Path("mutants", f"{self.path}.meta").read_text()
+            self.exit_code_by_key = json.loads(meta)["exit_code_by_key"]
+
+    codes = {1: "killed", 0: "survived", 35: "suspicious", -11: "segfault", None: "not checked"}
+    for name, content in {
+        "mutmut.mutation.data": {"SourceFileMutationData": Data},
+        "mutmut.mutation.diff_apply": {
+            "get_diff_for_mutant": lambda name, path: f"--- {path}\n+++ {path}\n-a\n+{name}"
+        },
+        "mutmut.stats": {"status_by_exit_code": codes},
+    }.items():
+        monkeypatch.setitem(sys.modules, name, SimpleNamespace(**content))
+    monkeypatch.chdir(tmp_path)
+    folder = Path("mutants/src")
+    folder.mkdir(parents=True)
+    found = {"a1": 1, "a2": 0, "a3": 35, "a4": -11, "a5": None, "b1": 0}
+    (folder / "shop.py.meta").write_text(json.dumps({"exit_code_by_key": found}))
+    (folder / "cut.py.meta").write_text('{"exit_code_by_key": {"a')
+    output = mutation.read_results(["a*"])
+    assert output["generated"] == 6
+    assert output["results"] == {f"a{n + 1}": s for n, s in enumerate(codes.values())} | {
+        "src/cut.py": "not checked"
+    }
+    assert {name: miss["change"] for name, miss in output["missed"].items()} == {
+        name: f"-a\n+{name}" for name in ("a2", "a3", "a4")
+    }
 
 
 def miss(change, line=1):

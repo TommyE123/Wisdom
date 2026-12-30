@@ -47,14 +47,18 @@ jobs:
         with:
           version: "0.14.0"
 
-      # Only from a run on this repository's main. Without them, older misses are listed too.
+      # Only from a run on this repository's main, and only from before this run was created, so that
+      # every part uses the same ones. Without them, older misses are listed too.
       - name: Download the results of main
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          CREATED=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
+          export CREATED
           id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=mutation-main&per_page=100" --jq '
-            [.artifacts[] | select(.expired | not) | select(.workflow_run | .head_branch == "main"
-              and .head_repository_id == .repository_id)] | max_by(.created_at) | .id // empty')
+            [.artifacts[] | select((.expired | not) and .created_at < env.CREATED)
+              | select(.workflow_run | .head_branch == "main" and .head_repository_id == .repository_id)]
+            | max_by(.created_at) | .id // empty')
           if [ -n "$id" ]; then
             gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > main.zip
             unzip -o main.zip main.json

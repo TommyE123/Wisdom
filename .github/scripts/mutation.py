@@ -76,7 +76,7 @@ def changed(main: dict[str, Any]) -> list[str]:
     weaker = {
         function
         for function, ids in main.get("tests", {}).items()
-        if any((i.split("::")[0], i.split("::")[-1].split("[")[0]) in tests for i in ids)
+        if any((i.split("::")[0], i.split("[")[0].split("::")[-1]) in tests for i in ids)
     }
     picked = []
     # Only names made from this source reach the command line, never text from main.json.
