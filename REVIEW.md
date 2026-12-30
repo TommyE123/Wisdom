@@ -5,20 +5,18 @@ This document defines repository-specific review guidance for Wisdom.
 Review the actual changes in the PR and focus on issues that could affect correctness, reliability,
 security, maintainability, observability, or production behaviour.
 
-Do not manufacture findings. If no actionable issue exists, state that clearly.
-
 **Audience:** this document is addressed to the reviewing agent producing a local PR review, and
 applies in full whenever Claude is asked to review a PR itself. CodeRabbit's GitHub review may use a
 different format; assess its findings against the Evidence Threshold and Scope and Noise sections
-rather than assuming it follows the status and verdict format below. When Claude is instead
-_assessing and fixing_ another reviewer's findings, the review status, per-finding tag, and verdict
-formats do not apply to it, and neither does "Review only — do not push commits to the PR."
+rather than assuming it follows the format below. When Claude is instead _assessing and fixing_
+another reviewer's findings, the review status and per-finding tag do not apply to it, and neither
+does "Review only — do not push commits to the PR."
 
 ## Format
 
-Begin with one status for the whole review. It summarises the outcome and is not a score:
+Begin with one status for the whole review. It is the verdict, not a score:
 
-- 🟢 **GREEN — READY:** no actionable issues found.
+- 🟢 **GREEN — READY:** no actionable issues found. Safe to merge.
 - 🟠 **AMBER — CHANGES RECOMMENDED:** nothing blocks, but worthwhile improvements remain.
 - 🔴 **RED — CHANGES REQUIRED:** a genuine correctness, security, reliability or regression issue
   must be resolved first.
@@ -38,12 +36,6 @@ For each 🔴 or 🟠 finding, give:
 
 Inspect the surrounding repository, not just the changed lines. Do not treat the PR description or a
 passing test suite as proof of correctness.
-
-End with exactly one verdict:
-
-- ✅ **APPROVE** — safe to merge
-- ⚠️ **APPROVE WITH MINOR CHANGES** — no blocking (RED) issue
-- ❌ **CHANGES REQUIRED** — at least one RED (blocking) issue found
 
 Review only — do not push commits to the PR.
 
@@ -74,7 +66,7 @@ What happens next depends on where the bug came from:
 - **Already there:** don't fix it in an unrelated PR. List it in the report to the user with the
   four points above, grouping bugs that share a cause, and let the user pick which become issues.
   Report serious harm straight away, with its likelihood. In a review, list these separately from
-  the findings; they don't affect the status or verdict.
+  the findings; they don't affect the status.
 
 This does not excuse anything the CI or linter rules require, even
 when the check itself passes.
@@ -143,5 +135,3 @@ Do not:
 - Report issues already fully covered by automated tooling.
 - Report hypothetical problems without a credible failure scenario.
 - Duplicate findings.
-
-Prefer a small number of high-confidence findings over a large number of speculative ones.
