@@ -16,7 +16,7 @@ Wisdom is maintained by one person in their spare time, so there is no guarantee
 
 ## Supported versions
 
-Wisdom has no releases. Fixes are made on `main` only.
+Only the latest release. Fixes are made on `main` and go out in the next one.
 
 ## What counts
 

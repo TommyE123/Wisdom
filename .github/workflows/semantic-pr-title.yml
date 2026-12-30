@@ -29,7 +29,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          # The types CLAUDE.md lists, plus revert. GitHub's Revert button writes `Revert "..."`,
+          # The types CLAUDE.md lists, plus mutation and revert. Only the nightly score update uses
+          # mutation, which release-please-config.json leaves out of releases. GitHub's Revert button writes `Revert "..."`,
           # which has to be changed to `revert: ...`.
           types: |
             feat
@@ -42,4 +43,5 @@ jobs:
             perf
             build
             style
+            mutation
             revert

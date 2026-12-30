@@ -10,8 +10,9 @@ This takes about five minutes. You need admin access to the repository and an
 2. **A repository secret.** Under **Settings > Secrets and variables > Actions**, add
    `OPENROUTER_API_KEY`.
 3. **A workflow file.** Copy [`examples/wisdom.yml`](../examples/wisdom.yml) to
-   `.github/workflows/wisdom.yml`. Replace `@main` with a full commit SHA from this repository,
-   because the workflow is given your key.
+   `.github/workflows/wisdom.yml`. Replace `@main` with the full commit SHA of the
+   [latest release](https://github.com/TommyE123/wisdom/releases/latest), because the workflow is given
+   your key. Put the version after it, such as `# v1.0.0`, and Renovate can offer you each new release.
 
 Merge that to your default branch. The comment and the button work only from there.
 

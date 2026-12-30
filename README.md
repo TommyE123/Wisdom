@@ -46,7 +46,8 @@ credit. One OpenRouter key covers every default model.
 2. **Add it as a repository secret** named `OPENROUTER_API_KEY`, under **Settings > Secrets and
    variables > Actions**.
 3. **Copy [`examples/wisdom.yml`](examples/wisdom.yml)** to `.github/workflows/wisdom.yml`. Replace
-   `@main` with a full commit SHA from this repository, then merge it.
+   `@main` with the full commit SHA of the
+   [latest release](https://github.com/TommyE123/wisdom/releases/latest), then merge it.
 4. **Check it for free.** Open **Actions > Wisdom > Run workflow**, enter a pull request number and
    tick **Only check the setup**. No model is called.
 
@@ -119,6 +120,7 @@ You pay the model providers directly. Wisdom adds nothing.
 | [Configuration](docs/configuration.md)         | [Architecture](docs/architecture.md)                 |
 | [Security](docs/security.md)                   | [Upgrading OpenCodeReview](docs/upgrading-engine.md) |
 | [Troubleshooting](docs/troubleshooting.md)     | [Mutation testing](docs/mutation-testing.md)         |
+|                                                | [Releasing](docs/releasing.md)                       |
 
 ## Thanks
 

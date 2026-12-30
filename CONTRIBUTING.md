@@ -43,7 +43,7 @@ CI runs the tests, and [MegaLinter](https://megalinter.io) on everything.
 - Keep a pull request to one change, and say why it is needed.
 - Add a test for changed behaviour, and update the documentation if it is no longer true.
 - Give it a [Conventional Commits](https://www.conventionalcommits.org) title, such as
-  `fix: count refused calls once`.
+  `fix: count refused calls once`. It becomes a line in the release notes.
 - Link the issue, such as `Closes #12`. Typo-sized fixes and pull requests opened by automation don't
   need one.
 - Never include a real key, or a model's reply about private code.
