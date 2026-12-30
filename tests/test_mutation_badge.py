@@ -270,7 +270,8 @@ def test_the_results_are_read_from_mutmut_files(mutation, tmp_path, monkeypatch)
         "src/cut.py": "not checked"
     }
     assert {name: miss["change"] for name, miss in output["missed"].items()} == {
-        name: f"-a\n+{name}" for name in ("a2", "a6")  # not a3 and a4, which crashed
+        name: f"-a\n+{name}"
+        for name in ("a2", "a6")  # not a3 and a4, which crashed
     }
 
 
