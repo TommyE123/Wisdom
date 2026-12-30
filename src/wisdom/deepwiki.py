@@ -1,25 +1,33 @@
 """DeepWiki answers questions about public GitHub repositories. Off by default, because it is an outside service.
 
-It speaks the Model Context Protocol (MCP). OpenCodeReview has its own client for the reviewers; this one
-is for the adjudicator. Questions and answers are never logged.
+It speaks the Model Context Protocol (MCP). OpenCodeReview does too, but waits for an answer without limit, so
+its questions come through the gateway: every lookup is made here. Questions and answers are never logged.
 """
 
 import json
 import logging
 import re
+import threading
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 log = logging.getLogger("wisdom")
 
 URL = "https://mcp.deepwiki.com/mcp"
 TOOL = "ask_wiki_question"
 PROTOCOL = "2025-06-18"
+NAME = {"name": "wisdom", "version": "1"}
 TIMEOUT_S = 60
-MAX_LOOKUPS = 10  # by the adjudicator, in one review
+CONNECT_S = 20  # to learn whether it can be used; OpenCodeReview allows 30 seconds for that
+MAX_LOOKUPS = 10  # for each model, in one review
+MAX_FAILURES = 3  # in a row, before the rest of the review does without it
 MAX_QUESTION = 1000  # characters, so that no file fits in one
+MAX_ANSWER = 24_000  # characters
 MAX_REPLY = 1024 * 1024
 MAX_SCHEMA = 4000
 
@@ -39,17 +47,27 @@ class DeepWikiError(Exception):
 
 
 class DeepWiki:
-    """Asks questions for one review."""
+    """Asks every model's questions during one review. Safe to use from several threads."""
 
     def __init__(self, client: httpx.Client | None = None) -> None:
         # Its own client: the gateway's is the one that sends provider keys.
         self.client = client or httpx.Client()
-        self.lookups = 0
+        self.failures = 0
+        self._lock = threading.Lock()
+        self._tool: dict[str, Any] | None = None
+        self._known = False
 
-    def tool(self, deadline: float) -> dict[str, Any] | None:
-        """The tool to offer a model, or None if DeepWiki can't be used. `deadline` is `time.monotonic()`."""
+    def tool(self) -> dict[str, Any] | None:
+        """The tool to offer a model, or None if DeepWiki can't be used. Finds out once."""
+        with self._lock:
+            if not self._known:
+                self._tool, self._known = self._find_tool(), True
+            return self._tool
+
+    def _find_tool(self) -> dict[str, Any] | None:
         try:
-            listed = self._request("tools/list", {}, deadline)["tools"]
+            stop = time.monotonic() + CONNECT_S
+            listed = self._request("tools/list", {}, stop)["tools"]
             schema = next(t["inputSchema"] for t in listed if t["name"] == TOOL)
             parameters = {"type": "object", "properties": dict(schema["properties"])}
             parameters["required"] = list(schema.get("required") or [])
@@ -66,31 +84,35 @@ class DeepWiki:
         return {"type": "function", "function": function}
 
     def ask(self, arguments: dict[str, Any], deadline: float) -> str:
-        """Answer one question. Raises `DeepWikiError` with text that is safe to show the model."""
+        """Answer one question by `deadline`, in `time.monotonic()`. The error's text is for the model."""
         if len(json.dumps(arguments)) > MAX_QUESTION:
             raise DeepWikiError("the question is too long; ask a short one, without code")
-        if self.lookups >= MAX_LOOKUPS:
-            raise DeepWikiError("no lookups left; decide with what you know")
-        self.lookups += 1
+        if self.failures >= MAX_FAILURES:
+            raise DeepWikiError("DeepWiki isn't answering; decide with what you know")
         params = {"name": TOOL, "arguments": arguments}
-        result = self._request("tools/call", params, deadline)
+        try:
+            result = self._request(
+                "tools/call", params, min(deadline, time.monotonic() + TIMEOUT_S)
+            )
+        except DeepWikiError as exc:
+            self.failures += 1
+            log.warning("a DeepWiki lookup failed: %s", exc)
+            raise
+        self.failures = 0
         try:
             text = "\n".join(c["text"] for c in result["content"] if c["type"] == "text")
         except (KeyError, TypeError) as exc:
             raise DeepWikiError("DeepWiki's answer is not in the expected form") from exc
         if result.get("isError"):
             raise DeepWikiError(f"DeepWiki refused: {text[:500]}")
+        if len(text) > MAX_ANSWER:
+            text = text[:MAX_ANSWER] + "\n[truncated: ask something narrower]"
         return text or "DeepWiki gave an empty answer"
 
-    def _request(self, method: str, params: dict[str, Any], deadline: float) -> dict[str, Any]:
+    def _request(self, method: str, params: dict[str, Any], stop: float) -> dict[str, Any]:
         """One request in a session of its own, so that none can expire between lookups."""
-        stop = min(deadline, time.monotonic() + TIMEOUT_S)
         headers = {"Accept": "application/json, text/event-stream"}
-        hello = {
-            "protocolVersion": PROTOCOL,
-            "capabilities": {},
-            "clientInfo": {"name": "wisdom", "version": "1"},
-        }
+        hello = {"protocolVersion": PROTOCOL, "capabilities": {}, "clientInfo": NAME}
         try:
             result, session = self._post("initialize", hello, headers, stop)
             headers["MCP-Protocol-Version"] = str(result.get("protocolVersion") or PROTOCOL)
@@ -126,6 +148,37 @@ class DeepWiki:
         if params is None:
             return {}, session
         return _result(body.decode(errors="replace"), events=events), session
+
+
+def serve(
+    message: dict[str, Any], tool: dict[str, Any] | None, ask: Callable[[dict[str, Any]], str]
+) -> dict[str, Any] | None:
+    """Play the MCP server for OpenCodeReview. None if the message, a notification, needs no answer."""
+    if "id" not in message:
+        return None
+    answer: dict[str, Any] = {"jsonrpc": "2.0", "id": message["id"]}
+    result: dict[str, Any]
+    match message.get("method"):
+        case "initialize":
+            result = {
+                "protocolVersion": PROTOCOL,
+                "capabilities": {"tools": {}},
+                "serverInfo": NAME,
+            }
+        case "tools/list":
+            result = {"tools": []}
+            if tool:
+                function = dict(tool["function"])
+                result["tools"] = [function | {"inputSchema": function.pop("parameters")}]
+        case "tools/call":
+            try:
+                text, failed = ask((message.get("params") or {}).get("arguments") or {}), False
+            except DeepWikiError as exc:
+                text, failed = f"Error: {exc}", True
+            result = {"content": [{"type": "text", "text": text}], "isError": failed}
+        case _:
+            return answer | {"error": {"code": -32601, "message": "Method not found"}}
+    return answer | {"result": result}
 
 
 def _result(text: str, *, events: bool) -> dict[str, Any]:

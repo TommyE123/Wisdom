@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple, Self, TypeGuard, override
 import httpx
 
 from .config import Config, ConfigError, ModelRef
-from .deepwiki import TOOL
+from .deepwiki import MAX_LOOKUPS, TIMEOUT_S, DeepWiki, DeepWikiError, serve
 from .models import Usage
 
 if TYPE_CHECKING:
@@ -31,6 +31,7 @@ MIN_OUTPUT = 4096
 CATALOGUE_ATTEMPTS = 3
 REQUEST_TIMEOUT_S = 300
 MAX_CALLS_PER_REVIEWER = 300
+WIKI_PATH = "/deepwiki"
 
 
 class NotOfferedError(ConfigError):
@@ -88,7 +89,7 @@ class Lane:
         self.ref = ref
         self.token = secrets.token_urlsafe(32)
         self.usage = Usage()
-        self.lookups = 0  # questions for DeepWiki that the model asked for
+        self.lookups = 0  # questions sent to DeepWiki
         self.cut_short = False  # an answer hit an output limit lowered to fit the budget
         self._gateway = gateway
         self._budgets = budgets
@@ -143,12 +144,28 @@ class Lane:
         )
         choice = _choice(reply.body)
         self._remember_reasoning(conversation, choice.get("message"))
-        if asked := _lookups(choice.get("message")):
-            with self._gateway.settled:
-                self.lookups += asked
         if granted < max_output and choice.get("finish_reason") == "length":
             self.cut_short = True
         return reply
+
+    def lookup_tool(self) -> dict[str, Any] | None:
+        """The tool that asks DeepWiki, if it's switched on and can be used."""
+        return self._gateway.wiki.tool() if self._gateway.config.review.deepwiki else None
+
+    def look_up(self, arguments: dict[str, Any], deadline: float) -> str:
+        """Ask DeepWiki. Raises `DeepWikiError` with text for the model."""
+        with self._gateway.settled:
+            if self.lookups >= MAX_LOOKUPS:
+                raise DeepWikiError("no lookups left; decide with what you know")
+            self.lookups += 1
+        return self._gateway.wiki.ask(arguments, deadline)
+
+    def serve_wiki(self, message: dict[str, Any]) -> Response:
+        """Answer OpenCodeReview, which sees the gateway as an MCP server."""
+        answer = serve(
+            message, self.lookup_tool(), lambda a: self.look_up(a, time.monotonic() + TIMEOUT_S)
+        )
+        return Response(200, json.dumps(answer).encode()) if answer else Response(202, b"")
 
     def _remember_reasoning(self, conversation: str, message: Any) -> None:
         """Keep what OpenCodeReview drops: some models refuse a tool's result without it."""
@@ -333,13 +350,6 @@ def _choice(body: bytes) -> dict[str, Any]:
     return choice if isinstance(choice, dict) else {}
 
 
-def _lookups(message: Any) -> int:
-    try:
-        return sum(call["function"]["name"] == TOOL for call in message["tool_calls"])
-    except KeyError, TypeError:
-        return 0
-
-
 def _calls_key(message: Any) -> str:
     """What identifies a message with tool calls. Some providers reuse the calls' ids."""
     try:
@@ -360,6 +370,7 @@ class Gateway:
         self.config = config
         self.settled = threading.Condition()
         self.client = client or httpx.Client(limits=httpx.Limits(max_connections=200))
+        self.wiki = DeepWiki()
         refs = [*config.panel, config.adjudicator]
         self.keys: dict[str, str] = {}
         for ref in refs:
@@ -420,10 +431,10 @@ class Gateway:
             text = text.replace(key, "[redacted]")
         return text
 
-    def _route(self, token: str, payload: dict[str, Any]) -> Response:
+    def _route(self, path: str, token: str, payload: dict[str, Any]) -> Response:
         for known, lane in self._by_token.items():
             if hmac.compare_digest(known.encode(), token.encode()):
-                return lane.call(payload)
+                return lane.serve_wiki(payload) if path == WIKI_PATH else lane.call(payload)
         return _error(401, "unknown token")
 
     def _load_prices(self) -> dict[tuple[str, str], Price]:
@@ -490,13 +501,13 @@ def parse_price(model: str, entry: Any) -> Price:
     return price
 
 
-def _handler(route: Callable[[str, dict[str, Any]], Response]) -> type[BaseHTTPRequestHandler]:
+def _handler(route: Callable[[str, str, dict[str, Any]], Response]) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
         def do_POST(self) -> None:
             length = int(self.headers.get("Content-Length") or 0)
-            if self.path != "/chat/completions":
+            if self.path not in ("/chat/completions", WIKI_PATH):
                 self._send(_error(404, "unsupported path"))
             elif not 0 < length <= MAX_BODY:
                 self._send(_error(413, "invalid request size"))
@@ -509,7 +520,10 @@ def _handler(route: Callable[[str, dict[str, Any]], Response]) -> type[BaseHTTPR
                     self._send(_error(400, "invalid JSON"))
                     return
                 token = self.headers.get("Authorization", "").removeprefix("Bearer ")
-                self._send(route(token, payload))
+                self._send(route(self.path, token, payload))
+
+        def do_GET(self) -> None:
+            self._send(_error(405, "only POST is supported"))  # as MCP requires
 
         def _send(self, response: Response) -> None:
             try:

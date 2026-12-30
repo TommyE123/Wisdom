@@ -74,10 +74,10 @@ needs no key.
 - **Leave it off for private repositories.** Questions go to an outside company. The models are told
   not to put your code in them, but nothing can guarantee it.
 - **It may not help.** The models decide when to ask, and answers can be wrong. The run's log says
-  how many lookups each model asked for, but not what it asked.
+  how many lookups each model made, but not what it asked.
 - **Reviews cost a little more**, because the models read the answers. The spending cap still holds.
-- If DeepWiki can't be reached, the review carries on without it. The free setup check says whether it
-  answers.
+- **A failure never stops a review.** Each lookup has a minute, each model gets ten, and after three
+  failures in a row the review carries on without. The free setup check says whether DeepWiki answers.
 
 ## Choosing models
 

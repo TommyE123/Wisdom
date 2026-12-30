@@ -5,14 +5,13 @@ import json
 import logging
 import os
 import sys
-import time
 from pathlib import Path
 
 from pydantic import ValidationError
 
 from . import __version__, azure
 from .config import OVERLAY_ENV, ConfigError, load_config
-from .deepwiki import TIMEOUT_S, DeepWiki
+from .deepwiki import DeepWiki
 from .engine import Engine, EngineError
 from .gateway import Gateway
 from .github import GitHub, GitHubError, Trigger, outcome, publish, resolve
@@ -92,7 +91,7 @@ def cmd_check(args: argparse.Namespace) -> int:
     for key in keys:
         print(f"wisdom: {key} is {'set' if os.environ.get(key) else 'NOT set'}")
     if config.review.deepwiki:
-        usable = DeepWiki().tool(time.monotonic() + TIMEOUT_S)
+        usable = DeepWiki().tool()
         print(f"wisdom: DeepWiki is on, and {'answers' if usable else 'can NOT be used'}")
     print(f"wisdom: {len(reviewed)} file(s) to review, {len(excluded)} excluded")
     if hidden:

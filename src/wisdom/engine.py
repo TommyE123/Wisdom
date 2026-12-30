@@ -18,8 +18,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import deepwiki
-from .gateway import REQUEST_TIMEOUT_S
+from .deepwiki import TOOL
+from .gateway import REQUEST_TIMEOUT_S, WIKI_PATH
 from .models import RawFinding, ReviewerState, Severity
 
 if TYPE_CHECKING:
@@ -143,9 +143,13 @@ class Engine:
                 },
             }
             if config.review.deepwiki:
-                # Only this tool. If it can't connect, OCR carries on without it.
                 settings["mcp_servers"] = {
-                    "deepwiki": {"type": "remote", "url": deepwiki.URL, "tools": [deepwiki.TOOL]}
+                    "deepwiki": {
+                        "type": "remote",
+                        "url": lane.url + WIKI_PATH,
+                        "headers": {"Authorization": f"Bearer {lane.token}"},
+                        "tools": [TOOL],
+                    }
                 }
             env = _clean_env(home, repo.path)
             (home / "ocr" / "config.json").write_text(json.dumps(settings), encoding="utf-8")

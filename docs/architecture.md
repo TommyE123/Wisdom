@@ -154,13 +154,14 @@ doesn't make the review incomplete.
 - `publish` edits only comments that it finds on the pull request under Wisdom's own account.
 - Threads aren't resolved. GitHub reportedly requires write access to the code for that.
 
-**Looking up other projects is optional, and off.** Models see only this repository, so they miss bugs
-that depend on how another tool behaves. With `review.deepwiki` on, both sides can ask DeepWiki. OCR
-connects by itself, limited to one tool, and Wisdom has a small client for the adjudicator, which
-couldn't check such a finding otherwise. The adjudicator's lookups are limited in number, size and
-time, and a failure is only an error that the model reads. The gateway counts what each model asks for,
-because OCR doesn't report it. It is off because questions leave for an outside service, and because
-whether it finds more bugs isn't proven.
+**Looking up other projects is optional, and off.** Models see only this repository, so they miss
+bugs that depend on how another tool behaves. With `review.deepwiki` on, the reviewers can ask
+DeepWiki, and so can the adjudicator, which couldn't check such a finding otherwise. OCR could
+connect by itself, but it waits for an answer without limit, so a stalled lookup would lose the
+reviewer. The gateway therefore stands in for DeepWiki and asks the question, which gives every
+model the same limits on number, size and time. A failure is only an error that the model reads. It
+is off because questions leave for an outside service, and because whether it finds more bugs isn't
+proven.
 
 **The adjudicator never writes Mermaid.** For a serious bug it may list a few steps as data, and plain
 code draws them. Each piece of text becomes a label made of characters that Mermaid, HTML and Markdown

@@ -234,44 +234,51 @@ def test_reasoning_dropped_by_the_engine_reaches_the_provider(checkout):
     assert all(m.get("reasoning_details") == details for m in turns)
 
 
-def test_models_can_ask_deepwiki(repo, pr, engine, monkeypatch, caplog):
-    """The real engine connects to a DeepWiki of our own, and so does the adjudicator."""
+QUESTION = {"repoName": "boxed/mutmut", "question": "What is its exit status?"}
+
+
+def looks_up(body):
+    """A reviewer that asks DeepWiki, then comments."""
+    names = {t["function"]["name"] for t in body.get("tools") or []}
+    if "code_comment" not in names:
+        return []
+    replies = [
+        tool(TOOL, QUESTION),
+        tool("code_comment", {"comments": [comment("empty")]}),
+        tool("task_done", {"state": "DONE"}),
+    ]
+    return {"tool_calls": [replies[sum(m["role"] == "tool" for m in body["messages"])]]}
+
+
+def asks_first(body):
+    asked = any(m["role"] == "tool" for m in body["messages"])
+    return judge(body) if asked else tool(TOOL, QUESTION)
+
+
+@pytest.mark.parametrize("answer", [{}, {"tools_call": "stall"}])
+def test_models_can_ask_deepwiki(repo, pr, engine, monkeypatch, caplog, answer):  # noqa: PLR0913, PLR0917
+    """The real engine asks through the gateway. A lookup that stalls costs neither it nor the review."""
     caplog.set_level(logging.INFO, "wisdom")
-    question = {"repoName": "boxed/mutmut", "question": "What is its exit status?"}
-
-    def look_up(body):
-        names = {t["function"]["name"] for t in body.get("tools") or []}
-        if "code_comment" not in names:
-            return []
-        done = sum(m["role"] == "tool" for m in body["messages"])
-        if done == 0:
-            return {"tool_calls": [tool(TOOL, question)]}
-        if done == 1:
-            return {"tool_calls": [tool("code_comment", {"comments": [comment("empty")]})]}
-        return {"tool_calls": [tool("task_done", {"state": "DONE"})]}
-
-    def ask_first(body):
-        asked = any(m["role"] == "tool" for m in body["messages"])
-        return judge(body) if asked else tool(TOOL, question)
-
-    reviewers = {"lab/alpha": look_up, "lab/beta": [], "lab/gamma": []}
-    with FakeWiki(events=True) as wiki, FakeModels(reviewers, ask_first) as models:
+    monkeypatch.setattr("wisdom.deepwiki.TIMEOUT_S", 2)
+    reviewers = {"lab/alpha": looks_up, "lab/beta": [], "lab/gamma": []}
+    with FakeWiki(events=True, **answer) as wiki, FakeModels(reviewers, asks_first) as models:
         monkeypatch.setattr("wisdom.deepwiki.URL", wiki.url)
         config = parse_config(CONFIG.format(port=models.port), "[review]\ndeepwiki = true")
         with Gateway(config, {"FAKE_API_KEY": KEY}) as gateway:
             result = review(repo, config, engine, gateway, pr)
 
     assert result.complete, result.incomplete_reasons
-    assert wiki.questions == [question] * 2
-    assert "asked for: Alpha 1, Beta 0, Gamma 0, adjudicator 1" in caplog.text
+    assert any(f.status is Status.confirmed for f in result.findings)
+    assert wiki.questions == [QUESTION] * 2
+    assert "DeepWiki lookups: Alpha 1, Beta 0, Gamma 0, adjudicator 1" in caplog.text
     # Both saw the answer, and the reviewers were told when to ask.
     for model in ("lab/alpha", "lab/judge"):
         sent = [m for r in models.asked(model) for m in r["body"]["messages"]]
-        assert any(m["role"] == "tool" and ANSWER in m["content"] for m in sent)
-    main = [
+        told = "can't be reached" if answer else ANSWER
+        assert any(m["role"] == "tool" and told in m["content"] for m in sent)
+    offered = [
         r["body"] for r in models.asked("lab/beta") if TOOL in json.dumps(r["body"].get("tools"))
     ]
-    assert main
-    assert all(GUIDE in "".join(str(m["content"]) for m in b["messages"]) for b in main)
-    assert "read_wiki_contents" not in json.dumps(models.requests)
+    assert offered
+    assert all(GUIDE in "".join(str(m["content"]) for m in b["messages"]) for b in offered)
     assert KEY not in json.dumps(wiki.requests)

@@ -16,7 +16,7 @@ ANSWER = "Mutmut exits with 1 when its own test run fails."
 
 
 class FakeWiki:
-    """Answers every question. `results` replaces the result, or the HTTP status, of a method."""
+    """Answers every question. `results` replaces a method's result with another, an HTTP status or a stall."""
 
     def __init__(self, *, events=False, **results):
         self.events = events
@@ -28,6 +28,7 @@ class FakeWiki:
             "tools/call": {"content": [{"type": "text", "text": ANSWER}]},
         } | {name.replace("_", "/"): result for name, result in results.items()}  # fmt: skip
         self.requests = []
+        self.stopped = threading.Event()
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
         self._server.daemon_threads = True
         self.url = f"http://127.0.0.1:{self._server.server_address[1]}/mcp"
@@ -37,6 +38,7 @@ class FakeWiki:
         return self
 
     def __exit__(self, *_):
+        self.stopped.set()
         self._server.shutdown()
         self._server.server_close()
 
@@ -52,6 +54,9 @@ class FakeWiki:
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 fake.requests.append((dict(self.headers), body))
                 result = fake.results.get(body["method"], 202 if "id" not in body else 404)
+                if result == "stall":
+                    fake.stopped.wait(30)
+                    return
                 if isinstance(result, int):
                     self._send(result, "text/plain", b"")
                     return

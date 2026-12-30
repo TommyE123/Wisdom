@@ -4,7 +4,7 @@ import time
 import httpx
 import pytest
 
-from wisdom.deepwiki import MAX_LOOKUPS, MAX_REPLY, TOOL, DeepWiki, DeepWikiError
+from wisdom.deepwiki import MAX_ANSWER, MAX_FAILURES, MAX_REPLY, TOOL, DeepWiki, DeepWikiError
 
 from .fake_wiki import ANSWER, SCHEMA, FakeWiki
 
@@ -35,7 +35,7 @@ def wiki(monkeypatch):
 def test_a_question_is_answered(wiki, events):
     server = wiki(events=events)
     client = DeepWiki()
-    offered = client.tool(soon())
+    offered = client.tool()
     assert offered
     tool = offered["function"]
     assert (tool["name"], tool["parameters"]) == (TOOL, SCHEMA)
@@ -60,7 +60,7 @@ def test_a_question_is_answered(wiki, events):
 )
 def test_an_unusable_tool_is_not_offered(wiki, caplog, listed):
     wiki(tools_list=listed)
-    assert DeepWiki().tool(soon()) is None
+    assert DeepWiki().tool() is None
     assert "DeepWiki can't be used" in caplog.text
 
 
@@ -93,6 +93,15 @@ def test_a_slow_answer_is_cut_off():
     assert time.monotonic() - started < 2
 
 
+def test_a_stalled_lookup_ends_long_before_the_reviewer_does(wiki, monkeypatch):
+    wiki(tools_call="stall")
+    monkeypatch.setattr("wisdom.deepwiki.TIMEOUT_S", 0.2)
+    started = time.monotonic()
+    with pytest.raises(DeepWikiError, match="ReadTimeout"):
+        DeepWiki().ask(QUESTION, started + 1000)
+    assert time.monotonic() - started < 5
+
+
 def test_an_unreachable_service_is_an_error_the_model_can_read():
     def refuse(_):
         raise httpx.ConnectError("secret detail")
@@ -102,16 +111,37 @@ def test_an_unreachable_service_is_an_error_the_model_can_read():
         client.ask(QUESTION, soon())
 
 
-def test_questions_are_short_few_and_never_logged(wiki, caplog):
+def test_questions_are_short_and_never_logged(wiki, caplog):
     caplog.set_level(logging.DEBUG, "wisdom")
     server = wiki()
     client = DeepWiki()
     with pytest.raises(DeepWikiError, match="too long"):
         client.ask(QUESTION | {"question": "x" * 1000}, soon())
-    for _ in range(MAX_LOOKUPS):
-        client.ask(QUESTION, soon())
-    with pytest.raises(DeepWikiError, match="no lookups left"):
-        client.ask(QUESTION, soon())
-    assert len(server.questions) == MAX_LOOKUPS
+    client.ask(QUESTION, soon())
+    assert len(server.questions) == 1
     assert "exit status" not in caplog.text
     assert "Mutmut" not in caplog.text
+
+
+def test_a_long_answer_is_cut(wiki):
+    wiki(tools_call={"content": [{"type": "text", "text": "x" * (MAX_ANSWER + 1)}]})
+    answer = DeepWiki().ask(QUESTION, soon())
+    assert answer == "x" * MAX_ANSWER + "\n[truncated: ask something narrower]"
+
+
+def test_repeated_failures_end_the_lookups(wiki):
+    server = wiki(tools_call=500)
+    client = DeepWiki()
+    for _ in range(MAX_FAILURES):
+        with pytest.raises(DeepWikiError, match="HTTP 500"):
+            client.ask(QUESTION, soon())
+    with pytest.raises(DeepWikiError, match="isn't answering"):
+        client.ask(QUESTION, soon())
+    assert len(server.questions) == MAX_FAILURES
+
+
+def test_whether_it_can_be_used_is_asked_once(wiki):
+    server = wiki()
+    client = DeepWiki()
+    assert client.tool() is client.tool()
+    assert [b["method"] for _, b in server.requests].count("tools/list") == 1

@@ -7,7 +7,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from wisdom import deepwiki
 from wisdom.engine import Engine, EngineError, parse_output
 from wisdom.gateway import REQUEST_TIMEOUT_S
 from wisdom.models import ReviewerState, Severity
@@ -185,9 +184,11 @@ def test_only_deepwikis_question_tool_is_added_and_only_when_on(fake_engine, rep
         engine.review(repo, chosen, config.panel[0], LANE, "")
     off, on = (call["config"] for call in fake_engine.calls)
     assert "mcp_servers" not in off
-    assert on["mcp_servers"] == {
-        "deepwiki": {"type": "remote", "url": deepwiki.URL, "tools": [deepwiki.TOOL]}
-    }
+    server = on["mcp_servers"]["deepwiki"]
+    assert (server["type"], server["tools"]) == ("remote", ["ask_wiki_question"])
+    # Through the gateway, which limits what the engine doesn't.
+    assert server["url"] == f"{LANE.url}/deepwiki"
+    assert server["headers"] == {"Authorization": f"Bearer {LANE.token}"}
 
 
 def test_the_version_check_and_the_preview_get_nothing_secret(

@@ -184,7 +184,7 @@ def review(
     if config.review.deepwiki:
         lanes = [*gateway.reviewers.values(), gateway.adjudicator]
         asked = ", ".join(f"{lane.name} {lane.lookups}" for lane in lanes)
-        log.info("DeepWiki lookups asked for: %s", asked)
+        log.info("DeepWiki lookups: %s", asked)
     usage = total_usage([*(r.usage for r in runs), adjudication.usage])
     complete = not reasons
     return ReviewResult(

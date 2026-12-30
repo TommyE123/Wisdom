@@ -4,7 +4,7 @@ import time
 import pytest
 
 from wisdom.adjudicate import Adjudicator, Decision, _near, verify_quote
-from wisdom.config import Publish, Review
+from wisdom.config import Publish
 from wisdom.deepwiki import GUIDE, DeepWikiError
 from wisdom.findings import fingerprint, to_candidates
 from wisdom.gateway import Response
@@ -31,9 +31,20 @@ class FakeLane:
     def __init__(self, *script):
         self.script = list(script)
         self.payloads = []
+        self.tool = None  # for DeepWiki, with what it was asked and what it answers
+        self.asked, self.answer = [], ""
 
     def recorded(self):
         return Usage()
+
+    def lookup_tool(self):
+        return self.tool
+
+    def look_up(self, arguments, deadline):
+        self.asked.append(arguments)
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
 
     def call(self, payload, deadline=None):
         self.payloads.append(json.loads(json.dumps(payload)))
@@ -891,42 +902,25 @@ LOOKUP = {"type": "function", "function": {"name": "ask_wiki_question"}}
 QUESTION = {"repoName": "a/b", "question": "Does it fail?"}
 
 
-@pytest.fixture
-def curious(repo, config, pr, monkeypatch):
-    """An adjudicator that asks DeepWiki before it answers."""
-
-    def run(reply="It fails.", *, on=True, tool=LOOKUP):
-        asked = []
-
-        def ask(_, arguments, deadline):
-            asked.append(arguments)
-            if isinstance(reply, Exception):
-                raise reply
-            return reply
-
-        monkeypatch.setattr("wisdom.adjudicate.DeepWiki.tool", lambda *_: tool)
-        monkeypatch.setattr("wisdom.adjudicate.DeepWiki.ask", ask)
-        chosen = config.model_copy(update={"review": Review(deepwiki=on)})
-        lane = FakeLane(tool_call("ask_wiki_question", **QUESTION), submit(confirmed()))
-        [finding], _ = Adjudicator(repo, chosen, lane, pr).run(to_candidates(ONE, repo))
-        assert finding.status is Status.confirmed
-        return asked, lane.payloads[0], lane.payloads[1]["messages"][-1]["content"]
-
-    return run
+def ask_first(repo, config, pr, **lane_has):
+    """The adjudicator asks DeepWiki before it answers."""
+    lane = FakeLane(tool_call("ask_wiki_question", **QUESTION), submit(confirmed()))
+    vars(lane).update(lane_has)
+    [finding], _ = Adjudicator(repo, config, lane, pr).run(to_candidates(ONE, repo))
+    assert finding.status is Status.confirmed
+    return lane, lane.payloads[1]["messages"][-1]["content"]
 
 
-@pytest.mark.parametrize(
-    ("reply", "shown"), [("It fails.", "It fails."), (DeepWikiError("down"), "Error: down")]
-)
-def test_the_adjudicator_can_ask_deepwiki(curious, reply, shown):
-    asked, first, told = curious(reply)
-    assert (asked, told) == ([QUESTION], shown)
-    assert LOOKUP in first["tools"]
-    assert GUIDE in first["messages"][0]["content"]
+@pytest.mark.parametrize("answer", ["It fails.", DeepWikiError("down")])
+def test_the_adjudicator_can_ask_deepwiki(repo, config, pr, answer):
+    lane, told = ask_first(repo, config, pr, tool=LOOKUP, answer=answer)
+    assert lane.asked == [QUESTION]
+    assert told == ("Error: down" if isinstance(answer, Exception) else answer)
+    assert LOOKUP in lane.payloads[0]["tools"]
+    assert GUIDE in lane.payloads[0]["messages"][0]["content"]
 
 
-@pytest.mark.parametrize("why", [{"on": False}, {"tool": None}])
-def test_deepwiki_is_offered_only_when_it_is_on_and_answers(curious, why):
-    asked, first, told = curious(**why)
-    assert (asked, told) == ([], "Error: unknown tool")
-    assert "ask_wiki_question" not in json.dumps(first)
+def test_the_adjudicator_hears_nothing_of_deepwiki_without_the_tool(repo, config, pr):
+    lane, told = ask_first(repo, config, pr)
+    assert (lane.asked, told) == ([], "Error: unknown tool")
+    assert "ask_wiki_question" not in json.dumps(lane.payloads[0])

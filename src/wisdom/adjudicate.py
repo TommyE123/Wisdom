@@ -7,13 +7,13 @@ enough either: `confirmed` requires quoted code that Wisdom finds at the head co
 import json
 import logging
 import time
-from functools import cached_property, partial
+from functools import partial
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from .deepwiki import GUIDE, TOOL, DeepWiki, DeepWikiError
+from .deepwiki import GUIDE, TOOL, DeepWikiError
 from .findings import fingerprint
 from .models import (
     Adjudication,
@@ -62,6 +62,14 @@ class Caller(Protocol):
 
     def call(self, payload: dict[str, Any], deadline: float | None = None) -> Response:
         """Send one chat-completions request, to be over by `deadline` in `time.monotonic()`."""
+        ...
+
+    def lookup_tool(self) -> dict[str, Any] | None:
+        """The tool that asks DeepWiki, if there is one."""
+        ...
+
+    def look_up(self, arguments: dict[str, Any], deadline: float) -> str:
+        """Ask DeepWiki, or raise `DeepWikiError`."""
         ...
 
 
@@ -221,13 +229,6 @@ class Session:
         self.lane = lane
         self.deadline = deadline
         self.stuck = 0
-        self.wiki = DeepWiki()
-
-    @cached_property
-    def lookup(self) -> list[dict[str, Any]]:
-        """The DeepWiki tool, if it's switched on and answers. Every conversation offers the same one."""
-        tool = self.wiki.tool(self.deadline) if self.config.review.deepwiki else None
-        return [tool] if tool else []
 
     def run(self, system: str, user: str, check: Callable[[Decisions], list[str]]) -> Decisions:
         submit = {
@@ -238,9 +239,10 @@ class Session:
                 "parameters": Decisions.model_json_schema(),
             },
         }
-        tools = [*_tools(), *self.lookup, submit]
+        lookup = self.lane.lookup_tool()
+        tools = [*_tools(), *([lookup] if lookup else []), submit]
         messages: list[dict[str, Any]] = [
-            {"role": "system", "content": system + (WIKI if self.lookup else "")},
+            {"role": "system", "content": system + (WIKI if lookup else "")},
             {"role": "user", "content": user},
         ]
         corrections = 0
@@ -330,10 +332,10 @@ class Session:
         if time.monotonic() > self.deadline:  # one answer can ask for any number of tools
             raise AdjudicationError("adjudication timed out")
         try:
-            if name == TOOL and self.lookup:
-                output = self.wiki.ask(args, self.deadline)
-            else:
-                output = self._dispatch(name, args)
+            look_up = name == TOOL and self.lane.lookup_tool()
+            output = (
+                self.lane.look_up(args, self.deadline) if look_up else self._dispatch(name, args)
+            )
         except (RepoError, DeepWikiError) as exc:
             output = f"Error: {exc}"
         except ValueError, TypeError, KeyError:

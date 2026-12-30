@@ -6,7 +6,9 @@ import time
 import httpx
 import pytest
 
+from tests.fake_wiki import ANSWER, SCHEMA, FakeWiki
 from wisdom.config import Config, ConfigError, parse_config
+from wisdom.deepwiki import MAX_LOOKUPS
 from wisdom.gateway import REQUEST_TIMEOUT_S, Gateway, Price, parse_price
 
 from .conftest import CONFIG, KEY
@@ -31,19 +33,39 @@ def gateway(handler, extra="", env=ENV):
     return Gateway(config, env, httpx.Client(transport=httpx.MockTransport(handler)))
 
 
-def test_only_questions_for_deepwiki_are_counted():
-    names = ["ask_wiki_question", "file_read", "ask_wiki_question"]
-    calls = [{"id": "1", "function": {"name": n, "arguments": "{}"}} for n in names]
-    replies = iter([{"tool_calls": calls}, {"tool_calls": None}, {"content": "done"}])
+def wiki_call(g, method, token=None, **params):
+    message = {"jsonrpc": "2.0", "id": 7, "method": method, "params": params}
+    token = token or g.reviewers["Alpha"].token
+    headers = {"Authorization": f"Bearer {token}"}
+    return httpx.post(f"{g.url}/deepwiki", json=message, headers=headers)
 
-    def handler(_):
-        return httpx.Response(200, json={"choices": [{"message": next(replies)}]})
 
-    with gateway(handler) as g:
-        lane = g.reviewers["Alpha"]
-        for _ in range(3):
-            assert lane.call({"messages": []}).status == 200
-        assert (lane.lookups, g.reviewers["Beta"].lookups) == (2, 0)
+def test_the_engine_asks_deepwiki_through_the_gateway(monkeypatch):
+    question = {"repoName": "a/b", "question": "Why?"}
+    with FakeWiki() as wiki, gateway(lambda _: reply(), "[review]\ndeepwiki = true") as g:
+        monkeypatch.setattr("wisdom.deepwiki.URL", wiki.url)
+        [tool] = wiki_call(g, "tools/list").json()["result"]["tools"]
+        assert (tool["name"], tool["inputSchema"]) == ("ask_wiki_question", SCHEMA)
+        for _ in range(MAX_LOOKUPS):
+            result = wiki_call(g, "tools/call", arguments=question).json()["result"]
+            assert result == {"content": [{"type": "text", "text": ANSWER}], "isError": False}
+        refused = wiki_call(g, "tools/call", arguments=question).json()["result"]
+        assert refused["isError"]
+        assert "no lookups left" in refused["content"][0]["text"]
+        assert wiki.questions == [question] * MAX_LOOKUPS
+        assert (g.reviewers["Alpha"].lookups, g.adjudicator.lookups) == (MAX_LOOKUPS, 0)
+        assert wiki_call(g, "tools/call", token="wrong").status_code == 401
+        assert wiki_call(g, "resources/list").json()["error"]["code"] == -32601
+        assert httpx.get(f"{g.url}/deepwiki").status_code == 405
+        assert g.reviewers["Alpha"].usage.calls == 0
+
+
+def test_deepwiki_is_not_contacted_unless_it_is_on(monkeypatch):
+    with FakeWiki() as wiki, gateway(lambda _: reply()) as g:
+        monkeypatch.setattr("wisdom.deepwiki.URL", wiki.url)
+        assert g.adjudicator.lookup_tool() is None
+        assert wiki_call(g, "tools/list").json()["result"] == {"tools": []}
+        assert wiki.requests == []
 
 
 def test_key_custody_and_model_pinning():
