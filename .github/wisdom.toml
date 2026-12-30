@@ -1,0 +1,3 @@
+# Throwaway: switches DeepWiki on for one test review. Never merge this branch.
+[review]
+deepwiki = true
