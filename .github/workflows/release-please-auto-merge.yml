@@ -27,10 +27,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           # A fork can use the same branch name, so its pull requests are left out.
-          pr=$(gh pr list --base main --head release-please--branches--main --json number,isCrossRepository \
-            --jq '.[] | select(.isCrossRepository | not) | .number')
+          pr=$(gh pr list --base main --head release-please--branches--main \
+            --json number,isCrossRepository,autoMergeRequest \
+            --jq '.[] | select((.isCrossRepository | not) and .autoMergeRequest == null) | .number')
           if [ -z "$pr" ]; then
-            echo "There is no release pull request, so there is nothing to release."
+            echo "No release pull request is waiting, or auto-merge is already on."
             exit 0
           fi
           gh pr merge "$pr" --auto --squash
