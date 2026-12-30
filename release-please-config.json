@@ -8,7 +8,11 @@
       "release-type": "simple",
       "extra-files": [
         { "type": "generic", "path": "src/wisdom/__init__.py" },
-        { "type": "toml", "path": "pyproject.toml", "jsonpath": "$.project.version" },
+        {
+          "type": "toml",
+          "path": "pyproject.toml",
+          "jsonpath": "$.project.version"
+        },
         {
           "type": "toml",
           "path": "uv.lock",
