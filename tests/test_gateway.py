@@ -1,4 +1,5 @@
 import json
+import logging
 import threading
 import time
 
@@ -126,6 +127,22 @@ def test_panel_cannot_spend_the_adjudication_reserve():
         assert g.panel_budget.limit == pytest.approx(3.0)
         shares = [lane._budgets[0].limit for lane in g.reviewers.values()]
         assert shares == [pytest.approx(1.0)] * 3
+
+
+def test_what_the_panel_spends_leaves_less_for_the_judge():
+    with gateway(lambda _: reply(cost=0.6)) as g:
+        g.reviewers["Alpha"].call(PROMPT)
+        assert g.total.spent == pytest.approx(0.6)
+        g.total.limit = 0.6
+        assert g.adjudicator.call(PROMPT).status == 402
+
+
+def test_the_local_server_logs_nothing(capfd, caplog):
+    caplog.set_level(logging.DEBUG, logger="wisdom")
+    with gateway(lambda _: reply(cost=0.0)) as g:
+        httpx.post(f"{g.url}/chat/completions", json=PROMPT, trust_env=False)
+    assert capfd.readouterr() == ("", "")
+    assert caplog.messages == []
 
 
 def test_call_limit_and_closed_lane():

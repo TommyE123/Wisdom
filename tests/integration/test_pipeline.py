@@ -145,7 +145,7 @@ def test_one_reviewer_down_does_not_sink_the_review(repo, pr, engine):
     down = {
         "lab/alpha": [comment("Division by zero when items is empty")],
         "lab/beta": [],
-        "lab/gamma": 500,
+        "lab/gamma": 403,
     }
     result, _ = run(repo, pr, engine, down)
     states = {r.name: r.state for r in result.reviewers}

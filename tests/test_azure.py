@@ -136,6 +136,16 @@ def test_a_later_review_links_to_the_comment_already_there():
     assert f'<a href="{PAGE}1"><b>Crashes on an empty list' in fake.bodies()[2]
 
 
+@pytest.mark.parametrize("whole_thread", [True, False])
+def test_a_finding_is_posted_again_once_its_comment_was_deleted(whole_thread):
+    fake = FakeAzure()
+    fake.publish(result(finding()))
+    thread = fake.threads[0]
+    (thread if whole_thread else thread["comments"][0])["isDeleted"] = True
+    fake.publish(result(finding(), started_at="2026-01-02T00:00:00+00:00"))
+    assert len(fake.threads) == 4
+
+
 def test_a_copied_marker_does_not_hide_a_finding():
     fake = FakeAzure()
     fake.publish(result(finding()))

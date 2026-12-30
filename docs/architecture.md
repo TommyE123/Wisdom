@@ -43,6 +43,7 @@
 
 | Module          | Responsibility                                                  |
 |-----------------|-----------------------------------------------------------------|
+| `cli.py`        | The commands that the workflows run                             |
 | `config.py`     | Typed TOML configuration and defaults                           |
 | `models.py`     | JSON contracts shared by every stage, including `result.json`   |
 | `repo.py`       | Read-only git access at fixed SHAs, diff and changed-line index |
@@ -89,7 +90,7 @@ lose a real bug, so they go through the same checks and the review says that the
 confirmed. Such a reviewer doesn't count towards the `min_reviewers` that a complete review needs, so
 it can never be what makes a review clean.
 
-**The base commit is checked out, never the head.** OCR 1.15.1 loads `.opencodereview/rule.json`
+**The base commit is checked out, never the head.** OCR 1.15.2 loads `.opencodereview/rule.json`
 from the working tree. With the PR head checked out, a PR can add an `exclude` rule and hide its own
 files from review; this was reproduced. In range mode OCR reads file contents from the `--to` commit
 through git, so reviewing the head does not need it on disk. Wisdom's own configuration is read from

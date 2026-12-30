@@ -33,46 +33,12 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("wisdom")
 # Files that are binary by nature. Any other file the engine calls binary may be source with a NUL byte.
-ASSETS = frozenset(
-    [
-        ".7z",
-        ".avif",
-        ".bmp",
-        ".docx",
-        ".eot",
-        ".flac",
-        ".gif",
-        ".gz",
-        ".heic",
-        ".icns",
-        ".ico",
-        ".jpeg",
-        ".jpg",
-        ".mo",
-        ".mov",
-        ".mp3",
-        ".mp4",
-        ".ogg",
-        ".otf",
-        ".pdf",
-        ".png",
-        ".pptx",
-        ".psd",
-        ".tar",
-        ".tgz",
-        ".tiff",
-        ".ttc",
-        ".ttf",
-        ".wav",
-        ".webm",
-        ".webp",
-        ".woff",
-        ".woff2",
-        ".xlsx",
-        ".xz",
-        ".zip",
-    ]
-)
+ASSETS = frozenset({
+    ".7z", ".avif", ".bmp", ".docx", ".eot", ".flac", ".gif", ".gz", ".heic", ".icns", ".ico",
+    ".jpeg", ".jpg", ".mo", ".mov", ".mp3", ".mp4", ".ogg", ".otf", ".pdf", ".png", ".pptx",
+    ".psd", ".tar", ".tgz", ".tiff", ".ttc", ".ttf", ".wav", ".webm", ".webp", ".woff", ".woff2",
+    ".xlsx", ".xz", ".zip",
+})  # fmt: skip
 
 
 def still_open(earlier: list[EarlierComment], findings: list[Finding]) -> list[EarlierComment]:
