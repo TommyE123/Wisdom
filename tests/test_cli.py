@@ -131,9 +131,18 @@ def test_check_shows_the_setup_without_calling_a_model(
         json.dumps(PATH),
     ):
         assert part in shown
+    assert "DeepWiki" not in shown
     monkeypatch.delenv("FAKE_API_KEY")
     wisdom("check", *local)
     assert "FAKE_API_KEY is NOT set" in capsys.readouterr().out
+
+
+def test_check_says_whether_deepwiki_answers(wisdom, local, capsys, monkeypatch):
+    monkeypatch.setenv("WISDOM_CONFIG", "[review]\ndeepwiki = true")
+    for tool, says in ((None, "can NOT be used"), ({"type": "function"}, "answers")):
+        monkeypatch.setattr("wisdom.cli.DeepWiki.tool", lambda *_, tool=tool: tool)
+        assert wisdom("check", *local) == 0
+        assert f"DeepWiki is on, and {says}" in capsys.readouterr().out
 
 
 def test_configuration_comes_from_the_checked_out_base(wisdom, local, capsys, checkout):

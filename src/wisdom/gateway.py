@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple, Self, TypeGuard, override
 import httpx
 
 from .config import Config, ConfigError, ModelRef
+from .deepwiki import TOOL
 from .models import Usage
 
 if TYPE_CHECKING:
@@ -87,6 +88,7 @@ class Lane:
         self.ref = ref
         self.token = secrets.token_urlsafe(32)
         self.usage = Usage()
+        self.lookups = 0  # questions for DeepWiki that the model asked for
         self.cut_short = False  # an answer hit an output limit lowered to fit the budget
         self._gateway = gateway
         self._budgets = budgets
@@ -141,6 +143,9 @@ class Lane:
         )
         choice = _choice(reply.body)
         self._remember_reasoning(conversation, choice.get("message"))
+        if asked := _lookups(choice.get("message")):
+            with self._gateway.settled:
+                self.lookups += asked
         if granted < max_output and choice.get("finish_reason") == "length":
             self.cut_short = True
         return reply
@@ -326,6 +331,13 @@ def _choice(body: bytes) -> dict[str, Any]:
     except ValueError, KeyError, IndexError, TypeError, RecursionError:
         return {}
     return choice if isinstance(choice, dict) else {}
+
+
+def _lookups(message: Any) -> int:
+    try:
+        return sum(call["function"]["name"] == TOOL for call in message["tool_calls"])
+    except KeyError, TypeError:
+        return 0
 
 
 def _calls_key(message: Any) -> str:

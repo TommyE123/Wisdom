@@ -69,6 +69,11 @@ Never call Wisdom from `pull_request_target`. It refuses to run on that event.
 ## What remains risky
 
 - **Your code goes to the model providers.** See below.
+- **With `deepwiki = true`, the models' questions go to DeepWiki**, an outside service. They are told
+  not to include your code, but a model can get that wrong, or a pull request can talk it into doing
+  so. Leave this off for private repositories. The provider limits below don't cover it. Its answers
+  are untrusted too: anyone can write a public repository. They can't confirm a finding without a
+  quote from your code, but they could mislead a model into missing or rejecting one.
 - **Prompt injection can still hide a bug.** Code that misleads every model may get a clean review.
   Treat Wisdom as an extra reviewer, not a gate.
 - **Files OpenCodeReview leaves out don't stop an approval.** It skips some test files, `vendor/`,

@@ -4,7 +4,8 @@ import time
 import pytest
 
 from wisdom.adjudicate import Adjudicator, Decision, _near, verify_quote
-from wisdom.config import Publish
+from wisdom.config import Publish, Review
+from wisdom.deepwiki import GUIDE, DeepWikiError
 from wisdom.findings import fingerprint, to_candidates
 from wisdom.gateway import Response
 from wisdom.models import EarlierComment, Finding, RawFinding, Severity, Status, Usage
@@ -884,3 +885,48 @@ def test_a_retry_never_sleeps_past_the_deadline(repo, config, pr, monkeypatch):
     _, record = adjudicator.run(to_candidates(ONE, repo))
     assert record.error == "adjudication timed out"
     assert sleeps == [0.5]
+
+
+LOOKUP = {"type": "function", "function": {"name": "ask_wiki_question"}}
+QUESTION = {"repoName": "a/b", "question": "Does it fail?"}
+
+
+@pytest.fixture
+def curious(repo, config, pr, monkeypatch):
+    """An adjudicator that asks DeepWiki before it answers."""
+
+    def run(reply="It fails.", *, on=True, tool=LOOKUP):
+        asked = []
+
+        def ask(_, arguments, deadline):
+            asked.append(arguments)
+            if isinstance(reply, Exception):
+                raise reply
+            return reply
+
+        monkeypatch.setattr("wisdom.adjudicate.DeepWiki.tool", lambda *_: tool)
+        monkeypatch.setattr("wisdom.adjudicate.DeepWiki.ask", ask)
+        chosen = config.model_copy(update={"review": Review(deepwiki=on)})
+        lane = FakeLane(tool_call("ask_wiki_question", **QUESTION), submit(confirmed()))
+        [finding], _ = Adjudicator(repo, chosen, lane, pr).run(to_candidates(ONE, repo))
+        assert finding.status is Status.confirmed
+        return asked, lane.payloads[0], lane.payloads[1]["messages"][-1]["content"]
+
+    return run
+
+
+@pytest.mark.parametrize(
+    ("reply", "shown"), [("It fails.", "It fails."), (DeepWikiError("down"), "Error: down")]
+)
+def test_the_adjudicator_can_ask_deepwiki(curious, reply, shown):
+    asked, first, told = curious(reply)
+    assert (asked, told) == ([QUESTION], shown)
+    assert LOOKUP in first["tools"]
+    assert GUIDE in first["messages"][0]["content"]
+
+
+@pytest.mark.parametrize("why", [{"on": False}, {"tool": None}])
+def test_deepwiki_is_offered_only_when_it_is_on_and_answers(curious, why):
+    asked, first, told = curious(**why)
+    assert (asked, told) == ([], "Error: unknown tool")
+    assert "ask_wiki_question" not in json.dumps(first)

@@ -30,6 +30,7 @@ concurrency = 4                # subtasks each reviewer runs at once, 1-32
 when = "manual"                # or "first" or "every_push"; see below
 exclude = []                   # paths to leave out, such as ["vendor/**", "**/*.min.js"]
 include_pr_description = true  # show the models the title and description, marked as untrusted
+deepwiki = false               # let them ask an outside service about other projects; see below
 
 [publish]
 request_changes = true         # false: only ever comment
@@ -65,6 +66,18 @@ minute, as free models usually do. Lower both if you run into such a limit.
 
 **Approvals** are off because a bot's approval can satisfy a branch protection rule that was meant for
 people. When they are off, a clean review is posted as a comment.
+
+**`deepwiki`** lets the reviewers and the adjudicator ask [DeepWiki](https://deepwiki.com) about
+public GitHub repositories, to catch bugs that depend on how another tool behaves. It is free and
+needs no key.
+
+- **Leave it off for private repositories.** Questions go to an outside company. The models are told
+  not to put your code in them, but nothing can guarantee it.
+- **It may not help.** The models decide when to ask, and answers can be wrong. The run's log says
+  how many lookups each model asked for, but not what it asked.
+- **Reviews cost a little more**, because the models read the answers. The spending cap still holds.
+- If DeepWiki can't be reached, the review carries on without it. The free setup check says whether it
+  answers.
 
 ## Choosing models
 

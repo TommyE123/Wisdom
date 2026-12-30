@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from wisdom import deepwiki
 from wisdom.engine import Engine, EngineError, parse_output
 from wisdom.gateway import REQUEST_TIMEOUT_S
 from wisdom.models import ReviewerState, Severity
@@ -174,6 +175,19 @@ def test_engine_gets_a_throwaway_token_and_nothing_secret(monkeypatch, fake_engi
     assert options["--exclude"] == "*.md,gen/**"
     assert (options["--effort"], options["--concurrency"]) == ("low", "4")
     assert options["--timeout"] == "20"
+
+
+def test_only_deepwikis_question_tool_is_added_and_only_when_on(fake_engine, repo, config):
+    fake_engine.play(alpha=report(head=repo.head))
+    engine = fake_engine.load()
+    for on in (False, True):
+        chosen = changed(config, "review", deepwiki=on)
+        engine.review(repo, chosen, config.panel[0], LANE, "")
+    off, on = (call["config"] for call in fake_engine.calls)
+    assert "mcp_servers" not in off
+    assert on["mcp_servers"] == {
+        "deepwiki": {"type": "remote", "url": deepwiki.URL, "tools": [deepwiki.TOOL]}
+    }
 
 
 def test_the_version_check_and_the_preview_get_nothing_secret(

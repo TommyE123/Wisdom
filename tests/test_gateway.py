@@ -31,6 +31,21 @@ def gateway(handler, extra="", env=ENV):
     return Gateway(config, env, httpx.Client(transport=httpx.MockTransport(handler)))
 
 
+def test_only_questions_for_deepwiki_are_counted():
+    names = ["ask_wiki_question", "file_read", "ask_wiki_question"]
+    calls = [{"id": "1", "function": {"name": n, "arguments": "{}"}} for n in names]
+    replies = iter([{"tool_calls": calls}, {"tool_calls": None}, {"content": "done"}])
+
+    def handler(_):
+        return httpx.Response(200, json={"choices": [{"message": next(replies)}]})
+
+    with gateway(handler) as g:
+        lane = g.reviewers["Alpha"]
+        for _ in range(3):
+            assert lane.call({"messages": []}).status == 200
+        assert (lane.lookups, g.reviewers["Beta"].lookups) == (2, 0)
+
+
 def test_key_custody_and_model_pinning():
     seen = []
 

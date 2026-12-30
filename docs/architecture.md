@@ -49,6 +49,7 @@
 | `repo.py`       | Read-only git access at fixed SHAs, diff and changed-line index |
 | `gateway.py`    | Provider access: key custody, metering, budget, call limits     |
 | `engine.py`     | OpenCodeReview: version check, isolated run, output parsing     |
+| `deepwiki.py`   | Optional lookups about other public repositories                |
 | `panel.py`      | Parallel, failure-tolerant execution of the reviewers           |
 | `findings.py`   | Locates, sorts and numbers the findings                         |
 | `adjudicate.py` | Verification of the findings                                    |
@@ -152,6 +153,14 @@ doesn't make the review incomplete.
   changes. It never requests changes by itself: a person may have decided against fixing it.
 - `publish` edits only comments that it finds on the pull request under Wisdom's own account.
 - Threads aren't resolved. GitHub reportedly requires write access to the code for that.
+
+**Looking up other projects is optional, and off.** Models see only this repository, so they miss bugs
+that depend on how another tool behaves. With `review.deepwiki` on, both sides can ask DeepWiki. OCR
+connects by itself, limited to one tool, and Wisdom has a small client for the adjudicator, which
+couldn't check such a finding otherwise. The adjudicator's lookups are limited in number, size and
+time, and a failure is only an error that the model reads. The gateway counts what each model asks for,
+because OCR doesn't report it. It is off because questions leave for an outside service, and because
+whether it finds more bugs isn't proven.
 
 **The adjudicator never writes Mermaid.** For a serious bug it may list a few steps as data, and plain
 code draws them. Each piece of text becomes a label made of characters that Mermaid, HTML and Markdown

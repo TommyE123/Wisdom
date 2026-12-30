@@ -98,6 +98,8 @@ class Review(Section):
     when: Literal["every_push", "first", "manual"] = "manual"
     exclude: list[str] = Field(default_factory=list)
     include_pr_description: bool = True
+    # Off by default: the models' questions go to an outside service.
+    deepwiki: bool = False
 
     @field_validator("exclude")
     @classmethod

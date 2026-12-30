@@ -181,6 +181,10 @@ def review(
         # Calls that outlived their reviewer have settled by now.
         if run.name in gateway.reviewers:
             run.usage = gateway.reviewers[run.name].recorded()
+    if config.review.deepwiki:
+        lanes = [*gateway.reviewers.values(), gateway.adjudicator]
+        asked = ", ".join(f"{lane.name} {lane.lookups}" for lane in lanes)
+        log.info("DeepWiki lookups asked for: %s", asked)
     usage = total_usage([*(r.usage for r in runs), adjudication.usage])
     complete = not reasons
     return ReviewResult(

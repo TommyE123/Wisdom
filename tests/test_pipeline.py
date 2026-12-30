@@ -6,6 +6,7 @@ import httpx
 import pytest
 
 from wisdom.config import parse_config
+from wisdom.deepwiki import GUIDE
 from wisdom.engine import Engine
 from wisdom.gateway import Gateway
 from wisdom.models import EarlierComment, ReviewerState, Severity, Status, Usage, Verdict
@@ -105,6 +106,15 @@ def test_the_description_can_be_left_out(go, repo, fake_engine):
     clean = report(head=repo.head)
     go(alpha=clean, beta=clean, gamma=clean, extra="[review]\ninclude_pr_description = false\n")
     assert not any("background" in c for c in fake_engine.calls)
+
+
+@pytest.mark.parametrize("described", [True, False])
+def test_reviewers_are_told_when_to_look_things_up(pr, described):
+    review = f"[review]\ndeepwiki = true\ninclude_pr_description = {str(described).lower()}"
+    told = background(pr, parse_config(CONFIG.format(port=1), review))
+    # Before the description, so that it can't pass for the author's words.
+    assert told.startswith(GUIDE)
+    assert ("Title: Add average" in told) is described
 
 
 def test_one_reviewer_failing_leaves_the_others(go, repo):

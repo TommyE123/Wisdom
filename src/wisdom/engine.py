@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from . import deepwiki
 from .gateway import REQUEST_TIMEOUT_S
 from .models import RawFinding, ReviewerState, Severity
 
@@ -127,7 +128,7 @@ class Engine:
         with tempfile.TemporaryDirectory(prefix="wisdom-") as tmp:
             home = Path(tmp)
             output = home / "result.json"
-            settings = {
+            settings: dict[str, Any] = {
                 "provider": "wisdom",
                 "model": reviewer.model,
                 "language": "English",
@@ -141,6 +142,11 @@ class Engine:
                     }
                 },
             }
+            if config.review.deepwiki:
+                # Only this tool. If it can't connect, OCR carries on without it.
+                settings["mcp_servers"] = {
+                    "deepwiki": {"type": "remote", "url": deepwiki.URL, "tools": [deepwiki.TOOL]}
+                }
             env = _clean_env(home, repo.path)
             (home / "ocr" / "config.json").write_text(json.dumps(settings), encoding="utf-8")
             command = self._command(repo, config, output)

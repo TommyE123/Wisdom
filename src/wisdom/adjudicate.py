@@ -7,12 +7,13 @@ enough either: `confirmed` requires quoted code that Wisdom finds at the head co
 import json
 import logging
 import time
-from functools import partial
+from functools import cached_property, partial
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from .deepwiki import GUIDE, TOOL, DeepWiki, DeepWikiError
 from .findings import fingerprint
 from .models import (
     Adjudication,
@@ -174,6 +175,13 @@ better than the prose does. Use at most 6 parts of the system, with names of at 
 Otherwise leave `steps` out."""
 
 
+WIKI = f"""
+
+{GUIDE}
+Before you choose needs_human because a claim depends on how another project behaves, look it up. Never reject a \
+claim on that answer alone. If you used one, say so in `reason`."""
+
+
 def _function(name: str, description: str, **properties: Any) -> dict[str, Any]:
     required = [k for k, v in properties.items() if not v.pop("optional", False)]
     parameters = {"type": "object", "properties": properties, "required": required}
@@ -213,6 +221,13 @@ class Session:
         self.lane = lane
         self.deadline = deadline
         self.stuck = 0
+        self.wiki = DeepWiki()
+
+    @cached_property
+    def lookup(self) -> list[dict[str, Any]]:
+        """The DeepWiki tool, if it's switched on and answers. Every conversation offers the same one."""
+        tool = self.wiki.tool(self.deadline) if self.config.review.deepwiki else None
+        return [tool] if tool else []
 
     def run(self, system: str, user: str, check: Callable[[Decisions], list[str]]) -> Decisions:
         submit = {
@@ -223,9 +238,9 @@ class Session:
                 "parameters": Decisions.model_json_schema(),
             },
         }
-        tools = [*_tools(), submit]
+        tools = [*_tools(), *self.lookup, submit]
         messages: list[dict[str, Any]] = [
-            {"role": "system", "content": system},
+            {"role": "system", "content": system + (WIKI if self.lookup else "")},
             {"role": "user", "content": user},
         ]
         corrections = 0
@@ -315,9 +330,14 @@ class Session:
         if time.monotonic() > self.deadline:  # one answer can ask for any number of tools
             raise AdjudicationError("adjudication timed out")
         try:
-            output = self._dispatch(name, args)
-        except (RepoError, ValueError, TypeError, KeyError) as exc:
-            output = f"Error: {exc}" if isinstance(exc, RepoError) else "Error: invalid arguments"
+            if name == TOOL and self.lookup:
+                output = self.wiki.ask(args, self.deadline)
+            else:
+                output = self._dispatch(name, args)
+        except (RepoError, DeepWikiError) as exc:
+            output = f"Error: {exc}"
+        except ValueError, TypeError, KeyError:
+            output = "Error: invalid arguments"
         if len(output) > TOOL_CHARS:
             output = output[:TOOL_CHARS] + "\n[truncated: narrow the request]"
         return output

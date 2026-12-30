@@ -107,7 +107,8 @@ You pay the model providers directly. Wisdom adds nothing.
 - The review engine never sees your key. It gets a throwaway token for a local gateway.
 - Only the repository's owner can start a review. Forks are never reviewed automatically.
 - **Your code is sent to the model providers.** If it must not leave your organisation, don't use
-  Wisdom on it.
+  Wisdom on it. With DeepWiki lookups on, which they aren't by default, the models' questions go to
+  that service too.
 
 [Security](docs/security.md) covers the threats and what remains risky. Please report a vulnerability
 [privately](SECURITY.md).
