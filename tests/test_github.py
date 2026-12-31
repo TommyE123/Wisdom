@@ -270,8 +270,8 @@ def test_refused_request_for_changes_is_still_published():
     publish(fake.github, result(finding()), Config())
     events = [w[2]["event"] for w in fake.writes]
     assert events == ["REQUEST_CHANGES", "REQUEST_CHANGES", "COMMENT"]
-    # A request for changes must never land on a commit that wasn't reviewed.
-    assert [w[2].get("commit_id") for w in fake.writes] == [HEAD, HEAD, None]
+    # The branch hasn't moved, so nothing may land on a commit that wasn't reviewed.
+    assert [w[2].get("commit_id") for w in fake.writes] == [HEAD] * 3
 
 
 def test_refused_three_times_is_an_error():
@@ -289,7 +289,8 @@ def test_a_review_is_still_posted_after_a_force_push():
     assert "**Impact:** Checkout fails" in body["body"]
 
 
-def test_a_force_push_while_publishing_lifts_nothing():
+@pytest.mark.parametrize("trusted", [True, False])
+def test_a_force_push_while_publishing_posts_and_lifts_nothing(trusted):
     fake = FakeGitHub(forced=True, reviews=[mine("CHANGES_REQUESTED")])
     github = fake.github
     fresh = github.pull
@@ -301,10 +302,10 @@ def test_a_force_push_while_publishing_lifts_nothing():
 
     github.pull = then_moves
     with pytest.raises(GitHubError):
-        publish(github, result(), Config(), trusted_base=True)
+        publish(github, result(), Config(), trusted_base=trusted)
     assert not fake.lifted
     # Publishing again sees the move.
-    publish(github, result(), Config(), trusted_base=True)
+    publish(github, result(), Config(), trusted_base=trusted)
     assert "moved on" in fake.writes[-1][2]["body"]
     assert not fake.lifted
 
