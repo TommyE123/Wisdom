@@ -35,9 +35,10 @@ and the line with the cost and time is left out. Findings on changed lines becom
 diff, with a suggested fix that you can apply when there is one. Serious bugs get a diagram when a
 sequence of steps explains them best.*
 
-**Some files aren't reviewed.** OpenCodeReview, the engine Wisdom runs, leaves out most test files,
-Markdown and file types it doesn't know. Each review counts the changed files it skipped, and lists
-the first 100.
+**Some files aren't reviewed by default.** OpenCodeReview, the engine Wisdom runs, leaves out most test
+files, Markdown and file types it doesn't know. Each review counts the changed files it skipped, and
+lists the first 100. To include Markdown, for example, merge a file called
+`.opencodereview/rule.json` that contains `{"include": ["**/*.md"]}`.
 
 **Ask again after a fix.** On GitHub, for a pull request into the default branch, the next review
 marks the comments you have fixed. If it is complete, it also folds away older reviews, except one
