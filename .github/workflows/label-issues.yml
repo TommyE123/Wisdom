@@ -60,7 +60,7 @@ jobs:
           fi | jq -c '.[] | select(.pull_request == null and .user.login != "renovate[bot]")
             | {number, title, body: ((.body // "")[:8000])}' > issues.jsonl
 
-      # The reply isn't logged. If one issue fails, the others are still labelled.
+      # Gemini's raw reply isn't logged. If one issue fails, the others are still labelled.
       - name: Ask Gemini
         id: ask
         env:
@@ -104,9 +104,9 @@ jobs:
               curl --silent --show-error --fail --max-time 60 --retry 4 --retry-delay 20 \
                 -H "x-goog-api-key: $GEMINI_API_KEY" -H "Content-Type: application/json" \
                 --data-binary @- https://generativelanguage.googleapis.com/v1beta/interactions |
-              jq -c --argjson number "$number" '
+              jq -ce --argjson number "$number" '
                 [.steps[] | select(.type == "model_output").content[] | select(.type == "text").text]
-                | add | fromjson | {number: $number, labels: [.kind // error, .areas[]]}
+                | add | fromjson | {number: $number, labels: [.kind // error, .areas[:3][]]}
               ' 2> /dev/null >> chosen.jsonl; then
               echo "::error::Gemini gave no usable answer for issue $number"
               failed=1

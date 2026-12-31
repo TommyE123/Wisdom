@@ -16,8 +16,8 @@ WORKFLOW = (ROOT / ".github/workflows/label-issues.yml").read_text(encoding="utf
 CHOOSE, LABEL = WORKFLOW.split("\n  label:\n")
 LABELS = json.loads((ROOT / ".github/labels.json").read_text(encoding="utf-8"))
 
-# Each writes down how it was called. `gh` prints ISSUES, and `curl` answers with ANSWER, or fails
-# for an issue that says so.
+# Each writes down how it was called. `gh` prints ISSUES, and `curl` answers with ANSWER, with
+# nothing if that is empty, or fails for an issue that says so.
 FAKE_GH = """\
 import json, os, sys
 with open("gh.jsonl", "a") as log:
@@ -31,6 +31,8 @@ with open("curl.jsonl", "a") as log:
     log.write(json.dumps(request) + "\\n")
 if "unanswerable" in request["input"]:
     sys.exit(22)
+if not os.environ["ANSWER"]:
+    sys.exit()
 content = [{"type": "text", "text": os.environ["ANSWER"]}]
 steps = [{"type": "thought"}, {"type": "model_output", "content": content}]
 print(json.dumps({"status": "completed", "steps": steps}))
@@ -110,7 +112,10 @@ def test_an_issue_that_fails_does_not_stop_the_others(tmp_path: Path):
     (tmp_path / "issues.jsonl").write_text(
         "".join(json.dumps(issue) + "\n" for issue in issues), encoding="utf-8"
     )
-    answer = {"kind": "kind:bug", "areas": ["area:judge"]}
+    answer = {
+        "kind": "kind:bug",
+        "areas": ["area:judge", "area:github", "area:tests", "area:config"],
+    }
     step = CHOOSE.split("- name: Ask Gemini")[1]
     env = {"GEMINI_API_KEY": "k", "MODEL": "m", "PROMPT": "p", "ANSWER": json.dumps(answer)}
     result = _run(step, tmp_path, **env)
@@ -118,7 +123,8 @@ def test_an_issue_that_fails_does_not_stop_the_others(tmp_path: Path):
     assert result.returncode == 1
     assert "no usable answer for issue 1\n" in result.stdout
     chosen = (tmp_path / "output").read_text(encoding="utf-8").removeprefix("chosen=")
-    assert json.loads(chosen) == [{"number": 2, "labels": ["kind:bug", "area:judge"]}]
+    labels = ["kind:bug", "area:judge", "area:github", "area:tests"]  # three areas at most
+    assert json.loads(chosen) == [{"number": 2, "labels": labels}]
 
     request = _lines(tmp_path / "curl.jsonl")[1]
     assert request["input"] == 'Title: It\'s "$(id)"\n\n`x`\nsecond line'
@@ -129,13 +135,14 @@ def test_an_issue_that_fails_does_not_stop_the_others(tmp_path: Path):
     assert "status:needs-triage" in choices["kind"]["enum"]
 
 
-@pytest.mark.parametrize("answer", ["not JSON", '{"areas": []}', '{"kind": "kind:bug"}'])
+@pytest.mark.parametrize("answer", ["", "not JSON", '{"areas": []}', '{"kind": "kind:bug"}'])
 def test_an_unusable_answer_fails_without_being_logged(tmp_path: Path, answer: str):
     (tmp_path / "issues.jsonl").write_text('{"number": 1, "title": "T", "body": ""}\n')
     step = CHOOSE.split("- name: Ask Gemini")[1]
     result = _run(step, tmp_path, GEMINI_API_KEY="k", MODEL="m", PROMPT="p", ANSWER=answer)
     assert result.returncode == 1
-    assert answer not in result.stdout + result.stderr
+    error = "::error::Gemini gave no usable answer for issue 1\n"
+    assert (result.stdout, result.stderr) == (error, "")
     assert (tmp_path / "output").read_text(encoding="utf-8") == "chosen=[]\n"
 
 
