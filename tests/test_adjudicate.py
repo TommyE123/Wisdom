@@ -3,12 +3,12 @@ import time
 
 import pytest
 
-from wisdom.adjudicate import Adjudicator, Decision, _near, verify_quote
+from wisdom.adjudicate import RECHECK, Adjudicator, Decision, _near, verify_quote
 from wisdom.config import Publish
 from wisdom.findings import fingerprint, to_candidates
 from wisdom.gateway import Response
 from wisdom.models import EarlierComment, Finding, RawFinding, Severity, Status, Usage
-from wisdom.repo import Repo
+from wisdom.repo import Repo, RepoError
 
 from .conftest import commit, git
 
@@ -629,6 +629,50 @@ def test_an_unusable_answer_leaves_an_earlier_comment_open(again, repo, bad):
     assert record.verified
 
 
+def test_the_judge_sees_what_was_fixed_since_a_comment(tmp_path, config, pr, monkeypatch):
+    git(tmp_path, "init", "-q")
+    base = commit(tmp_path, {"a.py": "x = 1\n"})
+    buggy = commit(tmp_path, {"run.py": "process.wait(timeout=30)\n", "b.py": "y = 1\n"})
+    head = commit(tmp_path, {"run.py": "process.kill()\n", "a.py": "x = 2\n"})
+    git(tmp_path, "checkout", "-q", base)  # as in a real review: run.py and b.py aren't on disk
+    comments = [
+        comment(1, commit=buggy, path="run.py"),
+        comment(2, commit=buggy, path="run.py"),
+        comment(3, commit=buggy, path="b.py"),
+        comment(4, commit="d" * 40, path="b.py"),  # lost in a force push
+        comment(5, commit=buggy, path="a.py"),
+    ]
+    pull = pr.model_copy(update={"earlier": comments})
+
+    def asked():
+        lane = FakeLane(submit(*[verdict("needs_human", f"E{i}") for i in range(1, 6)]))
+        Adjudicator(Repo(tmp_path, base, head), config, lane, pull).run([])
+        system, user = lane.payloads[0]["messages"]
+        assert system["content"] == RECHECK
+        return user["content"]
+
+    prompt = asked()
+    # The bug is neither at base nor at head, so nothing else can show it to the judge.
+    assert prompt.count("-process.wait(timeout=30)") == 1
+    assert "Changes to run.py since E1, E2:\ndiff --git" in prompt
+    assert "Changes to b.py since E3:\n(none)" in prompt
+    assert "Changes to b.py since E4:\n(unknown" in prompt
+    monkeypatch.setattr("wisdom.adjudicate.DIFF_CHARS", 20)
+    prompt = asked()  # the comments share the limit
+    assert "Changes to run.py since E1, E2:\ndiff --git a/run.py \n[truncated]" in prompt
+    assert "Changes to a.py since E5:\n\n[truncated]" in prompt
+
+
+def test_a_comment_is_still_judged_when_its_changes_cannot_be_read(again, repo, monkeypatch):
+    def slow(*_):
+        raise RepoError("git diff timed out")
+
+    monkeypatch.setattr(repo, "changes_since", slow)
+    [earlier], record, lane = again([comment(commit=repo.base)], submit(verdict("fixed")))
+    assert (earlier.status, record.error) == (Status.fixed, "")
+    assert "since E1:\n(unknown" in lane.payloads[1]["messages"][1]["content"]
+
+
 def test_failing_to_recheck_does_not_spoil_the_review(again):
     earlier, record, _ = again([comment(), comment(2)], Response(402, b"{}"))
     assert [e.status for e in earlier] == [Status.unverified] * 2
@@ -637,10 +681,10 @@ def test_failing_to_recheck_does_not_spoil_the_review(again):
 
 def test_an_answer_about_a_comment_that_was_not_asked_about_is_ignored(again, repo, monkeypatch):
     monkeypatch.setattr("wisdom.adjudicate.BATCH_SIZE", 1)
-    comments = [comment(commit=repo.base), comment(2, commit=repo.base)]
-    early = submit(verdict("fixed"), verdict("fixed", "E2"))
-    earlier, *_ = again(comments, early, Response(402, b"{}"))
-    assert [e.status for e in earlier] == [Status.fixed, Status.unverified]
+    comments = [comment(i, commit=repo.base) for i in (1, 2, 3)]
+    early = submit(verdict("fixed"), verdict("fixed", "E3"))
+    earlier, *_ = again(comments, early, submit(verdict("fixed", "E2")), Response(402, b"{}"))
+    assert [e.status for e in earlier] == [Status.fixed, Status.fixed, Status.unverified]
 
 
 def test_one_stuck_recheck_does_not_stop_the_others(again, monkeypatch):

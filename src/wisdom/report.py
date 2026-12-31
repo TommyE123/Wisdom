@@ -447,14 +447,20 @@ def _layout(entries: list[Entry]) -> list[str]:
 def _rejected(result: ReviewResult, show_reviewers: bool) -> list[Entry]:
     """What was turned down and why, folded into one entry, so that a wrong rejection can be spotted."""
     rejected = [f for f in result.findings if f.status is Status.rejected]
-    if not rejected:
+    earlier = [c for c in result.pr.earlier if c.status is Status.rejected]
+    if not rejected and not earlier:
         return []
     items = []
     for f in rejected:
         why = f"**Why it was rejected:** {clean(f.reason)}"
         parts = [_heading(f), clean(f.problem), why, _found_by(f, show_reviewers)]
         items.append("\n\n".join(p for p in parts if p))
-    head = _number(len(rejected), "rejected finding")
+    for c in earlier:
+        title = f'<a href="{html.escape(c.url)}">{_title_was(c)}</a>'
+        where = f"({_code(_where_was(c))}, {c.severity.value})"
+        why = f"**Why it was rejected:** {clean(c.reason)}"
+        items.append(f"<b>🗑️ Rejected, from an earlier review:</b> {title} {where}\n\n{why}")
+    head = _number(len(items), "rejected finding")
     short = f"{head}. This review is too long to list them; they are in the run's artifact."
     return [Entry("Rejected", _details(f"{head}, and why", "\n\n".join(items)), short)]
 
