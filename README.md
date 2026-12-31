@@ -45,6 +45,10 @@ marks the comments you have fixed. If it is complete, it also folds away older r
 that still requests changes.
 [How that works](docs/github-setup.md#reviewing-the-same-pull-request-again).
 
+**Not going to fix something?** On GitHub, reply to its comment with the reason, then ask for another
+review. Smaller findings are folded away. Serious ones stay open until they're fixed or you delete
+the comment.
+
 ## Quick start
 
 This is for GitHub. For Azure DevOps, follow [its own setup page](docs/azure-devops-setup.md).
