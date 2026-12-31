@@ -8,7 +8,6 @@ from types import SimpleNamespace
 import pytest
 
 from wisdom.engine import Engine, EngineError, parse_output
-from wisdom.gateway import REQUEST_TIMEOUT_S
 from wisdom.models import ReviewerState, Severity
 
 from .fake_engine import VERSION, report
@@ -150,6 +149,7 @@ def test_engine_gets_a_throwaway_token_and_nothing_secret(monkeypatch, fake_engi
     monkeypatch.setenv("GITHUB_TOKEN", "ghs-secret")
     fake_engine.play(alpha=report(COMMENT, head=repo.head))
     config = changed(config, "review", exclude=["*.md", "gen/**"])
+    config = changed(config, "limits", reviewer_timeout_minutes=30)
     outcome = fake_engine.load().review(repo, config, config.panel[0], LANE, "context")
     assert (outcome.state, len(outcome.findings)) == (ReviewerState.complete, 1)
 
@@ -165,15 +165,15 @@ def test_engine_gets_a_throwaway_token_and_nothing_secret(monkeypatch, fake_engi
     provider = call["config"]["custom_providers"]["wisdom"]
     assert (provider["url"], provider["api_key"]) == (LANE.url, LANE.token)
     assert provider["model"] == "lab/alpha"
-    # The gateway must give up first, or it would charge for a call the engine has abandoned.
-    assert provider["timeout_sec"] > REQUEST_TIMEOUT_S
+    # The engine must never abandon a call that waits for the budget: it would still be paid for.
+    assert provider["timeout_sec"] > 30 * 60
     options = dict(zip(call["args"], call["args"][1:], strict=False))
     assert (options["--from"], options["--to"]) == (repo.base, repo.head)
     assert options["--repo"] == str(repo.path)
     assert options["--format"] == "json"
     assert options["--exclude"] == "*.md,gen/**"
     assert (options["--effort"], options["--concurrency"]) == ("low", "4")
-    assert options["--timeout"] == "20"
+    assert options["--timeout"] == "30"
 
 
 def test_the_version_check_and_the_preview_get_nothing_secret(
@@ -196,7 +196,8 @@ def test_effort_shares_the_deadline_between_rounds(fake_engine, repo, config):
     config = changed(config, "engine", effort="high", concurrency=2)
     fake_engine.load().review(repo, config, config.panel[0], LANE, "")
     [call] = fake_engine.calls
-    assert call["args"][call["args"].index("--timeout") + 1] == "6"
+    # Three rounds of 6 minutes would end before the reviewer's 20.
+    assert call["args"][call["args"].index("--timeout") + 1] == "7"
     assert call["args"][call["args"].index("--concurrency") + 1] == "2"
     assert "--background-file" not in call["args"]
 

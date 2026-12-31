@@ -163,19 +163,24 @@ def test_a_failed_reviewer_is_tried_again(monkeypatch, repo, pr, fake_engine):
     assert waits == [5, 10]
 
 
-def test_a_reviewer_that_crashes_or_runs_out_of_money_says_so(monkeypatch, go, repo):
-    real = Engine.review
+def test_a_reviewer_that_crashes_or_runs_out_of_money_says_so(monkeypatch, go, repo, caplog):
+    real, detail = Engine.review, "secret detail"
 
     def play(self, *args):
         *_, reviewer, lane, _ = args
         if reviewer.name == "Alpha":
-            raise KeyError("secret detail")
+            raise KeyError(detail)
         lane.usage.refused_calls = 1
         return real(self, *args)
 
     monkeypatch.setattr(Engine, "review", play)
     alpha, beta, gamma = go(beta={"exit": 1}, gamma=report(head=repo.head)).reviewers
     assert (alpha.state, alpha.error) == (ReviewerState.failed, "internal error: KeyError")
+    crash = next(r.getMessage() for r in caplog.records if "crashed" in r.getMessage())
+    assert crash.startswith('Alpha crashed: KeyError\n  File "')
+    assert crash.count('\n  File "') == 2  # the call in `run`, then where it happened
+    assert "in play" in crash
+    assert "secret detail" not in caplog.text
     assert beta.error.startswith("reached its spending or call limit; ")
     assert beta.usage.refused_calls == 1
     # Reaching the limit does not matter to a reviewer that finished anyway.
