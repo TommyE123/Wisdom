@@ -622,7 +622,9 @@ def test_calling_a_comment_wrong_is_questioned_once(again, repo, severity, secon
     old = comment(severity=severity, commit=repo.base)
     [earlier], _, lane = again([old], submit(verdict("rejected")), submit(verdict(second)))
     assert earlier.status is status
-    assert f"- E1: {DOUBT}\n" in lane.payloads[2]["messages"][-1]["content"]
+    # Neutral, because calling the answer unaccepted would push the judge to change it.
+    question = f"One more check first:\n- E1: {DOUBT}\nThen submit everything again."
+    assert lane.payloads[2]["messages"][-1]["content"] == question
     assert not lane.script
 
 
@@ -820,7 +822,8 @@ NOT_LISTED = "duplicate_of must name an id listed as already decided"
 def test_answered_needs_a_reply_and_a_known_finding(answer_to, reply, same, why):
     bad = submit(verdict("answered", duplicate_of=same))
     found, earlier, lane = answer_to(comment(severity="low", reply=reply), bad, bad, bad)
-    assert f"E1: {why}\n" in lane.payloads[2]["messages"][-1]["content"]
+    refusal = f"Not accepted yet:\n- E1: {why}\nFix and submit everything again."
+    assert lane.payloads[2]["messages"][-1]["content"] == refusal
     assert (found.status, earlier.status) == (Status.confirmed, Status.unverified)
 
 

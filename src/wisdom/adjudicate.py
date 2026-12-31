@@ -274,11 +274,7 @@ class Session:
                             answer = parsed
                             break
                         corrections += 1
-                        output = (
-                            "Not accepted yet:\n- "
-                            + "\n- ".join(problems)
-                            + "\nFix and submit everything again."
-                        )
+                        output = _send_back(problems)
                 elif closing:
                     output = "No investigation steps left. Call submit now with what you know."
                 else:
@@ -388,6 +384,14 @@ def _arguments(call: dict[str, Any]) -> tuple[str, dict[str, Any]]:
         return str(function["name"]), arguments if isinstance(arguments, dict) else {}
     except KeyError, TypeError, ValueError, AttributeError:
         return "", {}
+
+
+def _send_back(problems: list[str]) -> str:
+    """Ask for another submission. For a doubt, "not accepted" would favour changing the answer."""
+    lead, close = "Not accepted yet", "Fix and submit everything again."
+    if any(DOUBT in p for p in problems):
+        lead, close = "One more check first", "Then submit everything again."
+    return "\n- ".join([f"{lead}:", *problems]) + f"\n{close}"
 
 
 def _explain(exc: ValidationError) -> str:
