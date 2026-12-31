@@ -282,6 +282,16 @@ class Repo:
         new = self._run("ls-tree", "--full-tree", self.head, "--", path)
         return bool(old.stdout) and old.stdout != new.stdout
 
+    def changes_since(self, sha: str, path: str) -> str | None:
+        """How a file differs at head from another commit. None if `sha` is gone."""
+        if not _SHA.match(sha):
+            return None
+        done = self._run(
+            "diff", "--no-color", "--no-ext-diff", "--no-textconv", sha, self.head, "--", path,
+            check=False,
+        )  # fmt: skip
+        return None if done.returncode else done.stdout.decode("utf-8", errors="replace")
+
     def lines(self, path: str, start: int, end: int) -> str:
         content = self.read(path) or ""
         return "\n".join(content.split("\n")[start - 1 : end])

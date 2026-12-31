@@ -25,6 +25,8 @@ from typing import Any
 
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", re.MULTILINE)
 CAUGHT = ("killed", "timeout")
+MISSED = ("survived", "no tests")
+CRASHED = ("suspicious", "segfault")  # says nothing about the tests, and varies between runs
 MAX_LISTED = 40
 BASE = "HEAD^1"
 QUICK_LIMIT = 170  # seconds
@@ -120,7 +122,7 @@ def read_results(picked: list[str]) -> dict[str, Any]:
             if not patterns.match(name):
                 continue
             results[name] = status_by_exit_code[code]
-            if results[name] not in {*CAUGHT, "skipped", "not checked"}:
+            if results[name] in MISSED:
                 diff = get_diff_for_mutant(name, path=path).splitlines()
                 span = data.source_span_by_key.get(name)
                 missed[name] = {
@@ -222,6 +224,8 @@ def comment(parts: list[dict[str, Any]]) -> None:
         print(f"\n`{place}`\n\n````diff\n{miss['change']}\n````")
     if len(missed) > MAX_LISTED:
         print(f"\nAnd {len(missed) - MAX_LISTED} more, in the run's files.")
+    if crashed := sum(status in CRASHED for status in statuses):
+        print(f"\n💥 {crashed} crashed, so they are neither caught nor missed.")
     if tried < len(statuses):
         print(f"\n⏱️ Time ran out after {tried}. The nightly run tests the rest.")
     if parts[0]["main"] is None:

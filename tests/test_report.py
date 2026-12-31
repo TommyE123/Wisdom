@@ -553,6 +553,16 @@ def earlier(status, **kw):
     return EarlierComment.model_validate(base | said | {"status": status, "reason": "Now < 5"} | kw)
 
 
+def test_an_earlier_comment_that_is_rejected_leaves_a_trace():
+    review = result()
+    review.pr.earlier = [earlier("rejected")]
+    body = render(review)
+    assert "<summary>1 rejected finding, and why</summary>" in body
+    title = '<a href="https://old">Off by &#124; one</a> (<code>shop/a.py:3</code>, low)'
+    assert f"earlier review:</b> {title}\n\n**Why it was rejected:** Now < 5" in body
+    assert "still open" not in body
+
+
 def test_a_later_review_lists_what_is_open_and_what_was_fixed():
     review = result()
     review.pr.earlier = [

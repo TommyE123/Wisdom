@@ -51,6 +51,8 @@ don't use Claude.
 Each new review also checks Wisdom's earlier comments on the code:
 
 - **Fixed:** the comment is edited to say so, with the original folded underneath.
+- **Wrong after all:** the review lists it with the rejected findings, and why. The comment stays as
+  it is. A critical or high one counts as unclear instead.
 - **Still there, or unclear:** the review links to it, and Wisdom won't approve. If it is serious, an
   earlier request for changes stays too. If you don't mean to fix it, reply with the reason. A comment
   counts as unclear if it is posted, or its description of the bug is edited, while the review runs.
