@@ -97,7 +97,7 @@ class Lane:
         provider = gateway.config.provider(ref.provider)
         self._url = f"{provider.base_url}/chat/completions"
         self._key = gateway.keys[provider.api_key_env]
-        self._extra = {**provider.extra_body, **ref.extra_body}
+        self._extra = gateway.config.extra_body(ref)
         self._price = gateway.prices[(ref.provider, ref.model)]
 
     @property

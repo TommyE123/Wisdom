@@ -177,6 +177,10 @@ class Config(Section):
             return OPENROUTER
         raise ValueError(f"unknown provider '{name}'")
 
+    def extra_body(self, ref: ModelRef) -> dict[str, Any]:
+        """The provider's extra fields with the model's laid over them, nested tables included."""
+        return _merge(self.provider(ref.provider).extra_body, ref.extra_body)
+
     def sha256(self) -> str:
         return hashlib.sha256(self.model_dump_json().encode()).hexdigest()
 
