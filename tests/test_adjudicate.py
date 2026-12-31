@@ -634,6 +634,7 @@ def test_the_judge_sees_what_was_fixed_since_a_comment(tmp_path, config, pr, mon
     base = commit(tmp_path, {"a.py": "x = 1\n"})
     buggy = commit(tmp_path, {"run.py": "process.wait(timeout=30)\n", "b.py": "y = 1\n"})
     head = commit(tmp_path, {"run.py": "process.kill()\n", "a.py": "x = 2\n"})
+    git(tmp_path, "checkout", "-q", base)  # as in a real review: run.py and b.py aren't on disk
     comments = [
         comment(1, commit=buggy, path="run.py"),
         comment(2, commit=buggy, path="run.py"),
