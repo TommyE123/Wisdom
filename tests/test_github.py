@@ -22,6 +22,7 @@ class FakeGitHub:
         self.comments = state.get("comments", [])
         self.permission = state.get("permission", "admin")
         self.reject = state.get("reject", 0)
+        self.forced = state.get("forced", False)
         self.body = state.get("body")
         self.base = state.get("base", "release/1")
         self.files = state.get("files", {})
@@ -35,9 +36,10 @@ class FakeGitHub:
         if request.method != "GET":
             body = json.loads(request.content)
             self.writes.append((request.method, path, body))
-            if self.reject:
-                self.reject -= 1
-                return httpx.Response(422, json={"message": "Line could not be resolved"})
+            gone = self.forced and body.get("commit_id", self.head) != self.head
+            if self.reject or gone:
+                self.reject = max(0, self.reject - 1)
+                return httpx.Response(422, json={"message": "Refused"})
             return httpx.Response(200, json={"html_url": "https://github.com/r"})
         if path == "pulls/7":
             repo = {"full_name": "acme/shop"}
@@ -268,11 +270,44 @@ def test_refused_request_for_changes_is_still_published():
     publish(fake.github, result(finding()), Config())
     events = [w[2]["event"] for w in fake.writes]
     assert events == ["REQUEST_CHANGES", "REQUEST_CHANGES", "COMMENT"]
+    # The branch hasn't moved, so nothing may land on a commit that wasn't reviewed.
+    assert [w[2].get("commit_id") for w in fake.writes] == [HEAD] * 3
 
 
 def test_refused_three_times_is_an_error():
     with pytest.raises(GitHubError):
         publish(FakeGitHub(reject=3).github, result(finding()), Config())
+
+
+def test_a_review_is_still_posted_after_a_force_push():
+    fake = FakeGitHub(head="c" * 40, forced=True)
+    url, _ = publish(fake.github, result(finding()), Config())
+    assert url
+    body = fake.writes[-1][2]
+    assert (body["event"], body["comments"]) == ("COMMENT", [])
+    assert f"moved on; this review covers {HEAD[:12]}" in body["body"]
+    assert "**Impact:** Checkout fails" in body["body"]
+
+
+@pytest.mark.parametrize("trusted", [True, False])
+def test_a_force_push_while_publishing_posts_and_lifts_nothing(trusted):
+    fake = FakeGitHub(forced=True, reviews=[mine("CHANGES_REQUESTED")])
+    github = fake.github
+    fresh = github.pull
+
+    def then_moves(number):
+        data = fresh(number)
+        fake.head = "c" * 40
+        return data
+
+    github.pull = then_moves
+    with pytest.raises(GitHubError):
+        publish(github, result(), Config(), trusted_base=trusted)
+    assert not fake.lifted
+    # Publishing again sees the move.
+    publish(github, result(), Config(), trusted_base=trusted)
+    assert "moved on" in fake.writes[-1][2]["body"]
+    assert not fake.lifted
 
 
 def test_rejected_positions_fall_back_to_the_body():

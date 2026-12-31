@@ -283,10 +283,9 @@ def _links(result: ReviewResult, comments: dict[int, dict[str, Any]]) -> dict[st
 
 
 def _event(
-    github: GitHub, result: ReviewResult, policy: Publish, trusted_base: bool
+    pull: dict[str, Any], result: ReviewResult, policy: Publish, trusted_base: bool
 ) -> tuple[Verdict, list[str], bool]:
     """What to post, what to say about it, and whether the result still speaks for the pull request."""
-    pull = github.pull(result.pr.number)
     if pull["head"]["sha"] != result.pr.head_sha:
         moved = f"The branch has moved on; this review covers {result.pr.head_sha[:12]}."
         return Verdict.comment, [moved], False
@@ -326,7 +325,7 @@ def publish(
     result = recheck(_still_there(result, comments_now), config)
     if not policy.diagrams:
         result = without_diagrams(result)
-    event, notes, current = _event(github, result, policy, trusted_base)
+    event, notes, current = _event(pull := github.pull(number), result, policy, trusted_base)
     # The model may only be less sure than last time about a bug that is still there.
     unsettled = any(
         f.status is Status.needs_human and f.severity.rank <= policy.request_changes_at.rank
@@ -355,31 +354,32 @@ def publish(
             comments.append(inline_comment(finding, policy.show_reviewers, result.pr))
 
     def post(
-        event: Verdict, inline: dict[str, str], comments: list[dict[str, Any]]
+        event: Verdict, inline: dict[str, str], comments: list[dict[str, Any]], *, pinned: bool
     ) -> dict[str, Any]:
         body = render(
             result, show_reviewers=policy.show_reviewers, inline=inline,
             already_open=open_comments, notes=notes,
         )  # fmt: skip
-        payload = {
-            "commit_id": result.pr.head_sha,
-            "event": event.value,
-            "body": body,
-            "comments": comments,
-        }
+        commit = {"commit_id": result.pr.head_sha} if pinned else {}
+        payload = commit | {"event": event.value, "body": body, "comments": comments}
         data: dict[str, Any] = github.request(
             "POST", f"pulls/{number}/reviews", json=payload
         ).json()
         return data
 
-    # 422 is a rejected line position, or an event the repository or the author's account does not
-    # allow. It means nothing was created, so posting again cannot duplicate the review.
+    # 422 is a rejected line position, an event the repository or the author's account does not allow,
+    # or a commit that a force push removed from the pull request. It means nothing was created, so
+    # posting again cannot duplicate the review. Naming no commit makes GitHub use the newest one, so
+    # that is only for the last attempt, once the text says that the branch has moved on. If a force
+    # push comes after that was checked, the run fails instead, and publishing again sees the move.
     fallback = Verdict.comment if event is Verdict.approve else event
     attempt: Attempt = (event, inline, comments)
     simpler: list[Attempt] = [(fallback, {}, []), (Verdict.comment, {}, [])]
     while True:
         try:
-            review = post(*attempt)
+            review = post(
+                *attempt, pinned=bool(simpler) or pull["head"]["sha"] == result.pr.head_sha
+            )
             break
         except GitHubError as exc:
             if exc.status != HTTPStatus.UNPROCESSABLE_ENTITY or not simpler:
