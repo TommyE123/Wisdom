@@ -534,11 +534,26 @@ def test_admin_access_is_never_assumed():
     def client(handler):
         return httpx.Client(transport=httpx.MockTransport(handler))
 
-    refused = client(lambda _: httpx.Response(403, json={"message": "no"}))
-    assert not GitHub("acme/shop", "t", client=refused).is_admin("someone")
+    unknown = client(lambda _: httpx.Response(404, json={"message": "x is not a user"}))
+    assert not GitHub("acme/shop", "t", client=unknown).is_admin("x[bot]")
     for permission, allowed in [("admin", True), ("write", False), ("read", False), (None, False)]:
         fake = FakeGitHub(permission=permission)
         assert fake.github.is_admin("Someone-1") is allowed
+
+
+@pytest.mark.parametrize("status", [403, 500])
+def test_a_failed_owner_check_starts_no_review_and_is_shown(monkeypatch, status):
+    monkeypatch.setattr("wisdom.github.time.sleep", lambda _: None)
+    fake = FakeGitHub()
+
+    def handler(request):
+        if "/collaborators/" in request.url.path:
+            return httpx.Response(status, json={"message": "no"})
+        return fake(request)
+
+    github = GitHub("acme/shop", "t", client=httpx.Client(transport=httpx.MockTransport(handler)))
+    with pytest.raises(GitHubError, match=f"HTTP {status}"):
+        resolve(github, 7, Trigger("issue_comment", "owner"))
 
 
 def test_two_findings_on_the_same_code_become_one_comment():

@@ -118,8 +118,10 @@ class GitHub:
             return False
         try:
             data = self.request("GET", f"collaborators/{user}/permission").json()
-        except GitHubError:
-            return False
+        except GitHubError as exc:
+            if exc.status == HTTPStatus.NOT_FOUND:  # not a user, such as an app
+                return False
+            raise
         return bool(data.get("permission") == "admin")
 
     def config_at(self, sha: str, overlay: str = "") -> Config:

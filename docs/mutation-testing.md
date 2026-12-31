@@ -33,6 +33,7 @@ testing setup:
   changed or removed.
 - It compares with the last nightly run, and comments with the mistakes that are newly missed: the
   file, the line and what was changed. Pull requests from forks show this only on the run's page.
+- A mistake whose tests crashed isn't listed, only counted. It can crash in one run and not the next.
 - It uses five machines and stops after about 3 minutes. If a big change isn't finished, the comment
   says so.
 - Changes to shared test helpers, and to code outside functions, are only tested at night.
