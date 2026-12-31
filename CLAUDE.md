@@ -99,7 +99,8 @@ pull request content).
 - Search existing issues before proposing a new one, and ask before creating a missing one.
 - Before fixing a bug or proposing an issue for one, including mid-review, apply "Worth Fixing" in
   `REVIEW.md`.
-- Don't add, remove, or request GitHub issue labels unless the user asks.
+- When you open an issue, give it one label: `bug`, `enhancement` or `documentation`. If none fits,
+  leave it without one. Don't add, remove, or request any other issue label unless the user asks.
 
 ## Branches, commits and PRs
 
