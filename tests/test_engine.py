@@ -149,6 +149,7 @@ def test_engine_gets_a_throwaway_token_and_nothing_secret(monkeypatch, fake_engi
     monkeypatch.setenv("GITHUB_TOKEN", "ghs-secret")
     fake_engine.play(alpha=report(COMMENT, head=repo.head))
     config = changed(config, "review", exclude=["*.md", "gen/**"])
+    config = changed(config, "limits", reviewer_timeout_minutes=30)
     outcome = fake_engine.load().review(repo, config, config.panel[0], LANE, "context")
     assert (outcome.state, len(outcome.findings)) == (ReviewerState.complete, 1)
 
@@ -165,14 +166,14 @@ def test_engine_gets_a_throwaway_token_and_nothing_secret(monkeypatch, fake_engi
     assert (provider["url"], provider["api_key"]) == (LANE.url, LANE.token)
     assert provider["model"] == "lab/alpha"
     # The engine must never abandon a call that waits for the budget: it would still be paid for.
-    assert provider["timeout_sec"] > config.limits.reviewer_timeout_minutes * 60
+    assert provider["timeout_sec"] > 30 * 60
     options = dict(zip(call["args"], call["args"][1:], strict=False))
     assert (options["--from"], options["--to"]) == (repo.base, repo.head)
     assert options["--repo"] == str(repo.path)
     assert options["--format"] == "json"
     assert options["--exclude"] == "*.md,gen/**"
     assert (options["--effort"], options["--concurrency"]) == ("low", "4")
-    assert options["--timeout"] == "20"
+    assert options["--timeout"] == "30"
 
 
 def test_the_version_check_and_the_preview_get_nothing_secret(
