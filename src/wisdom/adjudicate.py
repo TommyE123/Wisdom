@@ -155,7 +155,8 @@ Decide every id, then call submit."""
 
 RECHECK = f"""{INTRO}
 
-You receive comments from an earlier review of this pull request, as candidate findings. Commits may have \
+You receive comments from an earlier review of this pull request, as candidate findings. Each was confirmed \
+against the code as it was when the comment was posted, though that can have been a mistake. Commits may have \
 been added since, so line numbers may be out of date. For each one, read the code at head as it is now. Do \
 not look for other defects. You also see what changed in the file after each comment was made. A defect that \
 was added and then fixed within this pull request shows only there, never at base or head. Then choose:
@@ -171,6 +172,13 @@ is, or why the comment is wrong, and that still applies to the code at head. You
 an id listed as already decided is the same defect, also set duplicate_of to it. A reply that only says the \
 defect is fixed, will be fixed or needs a look is not an answer: choose another status from the code.
 Only `id`, `status`, `reason` and `duplicate_of` are used. Decide every id, then call submit."""
+
+# It must not favour an answer: "fixed" closes a serious comment, and "rejected" leaves a fixed one open.
+DOUBT = (
+    "this was confirmed when it was posted, and the file has changed since. Compare the claim with the code as "
+    "it was then. Answer fixed if a change since then removed the defect, rejected if the claim was wrong even "
+    "then, or another status if that fits better. Any of them will be accepted, rejected included"
+)
 
 DIAGRAM = """
 
@@ -499,12 +507,13 @@ class Adjudicator:
             for i in range(0, len(candidates), BATCH_SIZE):
                 batch = candidates[i : i + BATCH_SIZE]
                 log.info("rechecking %s", ", ".join(c.id for c in batch))
-                since = self._since({c.id: numbered[c.id] for c in batch})
+                comments = {c.id: numbered[c.id] for c in batch}
+                since = self._since(comments)
                 try:
                     answer = self.session.run(
                         RECHECK,
                         f"{self._verify_prompt(batch)}\n\n{since}",
-                        partial(self._problems, batch),
+                        partial(self._recheck_problems, batch, comments, set()),
                     )
                 except NoAnswerError as exc:  # as in _verify_batches
                     log.warning("could not recheck every earlier comment: %s", exc)
@@ -518,6 +527,24 @@ class Adjudicator:
         except AdjudicationError as exc:
             log.warning("could not recheck every earlier comment: %s", exc)
         self.earlier = [self._outcome(c, decided.get(key)) for key, c in numbered.items()]
+
+    def _recheck_problems(
+        self,
+        batch: list[Candidate],
+        comments: dict[str, EarlierComment],
+        doubted: set[str],
+        answer: Decisions,
+    ) -> list[str]:
+        """As `_problems`, but also question, once each, that a comment was never right."""
+        problems = self._problems(batch, answer)
+        for d in answer.decisions:
+            c = comments.get(d.id)
+            if c is None or d.id in doubted or d.status is not Status.rejected:
+                continue
+            if self.repo.changed_since(c.commit, c.path):
+                doubted.add(d.id)
+                problems.append(f"{d.id}: {DOUBT}")
+        return problems
 
     def _recheck_problem(self, d: Decision, candidate: Candidate) -> str:
         if d.status is Status.unverified:

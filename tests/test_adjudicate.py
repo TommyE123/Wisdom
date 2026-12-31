@@ -3,7 +3,7 @@ import time
 
 import pytest
 
-from wisdom.adjudicate import RECHECK, Adjudicator, Decision, _near, verify_quote
+from wisdom.adjudicate import DOUBT, RECHECK, Adjudicator, Decision, _near, verify_quote
 from wisdom.config import Publish
 from wisdom.findings import fingerprint, to_candidates
 from wisdom.gateway import Response
@@ -606,6 +606,45 @@ def test_a_serious_earlier_comment_is_not_closed_as_wrong(again, severity, statu
     [earlier], *_ = again([comment(severity=severity)], submit(verdict("rejected")))
     assert (earlier.status, earlier.reason) == (status, "read it")
     assert earlier.disputed is (status is Status.needs_human)
+
+
+@pytest.mark.parametrize(
+    ("severity", "second", "status"),
+    [
+        ("high", "fixed", Status.fixed),
+        ("medium", "fixed", Status.fixed),
+        ("high", "rejected", Status.needs_human),
+        ("medium", "rejected", Status.rejected),
+        ("medium", "confirmed", Status.confirmed),
+    ],
+)
+def test_calling_a_comment_wrong_is_questioned_once(again, repo, severity, second, status):
+    old = comment(severity=severity, commit=repo.base)
+    [earlier], _, lane = again([old], submit(verdict("rejected")), submit(verdict(second)))
+    assert earlier.status is status
+    assert f"- E1: {DOUBT}\n" in lane.payloads[2]["messages"][-1]["content"]
+    assert not lane.script
+
+
+def test_each_comment_called_wrong_is_questioned(again, repo):
+    comments = [
+        comment(1, severity="low", commit=repo.base),
+        comment(2, severity="low", commit=repo.base, path="shop/cart.py"),  # hasn't changed
+        comment(3, severity="low", commit="d" * 40),  # lost in a force push
+        comment(4, severity="low", commit=repo.base),
+    ]
+    first = submit(*[verdict("rejected", f"E{i}") for i in (1, 2, 3)], verdict("fixed", "E4"))
+    second = submit(
+        verdict("fixed"), *[verdict("rejected", f"E{i}") for i in (2, 3, 4)]
+    )  # E4 is only called wrong now
+    third = submit(verdict("fixed"), *[verdict("rejected", f"E{i}") for i in (2, 3, 4)])
+    earlier, _, lane = again(comments, first, second, third)
+    asked = [lane.payloads[i]["messages"][-1]["content"] for i in (2, 3)]
+    assert [[f"E{i}: {DOUBT}" in text for i in (1, 2, 3, 4)] for text in asked] == [
+        [True, False, False, False],
+        [False, False, False, True],
+    ]
+    assert [e.status for e in earlier] == [Status.fixed, *[Status.rejected] * 3]
 
 
 def test_an_earlier_comment_can_match_a_new_finding(again):

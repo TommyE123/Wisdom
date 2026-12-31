@@ -149,6 +149,9 @@ need, and failing to check them doesn't make the review incomplete.
 - The adjudicator is also shown what changed in the comment's file since it was posted. A bug that one
   push adds and the next one fixes is in neither the base nor the head, so without this it looks like
   a claim that was never right. After a force push the old version may be gone, and it is told so.
+- It is told that each comment was confirmed when it was posted. If it still says "rejected" and the
+  file has changed since, it is asked once more, and its second answer stands. In a real review it
+  rejected a fixed comment even though it had been shown the fix.
 - A medium or low comment that the adjudicator now calls wrong is closed. The review lists it with the
   other rejected findings, so that a mistake can be spotted. The comment itself isn't edited.
 - A critical or high comment that the adjudicator now calls wrong stays open, for the same reason as
