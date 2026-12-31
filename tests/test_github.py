@@ -289,6 +289,26 @@ def test_a_review_is_still_posted_after_a_force_push():
     assert "**Impact:** Checkout fails" in body["body"]
 
 
+def test_a_force_push_while_publishing_lifts_nothing():
+    fake = FakeGitHub(forced=True, reviews=[mine("CHANGES_REQUESTED")])
+    github = fake.github
+    fresh = github.pull
+
+    def then_moves(number):
+        data = fresh(number)
+        fake.head = "c" * 40
+        return data
+
+    github.pull = then_moves
+    with pytest.raises(GitHubError):
+        publish(github, result(), Config(), trusted_base=True)
+    assert not fake.lifted
+    # Publishing again sees the move.
+    publish(github, result(), Config(), trusted_base=True)
+    assert "moved on" in fake.writes[-1][2]["body"]
+    assert not fake.lifted
+
+
 def test_rejected_positions_fall_back_to_the_body():
     fake = FakeGitHub(reject=1)
     publish(fake.github, result(finding()), Config())

@@ -368,14 +368,15 @@ def publish(
 
     # 422 is a rejected line position, an event the repository or the author's account does not allow,
     # or a commit that a force push removed from the pull request. It means nothing was created, so
-    # posting again cannot duplicate the review. The last attempt names no commit, so GitHub uses the
-    # newest one: it is only a comment, and its text says which commit it covers.
+    # posting again cannot duplicate the review. Naming no commit makes GitHub use the newest one, so
+    # that is only for a last attempt that changes no earlier review. If the branch moved a moment ago,
+    # the run fails instead, and publishing again sees the move.
     fallback = Verdict.comment if event is Verdict.approve else event
     attempt: Attempt = (event, inline, comments)
     simpler: list[Attempt] = [(fallback, {}, []), (Verdict.comment, {}, [])]
     while True:
         try:
-            review = post(*attempt, pinned=bool(simpler))
+            review = post(*attempt, pinned=current or bool(simpler))
             break
         except GitHubError as exc:
             if exc.status != HTTPStatus.UNPROCESSABLE_ENTITY or not simpler:
