@@ -368,8 +368,8 @@ def publish(
     # 422 is a rejected line position, an event the repository or the author's account does not allow,
     # or a commit that a force push removed from the pull request. It means nothing was created, so
     # posting again cannot duplicate the review. Naming no commit makes GitHub use the newest one, so
-    # that is only for the last attempt, once the text says that the branch has moved on. If it moves
-    # after that was checked, the run fails instead, and publishing again sees the move.
+    # that is only for the last attempt, once the text says that the branch has moved on. If a force
+    # push comes after that was checked, the run fails instead, and publishing again sees the move.
     fallback = Verdict.comment if event is Verdict.approve else event
     attempt: Attempt = (event, inline, comments)
     simpler: list[Attempt] = [(fallback, {}, []), (Verdict.comment, {}, [])]
