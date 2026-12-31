@@ -1,0 +1,67 @@
+[
+  {
+    "name": "kind:bug",
+    "color": "d73a4a",
+    "description": "Something fails or gives a wrong result"
+  },
+  {
+    "name": "kind:enhancement",
+    "color": "1a7f37",
+    "description": "A new feature, or a change to how something behaves"
+  },
+  {
+    "name": "kind:documentation",
+    "color": "0075ca",
+    "description": "Only the README, the docs or other guides"
+  },
+  {
+    "name": "kind:chore",
+    "color": "6e7781",
+    "description": "Upkeep that users don't notice: refactoring, tests, CI, dependencies"
+  },
+  {
+    "name": "status:needs-triage",
+    "color": "e16f24",
+    "description": "The kind isn't clear, so a person needs to choose it"
+  },
+  {
+    "name": "area:reviewers",
+    "color": "8250df",
+    "description": "Running the review models and the OpenCodeReview engine"
+  },
+  {
+    "name": "area:judge",
+    "color": "bf3989",
+    "description": "Checking findings, and deciding the verdict"
+  },
+  {
+    "name": "area:spending",
+    "color": "0e8a16",
+    "description": "Model calls, their cost, and the spending and call limits"
+  },
+  {
+    "name": "area:github",
+    "color": "0969da",
+    "description": "Reading pull requests and posting reviews on GitHub"
+  },
+  {
+    "name": "area:azure-devops",
+    "color": "0a3069",
+    "description": "Reading pull requests and posting reviews in Azure DevOps"
+  },
+  {
+    "name": "area:config",
+    "color": "bf8700",
+    "description": "Settings, model providers and defaults"
+  },
+  {
+    "name": "area:github-actions",
+    "color": "5319e7",
+    "description": "Workflows, linters, releases and Renovate"
+  },
+  {
+    "name": "area:tests",
+    "color": "0e7490",
+    "description": "Tests, coverage and mutation testing"
+  }
+]

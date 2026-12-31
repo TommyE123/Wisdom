@@ -4,6 +4,8 @@ Thank you for helping. Bug reports, fixes and documentation are all welcome. Ple
 change in an issue before starting work, unless it is a typo-sized fix. Report security problems
 [privately](SECURITY.md) instead.
 
+New issues are labelled automatically, which sends their title and text to Google's Gemini.
+
 ## Set up
 
 You need [uv](https://docs.astral.sh/uv/), Node.js and git. The tests run on Linux in CI.
