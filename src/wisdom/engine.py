@@ -146,10 +146,9 @@ class Engine:
             (home / "ocr" / "config.json").write_text(json.dumps(settings), encoding="utf-8")
             command = self._command(repo, config, output)
             command += ["--effort", engine.effort, "--concurrency", str(engine.concurrency)]
-            command += [
-                "--timeout",
-                str(max(1, math.floor(deadline / 60 / EFFORT_ROUNDS[engine.effort]))),
-            ]
+            # OCR multiplies this by its rounds. Rounded up, so that it never gives up on a file, and on
+            # calls that Wisdom would still pay for, before Wisdom stops it.
+            command += ["--timeout", str(math.ceil(deadline / 60 / EFFORT_ROUNDS[engine.effort]))]
             if background:
                 (home / "background.md").write_text(background, encoding="utf-8")
                 command += ["--background-file", str(home / "background.md")]
