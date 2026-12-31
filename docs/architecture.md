@@ -146,6 +146,11 @@ doesn't make the review incomplete.
 
 - "Fixed" is a separate answer from "rejected", because the adjudicator sometimes changes its mind
   about code that hasn't changed. It also needs the comment's file to have changed since.
+- The adjudicator is also shown what changed in the comment's file since it was posted. A bug that one
+  push adds and the next one fixes is in neither the base nor the head, so without this it looks like
+  a claim that was never right. After a force push the old version may be gone, and it is told so.
+- A medium or low comment that the adjudicator now calls wrong is closed. The review lists it with the
+  other rejected findings, so that a mistake can be spotted. The comment itself isn't edited.
 - A critical or high comment that the adjudicator now calls wrong stays open, for the same reason as
   a new finding does. Deleting the comment clears it.
 - One that is still open rules out approving. If it is serious, it also keeps an earlier request for
