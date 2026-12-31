@@ -8,7 +8,7 @@ from wisdom.config import Publish
 from wisdom.findings import fingerprint, to_candidates
 from wisdom.gateway import Response
 from wisdom.models import EarlierComment, Finding, RawFinding, Severity, Status, Usage
-from wisdom.repo import Repo
+from wisdom.repo import Repo, RepoError
 
 from .conftest import commit, git
 
@@ -660,6 +660,16 @@ def test_the_judge_sees_what_was_fixed_since_a_comment(tmp_path, config, pr, mon
     prompt = asked()  # the comments share the limit
     assert "Changes to run.py since E1, E2:\ndiff --git a/run.py \n[truncated]" in prompt
     assert "Changes to a.py since E5:\n\n[truncated]" in prompt
+
+
+def test_a_comment_is_still_judged_when_its_changes_cannot_be_read(again, repo, monkeypatch):
+    def slow(*_):
+        raise RepoError("git diff timed out")
+
+    monkeypatch.setattr(repo, "changes_since", slow)
+    [earlier], record, lane = again([comment(commit=repo.base)], submit(verdict("fixed")))
+    assert (earlier.status, record.error) == (Status.fixed, "")
+    assert "since E1:\n(unknown" in lane.payloads[1]["messages"][1]["content"]
 
 
 def test_failing_to_recheck_does_not_spoil_the_review(again):

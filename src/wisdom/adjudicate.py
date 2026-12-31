@@ -582,9 +582,12 @@ class Adjudicator:
             groups.setdefault((c.path, c.commit), []).append(key)
         parts, left = [], DIFF_CHARS
         for (path, commit), keys in groups.items():
-            text = self.repo.changes_since(commit, path)
+            try:
+                text = self.repo.changes_since(commit, path)
+            except RepoError:  # git took too long; the comments can still be judged
+                text = None
             if text is None:
-                text = "(unknown: the version it was about is gone)"
+                text = "(unknown: the version it was about can't be read)"
             elif len(text) > left:
                 text = text[:left] + "\n[truncated]"
             left = max(0, left - len(text))
