@@ -2,6 +2,7 @@
 
 import logging
 import time
+import traceback
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING
 
@@ -49,6 +50,9 @@ def run_panel(
             try:
                 outcome = engine.review(repo, config, reviewer, lane, context)
             except Exception as exc:  # one reviewer must never take down the others
+                # Only where it happened: the error's text could quote source code.
+                where = "".join(traceback.format_tb(exc.__traceback__))
+                log.error("%s crashed: %s\n%s", reviewer.name, type(exc).__name__, where)  # noqa: TRY400
                 outcome = EngineOutcome(
                     ReviewerState.failed, f"internal error: {type(exc).__name__}"
                 )

@@ -118,7 +118,7 @@ output_price = 1.20
 | `base_url`    | required   | Must use `https`. Wisdom adds `/chat/completions`                          |
 | `api_key_env` | required   | The variable that holds the key. Must end in `_API_KEY`                    |
 | `pricing`     | `"config"` | `"openrouter"` if the service lists prices at `/models` as OpenRouter does |
-| `extra_body`  | `{}`       | Extra fields for every request to this provider                            |
+| `extra_body`  | `{}`       | Extra fields for every request here. A model's own are added to them       |
 
 The prices above are examples; use your provider's. They are required unless the provider lists its
 own, because without them the spending cap can't be enforced.
