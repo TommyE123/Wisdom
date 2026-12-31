@@ -166,6 +166,10 @@ changed. Code that only moved or was reworded is not fixed.
 - rejected: the claim was never right, not even about the code as it was then.
 - duplicate: the defect is still there, and is the same one as an id listed as already decided. Set \
 duplicate_of to that id, never to another comment.
+- answered: only for a comment shown with the owner's reply. The reply says why the code is being left as it \
+is, or why the comment is wrong, and that still applies to the code at head. You need not agree with it. If \
+an id listed as already decided is the same defect, also set duplicate_of to it. A reply that only says the \
+defect is fixed, will be fixed or needs a look is not an answer: choose another status from the code.
 Only `id`, `status`, `reason` and `duplicate_of` are used. Decide every id, then call submit."""
 
 DIAGRAM = """
@@ -486,7 +490,7 @@ class Adjudicator:
         candidates = [
             Candidate(
                 id=key, reviewer="", path=c.path, start_line=c.line, end_line=c.line,
-                severity=c.severity, message=c.claim,
+                severity=c.severity, message=c.claim, reply=c.reply,
             )
             for key, c in numbered.items()
         ]  # fmt: skip
@@ -505,24 +509,27 @@ class Adjudicator:
                 except NoAnswerError as exc:  # as in _verify_batches
                     log.warning("could not recheck every earlier comment: %s", exc)
                     continue
-                asked = {c.id for c in batch}  # an answer about any other wasn't checked
+                asked = {c.id: c for c in batch}  # an answer about any other wasn't checked
                 decided |= {
                     d.id: d
                     for d in answer.decisions
-                    if d.id in asked and not self._recheck_problem(d)
+                    if d.id in asked and not self._recheck_problem(d, asked[d.id])
                 }
         except AdjudicationError as exc:
             log.warning("could not recheck every earlier comment: %s", exc)
         self.earlier = [self._outcome(c, decided.get(key)) for key, c in numbered.items()]
 
-    def _recheck_problem(self, d: Decision) -> str:
+    def _recheck_problem(self, d: Decision, candidate: Candidate) -> str:
         if d.status is Status.unverified:
-            return "status must be fixed, confirmed, needs_human, rejected or duplicate"
+            return "status must be fixed, confirmed, needs_human, rejected, duplicate or answered"
+        if d.status is Status.answered and not candidate.reply:
+            return "only a comment shown with the owner's reply can be answered"
         if not d.reason.strip():
             return "give the reason"
         target = self.findings.get(d.duplicate_of or "")
         settled = target and target.status in (Status.confirmed, Status.needs_human)
-        if d.status is Status.duplicate and not settled:
+        matched = d.status is Status.answered and d.duplicate_of
+        if (d.status is Status.duplicate or matched) and not settled:
             return "duplicate_of must name an id listed as already decided"
         return ""
 
@@ -532,12 +539,25 @@ class Adjudicator:
         status = d.status
         if status is Status.fixed and not self.repo.changed_since(comment.commit, comment.path):
             status = Status.needs_human  # a model's word is not enough
-        disputed = status is Status.rejected and comment.severity.serious
+        target = self.findings.get(d.duplicate_of or "")
+        if status is Status.answered:
+            if self._too_serious(comment) or (target and self._too_serious(target)):
+                status = Status.duplicate if target else Status.needs_human
+            elif target:
+                target.status = Status.answered
+        # A reply may have persuaded the model, and must not lift a request for changes that way.
+        serious = self._too_serious(comment) if comment.reply else comment.severity.serious
+        disputed = status is Status.rejected and serious
         if disputed:
             status = Status.needs_human  # it was confirmed before, so a person decides
-        target = d.duplicate_of if status is Status.duplicate else None
-        update = {"status": status, "reason": d.reason.strip(), "duplicate_of": target}
+        same = d.duplicate_of if status in (Status.duplicate, Status.answered) else None
+        update = {"status": status, "reason": d.reason.strip(), "duplicate_of": same}
         return comment.model_copy(update=update | {"disputed": disputed})
+
+    def _too_serious(self, found: EarlierComment | Finding) -> bool:
+        """Whether a reply can't settle it. Tools reply under the owner's name too."""
+        blocks = found.severity.rank <= self.config.publish.request_changes_at.rank
+        return blocks or found.severity.serious
 
     def _verify_prompt(self, batch: list[Candidate]) -> str:
         parts = [self._context()]
@@ -605,14 +625,14 @@ class Adjudicator:
 
     def _problem(self, d: Decision, candidate: Candidate, by_id: dict[str, Decision]) -> str:
         if not candidate.reviewer:  # only an earlier comment of ours has none
-            return self._recheck_problem(d)
+            return self._recheck_problem(d, candidate)
         if d.status is Status.duplicate:
             return self._duplicate_problem(d, by_id)
         open_ = d.status in (Status.confirmed, Status.needs_human)
         confirmed = d.status is Status.confirmed
         problems = {
             "status must be confirmed, needs_human, rejected or duplicate": (
-                d.status in (Status.unverified, Status.fixed)
+                d.status in (Status.unverified, Status.fixed, Status.answered)
             ),
             "give the reason": not d.reason.strip(),
             "title and problem are required": open_ and not (d.title.strip() and d.problem.strip()),
@@ -731,6 +751,8 @@ def _describe(candidate: Candidate) -> str:
         parts.append(f"code quoted by the claim:\n{candidate.existing_code[:3000]}")
     if candidate.suggestion:
         parts.append(f"suggested code:\n{candidate.suggestion[:3000]}")
+    if candidate.reply:
+        parts.append(f"the owner's reply:\n{candidate.reply}")
     return "\n".join(parts)
 
 

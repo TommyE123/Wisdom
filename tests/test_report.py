@@ -6,6 +6,8 @@ from pydantic import ValidationError
 from wisdom.models import EarlierComment, Severity, Status, Usage
 from wisdom.report import (
     BODY_LIMIT,
+    Entry,
+    _answered,
     claim,
     clean,
     code_span,
@@ -579,3 +581,72 @@ def test_a_later_review_lists_what_is_open_and_what_was_fixed():
     assert f"{where}:9</code> · still there</sub> |" in still
     assert f"{where}</code> · may still be there</sub> |" in still
     assert f"| ✅ | {link}<s>Off by &#124; one</s></b></a><br><sub>Now &lt; 5</sub> |" in fixed
+
+
+def test_answered_comments_are_folded_with_what_was_found_again():
+    again = finding("C1", status="answered", severity="low", replacement="    return 0")
+    review = result(again, finding("C2", status="rejected"))
+    review.pr.earlier = [
+        earlier("answered", duplicate_of="C1", reason="The owner wants | this"),
+        earlier("answered", line=0, reason="x" * 500),
+        earlier("rejected", line=99),
+    ]
+    link = '<a href="https://old"><b>Off by &#124; one</b></a><br><sub>Low · <code>shop/a.py'
+    full = f"""<details>
+<summary>💬 2 already answered by the owner</summary>
+
+| | Answered |
+|---|---|
+| 🔵 | {link}:3</code> · The owner wants &#124; this</sub> |
+| 🔵 | {link}</code> · {"x" * 399}…</sub> |
+
+**Found again in this review:**
+
+<b>🔵 Low:</b> Crashes on an empty list (<code>shop/pricing.py:10</code>)
+
+len(items) is 0
+
+**Impact:** Checkout fails
+
+**What the adjudicator found:** read it
+
+```
+    return 0
+```
+
+<sub>Found by Alpha</sub>
+
+</details>"""
+    assert _answered(review, True) == [
+        Entry("Answered", full, "💬 2 already answered by the owner.")
+    ]
+    body = render(review)
+    assert "Wisdom: nothing new to fix" in body
+    assert "> 2 already answered\n" in body
+    assert "Still open" not in body
+    assert full in body
+    assert "Found by" not in render(review, show_reviewers=False)
+
+
+def test_answered_comments_alone_have_nothing_found_again():
+    review = result()
+    review.pr.earlier = [earlier("answered")]
+    [entry] = _answered(review, True)
+    assert entry.full.endswith("· Now &lt; 5</sub> |\n\n</details>")
+
+
+def test_an_answered_finding_is_shown_even_if_the_comment_was_deleted():
+    review = result(finding(status="answered", severity="low"))
+    [entry] = _answered(review, True)
+    assert entry.full.startswith(
+        "<details>\n<summary>💬 1 already answered by the owner</summary>\n\n**Found again"
+    )
+    body = render(review)
+    assert "> 1 already answered\n" in body
+    assert "Crashes on an empty list" in body
+
+
+def test_an_open_finding_beside_an_answered_one_is_worth_a_look():
+    review = result(finding(status="needs_human"))
+    review.pr.earlier = [earlier("answered")]
+    assert "Wisdom: worth a look" in render(review)

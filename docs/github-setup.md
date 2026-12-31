@@ -54,8 +54,12 @@ Each new review also checks Wisdom's earlier comments on the code:
 - **Wrong after all:** the review lists it with the rejected findings, and why. The comment stays as
   it is. A critical or high one counts as unclear instead.
 - **Still there, or unclear:** the review links to it, and Wisdom won't approve. If it is serious, an
-  earlier request for changes stays too. If you don't mean to fix it, delete the comment. A comment
+  earlier request for changes stays too. If you don't mean to fix it, reply with the reason. A comment
   counts as unclear if it is posted, or its description of the bug is edited, while the review runs.
+- **Answered:** if you replied with why you're leaving the code as it is, the comment moves to a folded
+  list, and so does the same finding if it comes up again. Only replies from people with admin access
+  count. Critical and high findings, and any that reach `request_changes_at`, stay open whatever you
+  reply; delete the comment to drop one. Wisdom won't approve on the strength of a reply.
 - **Older reviews** are folded once a complete review replaces them, except one that is still
   requesting changes.
 

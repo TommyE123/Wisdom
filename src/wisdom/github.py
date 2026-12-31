@@ -21,6 +21,7 @@ from .report import (
     is_inline,
     marked_fingerprint,
     on_the_diff,
+    open_count,
     render,
     run_id,
     without_diagrams,
@@ -31,6 +32,7 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("wisdom")
 PAGE = 100
+REPLY_CHARS = 2000
 BOT = "github-actions[bot]"
 type Attempt = tuple[Verdict, dict[str, str], list[dict[str, Any]]]
 _SLUG = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?")
@@ -205,7 +207,7 @@ def resolve(
             base_sha=base_sha,
             head_sha=data["head"]["sha"],
             on_default_branch=base["ref"] == base["repo"]["default_branch"],
-            earlier=[] if trigger.preflight else _earlier(_own_comments(github, number)),
+            earlier=[] if trigger.preflight else _earlier_with_replies(github, number),
         ),
         "",
     )
@@ -221,11 +223,16 @@ def _own_reviews(github: GitHub, number: int) -> list[dict[str, Any]]:
     ]
 
 
-def _own_comments(github: GitHub, number: int) -> dict[int, dict[str, Any]]:
+def _comments(github: GitHub, number: int) -> list[dict[str, Any]]:
+    """Everyone's comments on the code, replies included."""
+    return list(github.pages(f"pulls/{number}/comments"))
+
+
+def _own_comments(github: GitHub, comments: list[dict[str, Any]]) -> dict[int, dict[str, Any]]:
     """Our comments on the code, by id. One that was marked as fixed no longer has a marker."""
     return {
         c["id"]: c
-        for c in github.pages(f"pulls/{number}/comments")
+        for c in comments
         if (c.get("user") or {}).get("login") in github.accounts
         and marked_fingerprint(c.get("body") or "")
     }
@@ -251,6 +258,26 @@ def _earlier(own: dict[int, dict[str, Any]]) -> list[EarlierComment]:
     return comments
 
 
+def _earlier_with_replies(github: GitHub, number: int) -> list[EarlierComment]:
+    """Our comments, each with what the owner replied. Anyone else's reply is ignored."""
+    comments = _comments(github, number)
+    earlier = _earlier(_own_comments(github, comments))
+    ours = {e.id for e in earlier}
+    replies = [c for c in comments if c.get("in_reply_to_id") in ours]
+    people = {(c.get("user") or {}).get("login") or "" for c in replies}
+    # An app isn't a person, and looking up its access could fail the whole run.
+    owners = {p for p in people if not p.endswith("[bot]") and github.is_admin(p)}
+    said: dict[int, list[str]] = {}
+    for c in sorted(replies, key=lambda c: int(c["id"])):
+        if (c.get("user") or {}).get("login") in owners:
+            said.setdefault(c["in_reply_to_id"], []).append(c.get("body") or "")
+    # The last words count most, so a long exchange loses its start.
+    return [
+        e.model_copy(update={"reply": "\n\n".join(said.get(e.id, [])).strip()[-REPLY_CHARS:]})
+        for e in earlier
+    ]
+
+
 def _still_there(result: ReviewResult, comments: dict[int, dict[str, Any]]) -> ReviewResult:
     """Bring the earlier comments up to date with what happened since the review started.
 
@@ -272,9 +299,8 @@ def _links(result: ReviewResult, comments: dict[int, dict[str, Any]]) -> dict[st
 
     A finding that the adjudicator matched with one of them counts, even if it quotes other lines.
     """
-    closed = {
-        e.id for e in result.pr.earlier if e.disputed or e.status in (Status.fixed, Status.rejected)
-    }
+    settled = (Status.fixed, Status.rejected, Status.answered)
+    closed = {e.id for e in result.pr.earlier if e.disputed or e.status in settled}
     current = {i: c for i, c in comments.items() if c.get("line") is not None and i not in closed}
     links = {str(marked_fingerprint(c["body"])): str(c["html_url"]) for c in current.values()}
     same = {e.duplicate_of: e.url for e in result.pr.earlier if e.id in current}
@@ -321,7 +347,7 @@ def publish(
     mine = (i for i, r in enumerate(own) if r["body"].rstrip().endswith(identifier))
     published = next(mine, None)
 
-    comments_now = _own_comments(github, number)
+    comments_now = _own_comments(github, _comments(github, number))
     result = recheck(_still_there(result, comments_now), config)
     if not policy.diagrams:
         result = without_diagrams(result)
@@ -402,10 +428,7 @@ def outcome(result: ReviewResult, config: Config) -> tuple[str, str]:
             return "error", "Not reviewed: files were too large or unreadable"
         return "success", "Nothing to review"
     result = recheck(result, config)
-    open_ones = (Status.confirmed, Status.needs_human, Status.unverified)
-    count = sum(f.status in open_ones for f in result.findings) + len(
-        still_open(result.pr.earlier, result.findings)
-    )
+    count = open_count(result)
     found = f"{count or 'no'} finding{'' if count == 1 else 's'}"
     if result.verdict is Verdict.request_changes and config.publish.request_changes:
         return "failure", f"Changes requested: {found}"

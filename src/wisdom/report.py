@@ -230,6 +230,8 @@ def _detail(finding: Finding, show_reviewers: bool, *, suggest: bool) -> str:
     if finding.status is Status.needs_human:
         why = "Why the adjudicator rejected it" if finding.disputed else "To settle"
         parts.append(f"**{why}:** {clean(finding.reason)}")
+    if finding.status is Status.answered:  # it may have been a question, not a confirmed bug
+        parts.append(f"**What the adjudicator found:** {clean(finding.reason)}")
     if finding.fix:
         parts.append(f"**Fix:** {clean(finding.fix)}")
     if (
@@ -319,6 +321,21 @@ def _fixed(result: ReviewResult) -> list[EarlierComment]:
     ]
 
 
+def open_count(result: ReviewResult) -> int:
+    """How many findings, new or from before, still wait for someone."""
+    waiting = (Status.confirmed, Status.needs_human, Status.unverified)
+    found = sum(f.status in waiting for f in result.findings)
+    return found + len(still_open(result.pr.earlier, result.findings))
+
+
+def _answered_count(result: ReviewResult) -> int:
+    """Findings count only if the comment they repeat has gone since."""
+    comments = [c for c in result.pr.earlier if c.status is Status.answered]
+    known = {c.duplicate_of for c in comments}
+    again = [f for f in result.findings if f.status is Status.answered and f.id not in known]
+    return len(comments) + len(again)
+
+
 def _counts(result: ReviewResult) -> str:
     confirmed = [f.severity.serious for f in result.findings if f.status is Status.confirmed]
     totals = {s: sum(f.status is s for f in result.findings) for s in Status}
@@ -330,6 +347,7 @@ def _counts(result: ReviewResult) -> str:
         f"{totals[Status.unverified]} not checked": totals[Status.unverified],
         f"{earlier} still open from before": earlier,
         f"{len(_fixed(result))} fixed": len(_fixed(result)),
+        f"{_answered_count(result)} already answered": _answered_count(result),
     }
     return " · ".join(text for text, count in counts.items() if count)
 
@@ -480,6 +498,29 @@ def _earlier(result: ReviewResult) -> list[Entry]:
     return entries
 
 
+def _answered(result: ReviewResult, show_reviewers: bool) -> list[Entry]:
+    """What the owner has answered, folded. What was found again is kept in full, in case it differs."""
+    count = _answered_count(result)
+    if not count:
+        return []
+    rows = []
+    for c in result.pr.earlier:
+        if c.status is Status.answered:
+            icon, severity = SEVERITY[c.severity].split(" ")
+            about = (severity, _code(_where_was(c)), _html(c.reason, 400))
+            rows.append(_row(icon, _title_was(c), c.url, *about))
+    table = "\n".join(["| | Answered |", "|---|---|", *rows]) if rows else ""
+    again = [
+        f"{_heading(f)}\n\n{_detail(f, show_reviewers, suggest=False)}"
+        for f in result.findings
+        if f.status is Status.answered
+    ]
+    parts = [table, "**Found again in this review:**" if again else "", *again]
+    head = f"{count} already answered"
+    full = _details(f"💬 {head} by the owner", "\n\n".join(p for p in parts if p))
+    return [Entry("Answered", full, f"💬 {head} by the owner.")]
+
+
 def _title_was(comment: EarlierComment) -> str:
     title = comment.claim.partition("\n")[0].replace("**", "")
     return _html(title.removeprefix(f"{SEVERITY[comment.severity]}: "))
@@ -536,6 +577,8 @@ def _opening(result: ReviewResult) -> list[str]:
         Verdict.comment: "worth a look",
         Verdict.request_changes: "fix before merging",
     }[result.verdict]
+    if result.verdict is Verdict.comment and not open_count(result):
+        headline = "nothing new to fix"
     if not result.complete:
         fix = result.verdict is Verdict.request_changes
         headline = f"incomplete review{', fix before merging' if fix else ''}"
@@ -588,6 +631,7 @@ def render(
         )
     entries = _entries(result, inline or {}, already_open or {}, show_reviewers)
     entries += _earlier(result)
+    entries += _answered(result, show_reviewers)
     rejected = _rejected(result, show_reviewers)
     entries += rejected
     tail = _footer(result, show_reviewers)

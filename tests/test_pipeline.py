@@ -22,14 +22,15 @@ FILES = [{"path": PATH, "will_review": True}, {"path": "logo.png", "will_review"
 BUG = {"path": PATH, "content": "Division by zero", "start_line": 10, "end_line": 10}
 
 
-def judge(_request):
-    """An adjudicator that confirms everything."""
+def judge(request):
+    """An adjudicator that confirms everything, and accepts any reply."""
     decision = {
             "id": "C1", "status": "confirmed", "severity": "high", "title": "Crashes", "problem": "p",
             "impact": "i", "steps": [{"source": "a", "target": "b", "text": "c"}] * 2, "reason": "r", "path": PATH, "code": "    return total(items) / len(items)",
         }  # fmt: skip
-    fixed = {"id": "E1", "status": "fixed", "reason": "gone"}
-    answer = {"decisions": [decision, fixed]}
+    status = "answered" if b"the owner's reply:" in request.content else "fixed"
+    earlier = {"id": "E1", "status": status, "reason": "gone"}
+    answer = {"decisions": [decision, earlier]}
     call = {"id": "1", "function": {"name": "submit", "arguments": json.dumps(answer)}}
     usage = {"prompt_tokens": 10, "completion_tokens": 1, "cost": 0.01}
     body = {"choices": [{"message": {"tool_calls": [call]}}], "usage": usage}
@@ -71,6 +72,16 @@ def test_earlier_comments_reach_the_result_but_not_the_reviewers(go, pr, path, s
     assert [e.status for e in outcome.pr.earlier] == [status]
     assert (outcome.findings, outcome.verdict) == ([], expected)
     assert "Old" not in background(pr, parse_config(CONFIG.format(port=1)))
+
+
+def test_an_answered_comment_rules_out_approving(go, pr):
+    old = {"id": 1, "url": "u", "path": PATH, "commit": pr.base_sha, "severity": "low"}
+    said = {"claim": "Old", "fingerprint": "", "reply": "On purpose"}
+    pr.earlier.append(EarlierComment.model_validate(old | said))
+    clean = report(head=pr.head_sha)
+    outcome = go(alpha=clean, beta=clean, gamma=clean)
+    assert [e.status for e in outcome.pr.earlier] == [Status.answered]
+    assert (outcome.findings, outcome.verdict) == ([], Verdict.comment)
 
 
 def test_a_whole_review(go, repo, pr):
