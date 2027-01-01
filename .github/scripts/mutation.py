@@ -1,9 +1,9 @@
 """Runs mutation testing in parts, on several machines at once, and puts the results together.
 
-mutation.py run --part 2/5                      one part of a full run, for the nightly score
+mutation.py run --part 2/5                      one part of a full run, for the score
 mutation.py run --part 2/3 --changed            one part of a quick run: only what a pull request
                                                 changed, on its merge commit
-mutation.py combine                             the nightly results: main.json and stats.json
+mutation.py combine                             the full results: main.json and stats.json
 mutation.py comment                             the pull request comment, on standard output
 
 `run` writes part.json. With --changed, it reads main.json if there is one.
@@ -227,7 +227,7 @@ def comment(parts: list[dict[str, Any]]) -> None:
     if crashed := sum(status in CRASHED for status in statuses):
         print(f"\n💥 {crashed} crashed, so they are neither caught nor missed.")
     if tried < len(statuses):
-        print(f"\n⏱️ Time ran out after {tried}. The nightly run tests the rest.")
+        print(f"\n⏱️ Time ran out after {tried}. The next full run tests the rest.")
     if parts[0]["main"] is None:
         print("\n⚠️ There are no results from `main` yet, so changed tests weren't checked.")
         if missed:

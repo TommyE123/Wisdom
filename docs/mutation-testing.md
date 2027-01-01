@@ -31,15 +31,15 @@ testing setup:
 
 - It tests every function that changed, and every function that `main` tests using a test that was
   changed or removed.
-- It compares with the last nightly run, and comments with the mistakes that are newly missed: the
+- It compares with the last full run, and comments with the mistakes that are newly missed: the
   file, the line and what was changed. Pull requests from forks show this only on the run's page.
 - A mistake whose tests crashed isn't listed, only counted. It can crash in one run and not the next.
 - It uses five machines and stops after about 3 minutes. If a big change isn't finished, the comment
   says so.
-- Changes to shared test helpers, and to code outside functions, are only tested at night.
+- Changes to shared test helpers, and to code outside functions, are only tested by the full run.
 
-**Update Mutation Results** tests everything on `main` every night, and whenever you start it from the
-Actions tab:
+**Update Mutation Results** is the full run. It tests everything on `main` when cron-job.org
+starts it, or when you start it from the Actions tab:
 
 - It splits the work over five machines. To use more or fewer, change the `part` list in the
   workflow, up to 10.
@@ -48,7 +48,20 @@ Actions tab:
   request, the tests and MegaLinter are skipped, and **Unit Tests** only validates that file.
 - If the score dropped, it is still saved, and then the run fails so that you notice.
 - If a machine dies, **Re-run failed jobs** repeats only its part.
-- If `main` moves during a run, the score isn't saved until the next night.
+- If `main` moves during a run, the score isn't saved until the next full run.
+
+### The job that starts it
+
+GitHub's own schedule didn't work here, so [cron-job.org](https://cron-job.org) starts the full run.
+Create a job there with the same settings and token as the [weekly release job](releasing.md), but
+with this URL:
+
+```text
+https://api.github.com/repos/TommyE123/Wisdom/actions/workflows/update-mutation-results.yml/dispatches
+```
+
+Every night is a good choice, because pull requests are compared with the last full run. To change how
+often it runs, or to stop it, change the job.
 
 ### The token it needs
 
