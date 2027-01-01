@@ -158,7 +158,7 @@ pull request content).
   the result on the run's page) before calling the PR ready. For each newly missed mistake,
   strengthen the tests or tell the user why it doesn't matter. If time ran out, say so. It runs only
   for changes to code, tests or its own setup; if it didn't run, say so. The full score is only
-  measured at night, on `main`.
+  measured by **Update Mutation Results**, on `main`.
 - An OCR upgrade is only ready when the integration tests pass against the proposed version. If they
   didn't run, say so.
 - When a CodeRabbit review completes with requested changes, handle every finding, nits in changed

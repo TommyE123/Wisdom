@@ -2,7 +2,7 @@ name: Mutation Testing
 
 # Informational: not a required check, and there is no minimum score. On pull requests that change the
 # code or the tests, it tests only what changed, stops after about 3 minutes, and comments with the
-# mistakes that the tests newly miss. update-mutation-results.yml tests everything every night.
+# mistakes that the tests newly miss. update-mutation-results.yml tests everything.
 # See docs/mutation-testing.md.
 on:
   pull_request:

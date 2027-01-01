@@ -1,13 +1,12 @@
 name: Update Mutation Results
 
-# Runs all the mutation tests on main every night, split over several machines, and saves the score in
+# Runs all the mutation tests on main, split over several machines, and saves the score in
 # .github/badges/mutation.json through a pull request that merges itself. The README badge reads that
 # file. The mutation-main artifact is what mutation-testing.yml compares pull requests with.
 # If the score dropped, it is still saved, and then this run fails so that somebody notices.
-# See docs/mutation-testing.md for the token it needs.
+# cron-job.org starts this, because GitHub's own schedule started it hours late and then failed.
+# See docs/mutation-testing.md for that job and the token this needs.
 on:
-  schedule:
-    - cron: "17 2 * * *"
   workflow_dispatch:
 
 permissions:

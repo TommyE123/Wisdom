@@ -7,7 +7,7 @@ request titles:
 - `feat!:`, or any other type with a `!`, raises the first number.
 - `feat:` raises the middle number.
 - Everything else raises the last number, because other repositories run Wisdom's workflows directly
-  and need those changes too. Only `mutation:`, the nightly score update, doesn't count.
+  and need those changes too. Only `mutation:`, the mutation score update, doesn't count.
 
 Merging that pull request updates the version in the code, tags it and creates the GitHub release with
 its notes. **Weekly Release** does that every week, once the required checks pass. To release sooner,
