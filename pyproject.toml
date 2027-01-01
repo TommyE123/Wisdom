@@ -1,6 +1,6 @@
 [project]
 name = "wisdom-review"
-version = "1.0.0"
+version = "1.0.1"
 description = "Many minds. One considered verdict. Multi-model AI code review built on OpenCodeReview."
 readme = "README.md"
 license = "MIT"
